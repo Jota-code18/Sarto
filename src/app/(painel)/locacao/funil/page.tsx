@@ -2,8 +2,8 @@
 import { Plus } from "lucide-react";
 import { useState } from "react";
 import { CAMPOS_PESSOA, Formulario, type GrupoDef } from "@/componentes/formulario";
-import { Botao, Cabecalho, Confirmar, Copiar, cx, Fita, Gaveta, Itens, Nota, Selo, Vazio, Quadro } from "@/componentes/ui";
-import { certidoesPadrao } from "@/lib/certidoes";
+import { autoCertidoes, Botao, Cabecalho, Confirmar, Copiar, cx, Fita, Gaveta, Itens, Nota, Selo, Vazio, Quadro } from "@/componentes/ui";
+import { certidoesPadrao, cobrarCertidoes, comCertidoes } from "@/lib/certidoes";
 import { diasEntre, hoje, maisMeses } from "@/lib/datas";
 import { brl, novoId } from "@/lib/formato";
 import { ETAPAS_FUNIL } from "@/lib/locacao";
@@ -47,7 +47,12 @@ export default function Funil() {
   const atrasado = (f: FunilLocacao) => prazoDe(f.etapa) > 0 && diasEntre(f.desde, hoje()) >= prazoDe(f.etapa);
   const i = ed ? ETAPAS_FUNIL.findIndex((e) => e.id === ed.etapa) : -1;
   const etapa = ETAPAS_FUNIL[i];
-  const abertos = ed && etapa ? etapa.itens.filter((x) => !ed.checklist[x.id]) : [];
+  // as certidões são cobradas pelo dossiê, não por um clique
+  const doss = ed ? dados.dossies.find((d) => d.origem === "locacao" && d.origemId === ed.id) : undefined;
+  const cert = cobrarCertidoes(doss);
+  const check = ed ? comCertidoes(ed.checklist, "certidoes", cert) : {};
+  const auto = { certidoes: autoCertidoes(cert, doss?.id) };
+  const abertos = ed && etapa ? etapa.itens.filter((x) => !check[x.id]) : [];
   const abaixo = ed && ed.aluguel > 0 && ed.aluguel < regras.locacaoMinimo;
 
   const avancar = () => {
@@ -221,7 +226,7 @@ export default function Funil() {
                   </span>
                 )}
               </div>
-              <Itens itens={etapa.itens} check={ed.checklist} onMuda={(checklist) => setEd({ ...ed, checklist })} />
+              <Itens itens={etapa.itens} check={check} auto={auto} onMuda={(checklist) => setEd({ ...ed, checklist })} />
             </div>
             <details>
               <summary className="text-[13px] font-medium underline underline-offset-4">Etapas anteriores e próximas</summary>
@@ -229,7 +234,7 @@ export default function Funil() {
                 {ETAPAS_FUNIL.filter((e) => e.id !== ed.etapa).map((e) => (
                   <div key={e.id}>
                     <h4 className={cx("text-[12px] font-semibold uppercase text-cinza")}>{e.nome}</h4>
-                    <Itens itens={e.itens} check={ed.checklist} onMuda={(checklist) => setEd({ ...ed, checklist })} />
+                    <Itens itens={e.itens} check={check} auto={auto} onMuda={(checklist) => setEd({ ...ed, checklist })} />
                   </div>
                 ))}
               </div>

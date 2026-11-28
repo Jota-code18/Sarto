@@ -3,9 +3,28 @@ import { MessageCircle, Plus, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { CAMPOS_PESSOA, Formulario, type GrupoDef } from "@/componentes/formulario";
-import { Abas, Botao, Cabecalho, Confirmar, Copiar, cx, estiloBotao, Fita, Gaveta, Itens, Nota, Numero, Numeros, Selo, Vazio, Tabela, Quadro } from "@/componentes/ui";
+import {
+  Abas,
+  autoCertidoes,
+  Botao,
+  Cabecalho,
+  Confirmar,
+  Copiar,
+  cx,
+  estiloBotao,
+  Fita,
+  Gaveta,
+  Itens,
+  Nota,
+  Numero,
+  Numeros,
+  Selo,
+  Vazio,
+  Tabela,
+  Quadro,
+} from "@/componentes/ui";
 import { useParam } from "@/componentes/uso";
-import { certidoesPadrao, resumoDossie } from "@/lib/certidoes";
+import { certidoesPadrao, cobrarCertidoes, comCertidoes, resumoDossie } from "@/lib/certidoes";
 import { agora, brHora, competencia, hoje } from "@/lib/datas";
 import { brl, brlCurto, linkWhats, novoId, num } from "@/lib/formato";
 import { camposDaVenda, dividirComissao, ETAPAS_VENDA, impedimentos, itensDaEtapa, prazoPix, resumoNegociacao } from "@/lib/juridico";
@@ -49,7 +68,12 @@ export default function PosVenda() {
   const nomeCor = (id: string) => dados.corretores.find((c) => c.id === id)?.nome ?? "";
   const corTel = (id: string) => dados.corretores.find((c) => c.id === id)?.tel ?? "";
   const existe = !!ed && dados.vendas.some((v) => v.id === ed.id);
-  const dossie = ed ? dados.dossies.find((d) => d.origem === "venda" && d.origemId === ed.id) : undefined;
+  const dossieDe = (id: string) => dados.dossies.find((d) => d.origem === "venda" && d.origemId === id);
+  const dossie = ed ? dossieDe(ed.id) : undefined;
+  // o item de certidões é marcado pelo dossiê: PDF guardado e dentro da validade
+  const cert = cobrarCertidoes(dossie);
+  const check = ed ? comCertidoes(ed.checklist, "certidoes", cert) : {};
+  const auto = { certidoes: autoCertidoes(cert, dossie?.id) };
   const minutas = ed ? dados.minutas.filter((m) => m.vendaId === ed.id) : [];
   const trava = ed
     ? impedimentos(
@@ -190,6 +214,7 @@ export default function PosVenda() {
                   .filter((v) => v.etapa === e.n)
                   .map((v) => {
                     const its = itensDaEtapa(v);
+                    const ck = comCertidoes(v.checklist, "certidoes", cobrarCertidoes(dossieDe(v.id)));
                     const px = prazoPix(v, regras);
                     const parada = Math.round((Date.now() - new Date(v.desde).getTime()) / 864e5);
                     return (
@@ -205,7 +230,7 @@ export default function PosVenda() {
                         <span className="block font-medium leading-snug">{v.imovel}</span>
                         <span className="block text-[12px] text-cinza">{nomeCor(v.corretorId)}</span>
                         <span className="my-1.5 block tabular-nums">{brlCurto(v.valor)}</span>
-                        <Fita parte={its.filter((i) => v.checklist[i.id]).length} total={its.length} />
+                        <Fita parte={its.filter((i) => ck[i.id]).length} total={its.length} />
                         <span className="mt-1.5 flex flex-wrap gap-1">
                           {px && <Selo tom={px.vencido ? "erro" : "alerta"}>{px.vencido ? "Pix atrasado" : `Pix em ${px.horas}h`}</Selo>}
                           {parada >= 7 && v.etapa < 7 && <Selo tom="erro">{parada} dias parada</Selo>}
@@ -284,7 +309,8 @@ export default function PosVenda() {
                   </h3>
                   <Itens
                     itens={itensDaEtapa(ed)}
-                    check={ed.checklist}
+                    check={check}
+                    auto={auto}
                     onMuda={(checklist) => {
                       const f = { ...ed, checklist };
                       if (checklist.assinado && !ed.assinadoEm) f.assinadoEm = agora();
@@ -361,7 +387,7 @@ export default function PosVenda() {
                         <h4 className="text-[12px] font-semibold uppercase text-cinza">
                           {e.n}. {e.nome}
                         </h4>
-                        <Itens travado={e.n > ed.etapa} itens={e.itens} check={ed.checklist} onMuda={(checklist) => gravar({ ...ed, checklist })} />
+                        <Itens travado={e.n > ed.etapa} itens={e.itens} check={check} auto={auto} onMuda={(checklist) => gravar({ ...ed, checklist })} />
                       </div>
                     ))}
                   </div>

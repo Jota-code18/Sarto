@@ -138,6 +138,26 @@ test.describe("robô do Canal Pro", () => {
   });
 });
 
+test.describe("certidões no checklist", () => {
+  test("o painel cobra as certidões e ninguém marca o item à mão", async ({ page }) => {
+    await comExemplos(page);
+    await page.goto("/locacao/funil");
+    await page.getByRole("button", { name: /Ap\. 703 Ed\. Horizonte/ }).click();
+    const item = page.getByRole("checkbox", { name: "Certidões e consultas em dia" });
+    await expect(item).toBeDisabled();
+    await expect(item).not.toBeChecked();
+    await expect(page.getByText("Dossiê de certidões não aberto")).toBeVisible();
+    // abrir o dossiê cria as certidões a emitir; de volta ao funil, o item mostra o que falta
+    await page.getByRole("button", { name: "Consultas e certidões" }).click();
+    await expect(page).toHaveURL(/\/certidoes\?d=/);
+    await page.goto("/locacao/funil");
+    await page.getByRole("button", { name: /Ap\. 703 Ed\. Horizonte/ }).click();
+    await expect(page.getByText(/^0 de \d+ em dia$/)).toBeVisible();
+    await expect(page.getByText(/: a emitir$/).first()).toBeVisible();
+    await expect(page.getByRole("link", { name: "Ver e anexar as certidões" })).toHaveAttribute("href", /^\/certidoes\?d=/);
+  });
+});
+
 test.describe("cadastro", () => {
   test("script no nome do cliente vira texto, nunca roda", async ({ page }) => {
     const ataque = `<img src=x onerror="window.__xss=1">"><script>window.__xss=2</script>`;

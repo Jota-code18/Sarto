@@ -77,7 +77,7 @@ export const ETAPAS_CAPTACAO: { id: string; nome: string; itens: { id: string; n
   {
     id: "juridico",
     nome: "Due diligence",
-    itens: [{ id: "certidoes", nome: "Certidões do proprietário pedidas" }],
+    itens: [{ id: "certidoes", nome: "Certidões do proprietário em dia" }],
   },
   {
     id: "publicado",
