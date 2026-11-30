@@ -1,0 +1,78 @@
+import { type AtividadeNova, type Atividade, type Op, type Registro, ultimaVersao } from "./sincronia";
+
+/**
+ * O banco da Sarto (Supabase), só pelo servidor. A chave secreta vai no cabeçalho apikey e nunca
+ * sai daqui: a tela fala com /api/dados e /api/arquivos. Erro do banco não é repassado à tela.
+ */
+const base = () => process.env.SUPABASE_URL?.replace(/\/+$/, "");
+const chave = () => process.env.SUPABASE_SECRET_KEY;
+
+/** Ligado só com as duas variáveis e, em produção, com a senha do painel na frente */
+export function bancoLigado() {
+  if (!base() || !chave()) return false;
+  return process.env.NODE_ENV !== "production" || !!process.env.PAINEL_SENHA;
+}
+
+async function pedir(caminho: string, init: RequestInit = {}) {
+  const r = await fetch(`${base()}${caminho}`, {
+    ...init,
+    cache: "no-store",
+    signal: AbortSignal.timeout(20000),
+    headers: { apikey: chave() ?? "", ...init.headers },
+  });
+  if (!r.ok) throw new Error(`banco respondeu ${r.status}`);
+  return r;
+}
+const json = { "Content-Type": "application/json" };
+const lista = (ids: string[]) => encodeURIComponent(`(${ids.map((i) => `"${i}"`).join(",")})`);
+
+const PAGINA = 1000;
+export async function lerRegistros(): Promise<Registro[]> {
+  const todos: Registro[] = [];
+  for (let de = 0; ; de += PAGINA) {
+    const pg = (await (await pedir(`/rest/v1/registros?select=colecao,id,dados&order=colecao,id&limit=${PAGINA}&offset=${de}`)).json()) as Registro[];
+    todos.push(...pg);
+    if (pg.length < PAGINA) return todos;
+  }
+}
+
+export async function lerAtividades(quantas = 400): Promise<Atividade[]> {
+  return (await pedir(`/rest/v1/atividades?select=id,em,origem,quem,area,texto&order=em.desc&limit=${quantas}`)).json();
+}
+
+/** Grava o pacote: salvar vira upsert, remover apaga de verdade */
+export async function gravar(ops: Op[], quem: string) {
+  const finais = ultimaVersao(ops);
+  const salvar = finais.flatMap((o) => (o.op === "salvar" ? [{ colecao: o.colecao, id: o.id, dados: o.dados, quem }] : []));
+  for (let i = 0; i < salvar.length; i += 500)
+    await pedir("/rest/v1/registros?on_conflict=colecao,id", {
+      method: "POST",
+      headers: { ...json, Prefer: "resolution=merge-duplicates,return=minimal" },
+      body: JSON.stringify(salvar.slice(i, i + 500)),
+    });
+  const apagar = new Map<string, string[]>();
+  for (const o of finais) if (o.op === "remover") apagar.set(o.colecao, [...(apagar.get(o.colecao) ?? []), o.id]);
+  for (const [colecao, ids] of apagar)
+    for (let i = 0; i < ids.length; i += 100)
+      await pedir(`/rest/v1/registros?colecao=eq.${encodeURIComponent(colecao)}&id=in.${lista(ids.slice(i, i + 100))}`, {
+        method: "DELETE",
+        headers: { Prefer: "return=minimal" },
+      });
+}
+
+export async function registrarAtividades(itens: AtividadeNova[], quem: string, origem = "painel") {
+  if (!itens.length) return;
+  await pedir("/rest/v1/atividades", { method: "POST", headers: { ...json, Prefer: "return=minimal" }, body: JSON.stringify(itens.map((a) => ({ ...a, quem, origem }))) });
+}
+
+/** Arquivos no bucket privado "documentos". O caminho já vem conferido pela rota. */
+const objeto = (caminho: string) => `/storage/v1/object/documentos/${caminho.split("/").map(encodeURIComponent).join("/")}`;
+export async function guardarArquivo(caminho: string, bytes: Uint8Array, tipo: string) {
+  await pedir(objeto(caminho), { method: "POST", headers: { "Content-Type": tipo, "x-upsert": "false" }, body: bytes as unknown as BodyInit });
+}
+export async function lerArquivo(caminho: string): Promise<Uint8Array> {
+  return new Uint8Array(await (await pedir(`/storage/v1/object/authenticated/documentos/${caminho.split("/").map(encodeURIComponent).join("/")}`)).arrayBuffer());
+}
+export async function apagarArquivo(caminho: string) {
+  await pedir(objeto(caminho), { method: "DELETE" });
+}

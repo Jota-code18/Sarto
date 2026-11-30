@@ -1,18 +1,67 @@
 "use client";
-import { createStore, del, get, set } from "idb-keyval";
+import { createStore, del, get, keys, set } from "idb-keyval";
 import { novoId } from "./formato";
 import { MIME, recusa, type Tipo, tipoReal } from "./tipoArquivo";
 
-/** Arquivos (PDF, fotos, .docx) ficam no IndexedDB deste navegador. */
+/**
+ * Arquivos (PDF, fotos, .docx). Com o banco da Sarto ligado, vão para o bucket privado e a chave
+ * começa com "nuvem:". Sem o banco, ficam no IndexedDB deste navegador, como antes.
+ */
 const loja = () => createStore("sarto-arquivos", "arquivos");
+const NUVEM = "nuvem:";
+const PASTAS = ["cert", "foto", "modelo"];
+
+/** Sobe para o banco. Devolve null quando o banco está desligado; erro de verdade vira exceção. */
+async function enviar(b: Blob, prefixo: string) {
+  if (!PASTAS.includes(prefixo)) return null;
+  const form = new FormData();
+  form.set("arquivo", b);
+  form.set("pasta", prefixo);
+  const r = await fetch("/api/arquivos", { method: "POST", body: form });
+  if (r.status === 503 || r.status === 404) return null;
+  const j = (await r.json().catch(() => ({}))) as { chave?: string; erro?: string };
+  if (!r.ok || !j.chave) throw new Error(j.erro ?? "Não consegui guardar o arquivo");
+  return j.chave;
+}
 
 export async function guardar(b: Blob, prefixo = "arq") {
+  const nuvem = await enviar(b, prefixo);
+  if (nuvem) return nuvem;
   const k = `${prefixo}_${novoId()}`;
   await set(k, b, loja());
   return k;
 }
-export const pegar = (k: string) => get<Blob>(k, loja());
-export const apagar = (k: string) => del(k, loja());
+export async function pegar(k: string): Promise<Blob | undefined> {
+  if (!k.startsWith(NUVEM)) return get<Blob>(k, loja());
+  const r = await fetch(`/api/arquivos?k=${encodeURIComponent(k)}`, { cache: "no-store" });
+  return r.ok ? r.blob() : undefined;
+}
+export async function apagar(k: string) {
+  if (!k.startsWith(NUVEM)) return del(k, loja());
+  await fetch(`/api/arquivos?k=${encodeURIComponent(k)}`, { method: "DELETE" });
+}
+
+/**
+ * Na primeira vez que este navegador encontra o banco: sobe os arquivos que só existem aqui e
+ * devolve a troca de chave (antiga para nova), para os cadastros apontarem para o banco.
+ */
+export async function subirArquivosLocais(): Promise<Map<string, string>> {
+  const troca = new Map<string, string>();
+  for (const k of (await keys(loja())) as string[]) {
+    const prefixo = k.split("_")[0];
+    const b = PASTAS.includes(prefixo) ? await get<Blob>(k, loja()) : undefined;
+    if (!b) continue;
+    try {
+      const nova = await enviar(b, prefixo);
+      if (!nova) return troca;
+      troca.set(k, nova);
+      await del(k, loja());
+    } catch {
+      // acima de 4 MB ou fora do tipo: continua só neste navegador
+    }
+  }
+  return troca;
+}
 
 const cabeca = async (b: Blob) => new Uint8Array(await b.slice(0, 4096).arrayBuffer());
 

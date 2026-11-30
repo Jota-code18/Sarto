@@ -7,6 +7,7 @@ Achou uma falha? Não abra issue pública. Use "Report a vulnerability" na aba S
 - Senha única (`PAINEL_SENHA`), passe assinado com validade de 14 dias, trava depois de 8 erros e botão "Sair deste aparelho". Trocar a senha derruba todos os acessos.
 - Política de conteúdo com código único por página, sem script solto, e lista fechada de destinos.
 - Chaves só no servidor. A varredura não liga sem senha, tem teto de gasto e só aceita pedido do próprio painel.
+- Banco da Sarto (Supabase): só as rotas do servidor falam com ele, com a chave secreta da Vercel. Em produção ele não liga sem a senha do painel. Cada pacote que chega do navegador é conferido: só coleções conhecidas, id limpo, tamanho com teto, e leads ficam de fora.
 - Arquivo enviado é conferido pelo conteúdo (PDF, foto, Word) e nunca abre como página.
 - Links de fora só abrem em https. Planilha exportada não executa fórmula.
 - CodeQL, Dependabot, gitleaks, auditoria de dependências e varredura de segredos no pacote do navegador, no CI.
@@ -38,10 +39,11 @@ Achou uma falha? Não abra issue pública. Use "Report a vulnerability" na aba S
 
 - **E-mail:** o domínio sartoimoveis.com.br não tem DMARC, e o SPF não inclui o Google, que recebe o e-mail. Sem isso, qualquer um manda e-mail "da Sarto". No DNS: SPF `v=spf1 include:_spf.google.com include:_spf.locaweb.com.br ~all`, DKIM ligado no Google Workspace e DMARC `_dmarc` com `v=DMARC1; p=quarantine; rua=mailto:dmarc@sartoimoveis.com.br`.
 - **Repositório público:** qualquer pessoa lê o código. Não há segredo nele, mas a lógica e a estrutura ficam expostas.
-- **Senha única:** enquanto não houver login individual, quem tem a senha pode trocar de perfil e ver tudo.
+- **Senha única:** enquanto não houver login individual, quem tem a senha pode trocar de perfil e ver tudo. Com o banco ligado, isso vale para os dados de todos: o login individual (issue #11) é o próximo passo.
 
 ## Limites conhecidos do MVP
 
-- Os cadastros ficam no navegador, sem cifra: use em computador com senha e conta própria. Sai com o Supabase.
+- Sem o banco ligado, os cadastros ficam no navegador, sem cifra. Com o banco, o navegador guarda só uma cópia, e os leads continuam só no aparelho até irem para o JetImob.
+- Quem fez cada mudança no banco é o nome escolhido no painel, não um login: serve de histórico, não de prova.
 - A trava de tentativas vale por instância do servidor.
 - `style-src` aceita estilo embutido, exigido pelas barras e gráficos.

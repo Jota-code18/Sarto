@@ -1,4 +1,4 @@
--- Base do painel: usuários, permissões por coleção e registros. Ainda não aplicada: ver a issue do Supabase.
+-- Base do painel: usuários, permissões por coleção e registros. Leads ficam no JetImob, fora do banco.
 -- Sem cadastro aberto: quem entra sem convite não vê nada.
 create type public.perfil as enum ('socios', 'comercial', 'locacao', 'juridico', 'marketing', 'corretor');
 
@@ -101,7 +101,6 @@ grant select, insert, update, delete on public.registros to authenticated;
 insert into public.permissoes (colecao, perfil, ler, gravar)
 select c, p, true, true
 from (values
-  ('leads', array['comercial', 'corretor', 'marketing']),
   ('captacoes', array['comercial', 'corretor', 'locacao']),
   ('anuncios', array['comercial']),
   ('notas', array['comercial', 'marketing']),
