@@ -25,7 +25,7 @@ const grava = (quem: string | null, colecao: string, id: string) =>
 
 beforeAll(async () => {
   await db.exec(`
-    create role anon; create role authenticated;
+    create role anon; create role authenticated; create role service_role bypassrls;
     create schema auth; create table auth.users (id uuid primary key);
     create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('test.uid', true), '')::uuid $$;
     grant usage on schema auth, public to anon, authenticated; grant execute on function auth.uid() to anon, authenticated;
@@ -39,7 +39,7 @@ beforeAll(async () => {
     alter table storage.objects enable row level security;
     grant select, insert, update, delete on storage.objects to authenticated;
   `);
-  for (const m of ["0001_base.sql", "0002_arquivos.sql", "0003_gravacao_pelo_servidor.sql", "0004_whatsapp_ia.sql"])
+  for (const m of ["0001_base.sql", "0002_arquivos.sql", "0003_gravacao_pelo_servidor.sql", "0004_whatsapp_ia.sql", "0005_papel_do_servidor.sql"])
     await db.exec(readFileSync(`supabase/migrations/${m}`, "utf8"));
   for (const id of [SOCIO, LOCACAO, CORRETOR, INATIVO, SEM_CONVITE]) await db.exec(`insert into auth.users values ('${id}')`);
   await db.exec(`insert into public.usuarios (id, nome, email, perfil, ativo) values
@@ -140,6 +140,27 @@ describe("histórico, WhatsApp e IA", () => {
     await expect(como(SOCIO, "insert into public.atividades (area, texto) values ('X', 'y')")).rejects.toThrow(/permission denied/);
     await expect(como(SOCIO, "delete from public.ia_acoes")).rejects.toThrow(/permission denied/);
     await expect(como(SOCIO, "update public.mensagens set texto = 'outro'")).rejects.toThrow(/permission denied/);
+  });
+  it("a chave secreta do servidor grava o que o painel usa e não reescreve o histórico", async () => {
+    const servidor = async (sql: string) => {
+      await db.exec("begin; set local role service_role;");
+      try {
+        await db.exec(sql);
+        await db.exec("commit");
+      } catch (e) {
+        await db.exec("rollback");
+        throw e;
+      }
+    };
+    await servidor("insert into public.registros (colecao, id, dados, quem) values ('contratos', 'k1', '{}', 'Painel')");
+    await servidor("update public.registros set dados = '{\"a\": 1}' where id = 'k1'");
+    await servidor("delete from public.registros where id = 'k1'");
+    await servidor("insert into public.atividades (area, texto) values ('Locação', 'ativou o contrato')");
+    await servidor(`update public.conversas set com = 'pessoa', atendente = 'Verônica' where id = '${ID(9)}'`);
+    await servidor("update public.ia_acoes set resultado = 'aprovado', aprovado_por = 'Verônica'");
+    await expect(servidor("update public.atividades set texto = 'outro'")).rejects.toThrow(/permission denied/);
+    await expect(servidor("delete from public.atividades")).rejects.toThrow(/permission denied/);
+    await expect(servidor("delete from public.ia_acoes")).rejects.toThrow(/permission denied/);
   });
   it("a mesma mensagem da Meta não entra duas vezes e telefone tem formato", async () => {
     await expect(db.exec(`insert into public.mensagens (conversa_id, wa_id, sentido, autor, tipo) values ('${ID(9)}', 'wamid.1', 'entrada', 'cliente', 'texto')`)).rejects.toThrow(
