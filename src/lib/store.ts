@@ -6,7 +6,7 @@ import { agora } from "./datas";
 import { dadosVazios, semExemplos } from "./base";
 import { novoId } from "./formato";
 import { PERFIS, REGRAS } from "./regras";
-import { type Atividade, COLECOES_BANCO, montarDados, type Op, type Registro, soNoNavegador, vaiProBanco } from "./sincronia";
+import { type Atividade, aplicarMudancas, COLECOES_BANCO, type Mudancas, montarDados, type Op, type Registro, soNoNavegador, vaiProBanco } from "./sincronia";
 import type { Anuncio, Colecao, Dados, Feito, Perfil, Regras } from "./tipos";
 
 /**
@@ -22,6 +22,8 @@ interface Estado {
   usuarioId: string | null;
   aviso: { texto: string; tom: "ok" | "erro"; n: number } | null;
   banco: EstadoBanco;
+  /** até quando esta cópia está em dia com o banco; a próxima leitura pede só o que veio depois */
+  marca: string | null;
   conectar: () => Promise<void>;
   salvar: <C extends Colecao>(c: C, item: Dados[C][number]) => void;
   mudar: <C extends Colecao>(c: C, id: string, p: Partial<Dados[C][number]>) => void;
@@ -150,6 +152,7 @@ export const useSarto = create<Estado>()(
       usuarioId: null,
       aviso: null,
       banco: "conectando",
+      marca: null,
       salvar: (c, item) => {
         set((s) => {
           const lista = s.dados[c] as ComId[];
@@ -200,7 +203,7 @@ export const useSarto = create<Estado>()(
       feito: () => ({ em: agora(), por: nomeAtual(get()) }),
       apagarTudo: () => {
         relerColetas();
-        set({ dados: dadosVazios() });
+        set({ dados: dadosVazios(), marca: null });
         // com o banco, apaga só a cópia deste navegador e lê de novo: o banco não se apaga daqui
         if (get().banco !== "local") void get().conectar();
       },
@@ -220,9 +223,11 @@ export const useSarto = create<Estado>()(
       conectar: async () => {
         // não lê por cima de mudanças que ainda não subiram
         if (enviando || (get().banco === "ligado" && (fila.length || atividades.length))) return;
-        let j: { ligado?: boolean; registros?: Registro[]; atividades?: Atividade[] };
+        const primeira = !localStorage.getItem(CHAVE_CONECTADO);
+        const marca = primeira ? null : get().marca;
+        let j: { ligado?: boolean; parcial?: boolean; registros?: Registro[]; removidos?: Mudancas["removidos"]; atividades?: Atividade[]; marca?: string };
         try {
-          const r = await fetch("/api/dados", { cache: "no-store" });
+          const r = await fetch(marca ? `/api/dados?desde=${encodeURIComponent(marca)}` : "/api/dados", { cache: "no-store" });
           if (!r.ok) throw new Error(String(r.status));
           j = await r.json();
         } catch {
@@ -236,7 +241,13 @@ export const useSarto = create<Estado>()(
           set({ banco: "local" });
           return;
         }
-        const primeira = !localStorage.getItem(CHAVE_CONECTADO);
+        if (j.parcial) {
+          // só o que mudou desde a última leitura: poucos bytes em vez do banco inteiro
+          const m = aplicarMudancas(get().dados, { registros: j.registros ?? [], removidos: j.removidos ?? [], atividades: j.atividades ?? [] });
+          set({ dados: aplicar(m.dados, fila), regras: m.regras ? { ...REGRAS, ...m.regras } : get().regras, banco: "ligado", marca: j.marca ?? marca });
+          agendar(0);
+          return;
+        }
         let local = get().dados;
         if (primeira) {
           // arquivos que só existem aqui sobem antes, para os cadastros já apontarem para o banco
@@ -253,7 +264,7 @@ export const useSarto = create<Estado>()(
         const novo = { ...local } as unknown as Record<string, unknown[]>;
         for (const c of COLECOES_BANCO) novo[c] = [...((doBanco[c] as unknown[]) ?? []), ...sobe.flatMap((o) => (o.colecao === c && o.op === "salvar" ? [o.dados] : []))];
         novo.logs = doBanco.logs ?? [];
-        set({ dados: aplicar(novo as unknown as Dados, fila), regras: regras ? { ...REGRAS, ...regras } : get().regras, banco: "ligado" });
+        set({ dados: aplicar(novo as unknown as Dados, fila), regras: regras ? { ...REGRAS, ...regras } : get().regras, banco: "ligado", marca: j.marca ?? null });
         if (primeira) {
           fila = [...sobe, ...fila];
           marcarConectado = true;
@@ -276,7 +287,8 @@ export const useSarto = create<Estado>()(
         return (modo === "demo" ? { ...g, dados: semExemplos(g.dados ?? {}) } : g) as Estado;
       },
       skipHydration: true,
-      partialize: (s) => ({ dados: s.dados, regras: s.regras, perfil: s.perfil, usuarioId: s.usuarioId }),
+      // a marca vai junto com a cópia: se a cópia se perde, a próxima leitura volta a ser completa
+      partialize: (s) => ({ dados: s.dados, regras: s.regras, perfil: s.perfil, usuarioId: s.usuarioId, marca: s.marca }),
       merge: (salvo, atual) => {
         const g = (salvo ?? {}) as Partial<Estado>;
         return {

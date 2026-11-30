@@ -39,7 +39,7 @@ beforeAll(async () => {
     alter table storage.objects enable row level security;
     grant select, insert, update, delete on storage.objects to authenticated;
   `);
-  for (const m of ["0001_base.sql", "0002_arquivos.sql", "0003_gravacao_pelo_servidor.sql", "0004_whatsapp_ia.sql", "0005_papel_do_servidor.sql"])
+  for (const m of ["0001_base.sql", "0002_arquivos.sql", "0003_gravacao_pelo_servidor.sql", "0004_whatsapp_ia.sql", "0005_papel_do_servidor.sql", "0006_indices_da_leitura.sql"])
     await db.exec(readFileSync(`supabase/migrations/${m}`, "utf8"));
   for (const id of [SOCIO, LOCACAO, CORRETOR, INATIVO, SEM_CONVITE]) await db.exec(`insert into auth.users values ('${id}')`);
   await db.exec(`insert into public.usuarios (id, nome, email, perfil, ativo) values

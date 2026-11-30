@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { COLECOES_BANCO, montarDados, type Op, soNoNavegador, ultimaVersao, validarPacote, vaiProBanco } from "./sincronia";
+import { dadosVazios } from "./base";
+import { aplicarMudancas, COLECOES_BANCO, lerDesde, montarDados, type Op, soNoNavegador, ultimaVersao, validarPacote, vaiProBanco } from "./sincronia";
+import type { Dados } from "./tipos";
 
 const salvar = (colecao: string, id: string, extra: Record<string, unknown> = {}): Op => ({ colecao, op: "salvar", id, dados: { id, ...extra } });
 
@@ -86,5 +88,66 @@ describe("do banco para o painel", () => {
       { contratos: [{ id: "c1" }] as never },
     );
     expect(ops).toEqual([salvar("contratos", "c9")]);
+  });
+});
+
+describe("depois da primeira carga, só o que mudou", () => {
+  const agora = Date.parse("2026-11-30T18:00:00Z");
+  it("aceita só marca recente e bem formada", () => {
+    expect(lerDesde("2026-11-30T17:58:00.000Z", agora)).toBe("2026-11-30T17:58:00.000Z");
+    expect(lerDesde(null, agora)).toBeNull();
+    expect(lerDesde("ontem", agora)).toBeNull();
+    expect(lerDesde("2026-10-01T00:00:00Z", agora)).toBeNull();
+    expect(lerDesde("2026-12-01T00:00:00Z", agora)).toBeNull();
+    expect(lerDesde(`2026-11-30T17:58:00Z${"0".repeat(50)}`, agora)).toBeNull();
+  });
+
+  it("troca no lugar, põe o novo no topo, tira o apagado e mantém o resto", () => {
+    const local = {
+      ...dadosVazios(),
+      funil: [
+        { id: "a", v: 1 },
+        { id: "b", v: 1 },
+        { id: "c", v: 1 },
+      ],
+      leads: [{ id: "l1" }],
+    } as unknown as Dados;
+    const { dados, regras } = aplicarMudancas(local, {
+      registros: [
+        { colecao: "funil", id: "b", dados: { id: "b", v: 2 } },
+        { colecao: "funil", id: "n", dados: { id: "n", v: 1 } },
+        { colecao: "config", id: "regras", dados: { multaPadrao: 5 } },
+      ],
+      removidos: [
+        { colecao: "funil", id: "c" },
+        { colecao: "funil", id: "n" },
+        { colecao: "contratos", id: "x" },
+      ],
+      atividades: [],
+    });
+    // "n" foi apagado e recriado na mesma janela: fica
+    expect(dados.funil).toEqual([
+      { id: "n", v: 1 },
+      { id: "a", v: 1 },
+      { id: "b", v: 2 },
+    ]);
+    expect(dados.leads).toEqual([{ id: "l1" }]);
+    expect(dados.contratos).toEqual([]);
+    // coleção que não mudou continua a mesma, sem cópia
+    expect(dados.eventos).toBe(local.eventos);
+    expect(regras).toEqual({ multaPadrao: 5 });
+  });
+
+  it("o histórico que volta do banco não aparece duas vezes", () => {
+    const local = {
+      ...dadosVazios(),
+      logs: [
+        { id: "abc123", em: "", quem: "Igor", area: "Captação", texto: "captou" },
+        { id: "at_1", em: "", quem: "IA", area: "WhatsApp", texto: "respondeu" },
+      ],
+    };
+    const at = (id: number, texto: string) => ({ id, em: "2026-11-30T18:00:00Z", origem: "painel", quem: "Igor", area: "Captação", texto });
+    const { dados } = aplicarMudancas(local, { registros: [], removidos: [], atividades: [at(2, "captou"), at(1, "respondeu")] });
+    expect(dados.logs.map((l) => l.id)).toEqual(["at_2", "at_1"]);
   });
 });
