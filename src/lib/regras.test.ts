@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { conflitosVideo, horariosLivres, ics, prazoEntrega } from "./agenda";
-import { conferirLeitura, lerCertidao, resumoDossie, situacaoCert } from "./certidoes";
+import { cobrarCertidoes, comCertidoes, conferirLeitura, lerCertidao, resumoDossie, situacaoCert } from "./certidoes";
 import { faltando, leadRepetido } from "./comercial";
 import { diaNoMes, maisMeses, segundaDe } from "./datas";
 import { dadosVazios, semExemplos } from "./base";
@@ -246,6 +246,48 @@ const venda = (p: Partial<Venda> = {}): Venda => ({
 });
 const ok = { em: "", por: "" };
 
+describe("certidões no checklist", () => {
+  const ref = "2026-11-28";
+  const partes: Parte[] = [{ id: "p1", papel: "Inquilino", tipo: "PF", nome: "Pessoa Exemplo", doc: "", nascimento: "", mae: "", matricula: "", inscricao: "" }];
+  const c = (p: Partial<Certidao>): Certidao => ({ id: Math.random().toString(36), parteId: "p1", tipo: "cndt", status: "emitida", validade: "2026-12-30", arquivo: "pdf", ...p });
+  const dossie = (certidoes: Certidao[]) => ({ id: "d1", titulo: "", origem: "locacao" as const, partes, certidoes, parecer: "", risco: "a_analisar" as const, criadoEm: ref });
+
+  it("só cumpre com cada certidão guardada e dentro da validade", () => {
+    expect(cobrarCertidoes(undefined, ref)).toMatchObject({ pronto: false, texto: "Dossiê de certidões não aberto" });
+    expect(cobrarCertidoes(dossie([]), ref).pronto).toBe(false);
+    const r = cobrarCertidoes(
+      dossie([
+        c({}),
+        c({ tipo: "trt18", validade: "2026-11-01" }),
+        c({ tipo: "tjgo_civel", arquivo: undefined }),
+        c({ tipo: "jf_trf1", status: "pendente", validade: undefined, arquivo: undefined }),
+      ]),
+      ref,
+    );
+    expect(r.pronto).toBe(false);
+    expect(r.texto).toBe("1 de 4 em dia");
+    expect(r.falta).toEqual([
+      "Ações trabalhistas em andamento (Inquilino): vencida",
+      "Distribuição cível (Nada Consta) (Inquilino): sem o PDF",
+      "Distribuição cível da Justiça Federal (Inquilino): a emitir",
+    ]);
+    expect(cobrarCertidoes(dossie([c({ status: "dispensada" })]), ref)).toMatchObject({ pronto: true, texto: "Todas dispensadas" });
+    // dispensada não conta; vencendo ainda vale
+    expect(cobrarCertidoes(dossie([c({ validade: "2026-12-02" }), c({ tipo: "trt18", status: "dispensada", arquivo: undefined })]), ref)).toMatchObject({
+      pronto: true,
+      texto: "1 de 1 em dia",
+    });
+  });
+
+  it("o item é marcado pelo painel e desmarcado quando a certidão vence", () => {
+    const pronto = cobrarCertidoes(dossie([c({})]), ref);
+    expect(comCertidoes({}, "certidoes", pronto, ref).certidoes).toEqual({ por: "Painel, pelas certidões", em: ref });
+    // marcado à mão antes, mas a certidão venceu: volta a cobrar
+    const vencida = cobrarCertidoes(dossie([c({ validade: "2026-11-01" })]), ref);
+    expect(comCertidoes({ certidoes: { em: ref, por: "Alguém" }, outro: { em: ref, por: "X" } }, "certidoes", vencida)).toEqual({ outro: { em: ref, por: "X" } });
+  });
+});
+
 describe("pós-venda", () => {
   it("divide a comissão e fecha no centavo", () => {
     const d = dividirComissao(venda({ valor: 333333.33, participantes: [{ nome: "X", papel: "Indicação", pct: 15 }] }), REGRAS, "Ana");
@@ -258,8 +300,11 @@ describe("pós-venda", () => {
     expect(impedimentos(venda(), undefined, false)).toHaveLength(3);
     const v3 = venda({ etapa: 3, checklist: { certidoes: ok, parecer: ok } });
     expect(impedimentos(v3, undefined, false)).toEqual(["Dossiê de certidões não foi aberto"]);
-    const ds = { id: "", titulo: "", origem: "venda" as const, partes: [], certidoes: [], parecer: "", risco: "a_analisar" as const, criadoEm: "" };
+    const emDia: Certidao = { id: "c1", parteId: "p1", tipo: "cndt", status: "emitida", validade: "2099-01-01", arquivo: "pdf-1" };
+    const ds = { id: "", titulo: "", origem: "venda" as const, partes: [], certidoes: [emDia], parecer: "", risco: "a_analisar" as const, criadoEm: "" };
     expect(impedimentos(v3, ds, false)[0]).toContain("Gabi");
+    // certidão sem o PDF guardado não vale, mesmo com o item marcado à mão
+    expect(impedimentos(v3, { ...ds, risco: "liberado", certidoes: [{ ...emDia, arquivo: undefined }] }, false)).toEqual(["Certidões em dia: 0 de 1 em dia"]);
     expect(impedimentos(v3, { ...ds, risco: "liberado" }, false)).toEqual([]);
     const v4 = venda({ etapa: 4, checklist: { minuta: ok, revisada: ok } });
     expect(impedimentos(v4, ds, false)).toEqual(["Nenhuma minuta liberada pela Gabi"]);

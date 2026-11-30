@@ -2,6 +2,7 @@
 import { AlertTriangle, Check, CircleAlert, X } from "lucide-react";
 import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { brHora } from "@/lib/datas";
+import type { CobrancaCert } from "@/lib/certidoes";
 import type { Checklist } from "@/lib/tipos";
 import { acao } from "@/lib/store";
 
@@ -293,29 +294,52 @@ export function Confirmar({ aberta, titulo, texto, sim, onSim, onNao }: { aberta
 }
 
 /** Lista de itens que guarda quem marcou e quando */
+/** Item que o painel marca sozinho (ex.: certidões em dia), com o que falta e onde resolver */
+export interface ItemAuto {
+  texto: string;
+  /** a regra que marca o item, em uma frase */
+  regra?: string;
+  falta?: string[];
+  href?: string;
+  link?: string;
+}
+
+/** O item de certidões: marcado pelo painel quando o dossiê está em dia */
+export const autoCertidoes = (c: CobrancaCert, dossieId?: string): ItemAuto => ({
+  texto: c.texto,
+  regra: "O painel marca este item quando cada certidão tem o PDF guardado e está dentro da validade.",
+  falta: c.falta,
+  href: dossieId ? `/certidoes?d=${encodeURIComponent(dossieId)}` : undefined,
+  link: "Ver e anexar as certidões",
+});
+
 export function Itens({
   itens,
   check,
   onMuda,
   travado,
+  auto,
 }: {
   itens: { id: string; nome: string; quem?: string }[];
   check: Checklist;
   onMuda: (c: Checklist) => void;
   travado?: boolean;
+  auto?: Record<string, ItemAuto>;
 }) {
   return (
     <ul className="divide-y divide-linha">
       {itens.map((i) => {
         const f = check[i.id];
+        const a = auto?.[i.id];
         return (
           <li key={i.id}>
-            <label className={cx("flex min-h-11 items-center gap-3 py-1.5", travado ? "cursor-default" : "cursor-pointer")}>
+            <label className={cx("flex min-h-11 items-center gap-3 py-1.5", travado || a ? "cursor-default" : "cursor-pointer")}>
               <input
                 type="checkbox"
                 className="size-[18px] shrink-0 accent-carvao"
                 checked={!!f}
-                disabled={travado}
+                disabled={travado || !!a}
+                aria-describedby={a ? `${i.id}-auto` : undefined}
                 onChange={(e) => {
                   const n = { ...check };
                   if (e.target.checked) n[i.id] = acao().feito();
@@ -324,8 +348,26 @@ export function Itens({
                 }}
               />
               <span className={cx("flex-1", f && "text-cinza")}>{i.nome}</span>
-              <span className="text-right text-[12px] text-cinza">{f ? `${f.por}, ${brHora(f.em)}` : i.quem}</span>
+              {!a && <span className="text-right text-[12px] text-cinza">{f ? `${f.por}, ${brHora(f.em)}` : i.quem}</span>}
             </label>
+            {a && (
+              <div id={`${i.id}-auto`} className="pb-2 pl-[30px] text-[12px] leading-relaxed text-cinza">
+                <p className="font-medium text-carvao">{a.texto}</p>
+                {a.regra && <p>{a.regra}</p>}
+                {a.falta && a.falta.length > 0 && (
+                  <ul className="mt-1 list-disc pl-4 text-carvao">
+                    {a.falta.map((x) => (
+                      <li key={x}>{x}</li>
+                    ))}
+                  </ul>
+                )}
+                {a.href && (
+                  <a href={a.href} className="mt-1 inline-flex min-h-11 items-center font-medium text-carvao underline underline-offset-4">
+                    {a.link ?? "Abrir"}
+                  </a>
+                )}
+              </div>
+            )}
           </li>
         );
       })}

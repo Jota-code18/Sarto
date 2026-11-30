@@ -1,3 +1,4 @@
+import { cobrarCertidoes } from "./certidoes";
 import { br, diasEntre, hoje, porExtenso } from "./datas";
 import { arred, brl, mascaraDoc, valorExtenso } from "./formato";
 import type { Contrato, Dossie, Participante, Regras, Venda } from "./tipos";
@@ -24,7 +25,7 @@ export const ETAPAS_VENDA: {
     nome: "Certidões",
     quem: "Jurídico",
     itens: [
-      { id: "certidoes", nome: "Certidões emitidas" },
+      { id: "certidoes", nome: "Certidões em dia" },
       { id: "parecer", nome: "Dossiê com parecer da Gabi" },
     ],
   },
@@ -78,7 +79,13 @@ export const itensDaEtapa = (v: Venda) => {
 /** Travas do processo. Sem isso a venda não muda de etapa. */
 export function impedimentos(v: Venda, dossie: Dossie | undefined, minutaLiberada: boolean): string[] {
   const p: string[] = [];
-  for (const i of itensDaEtapa(v)) if (!v.checklist[i.id]) p.push(i.nome);
+  const cert = cobrarCertidoes(dossie);
+  for (const i of itensDaEtapa(v)) {
+    // o item de certidões é do painel: cada certidão com o PDF guardado e dentro da validade
+    if (i.id === "certidoes") {
+      if (dossie && !cert.pronto) p.push(`${i.nome}: ${cert.texto}`);
+    } else if (!v.checklist[i.id]) p.push(i.nome);
+  }
   if (v.etapa === 3) {
     if (!dossie) p.push("Dossiê de certidões não foi aberto");
     else if (dossie.risco === "a_analisar") p.push("A Gabi ainda não deu parecer no dossiê");

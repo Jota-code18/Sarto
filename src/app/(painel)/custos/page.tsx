@@ -24,7 +24,12 @@ const INTEG: { nome: string; faz: string; st: "pronta" | "manual" | "espera"; fa
     falta: "Chaves do webservice e de leads, quando a IA do WhatsApp entrar",
   },
   { nome: "Banco da Sarto", faz: "Importa extrato OFX ou CSV", st: "manual", falta: "Open Finance ou API do banco" },
-  { nome: "Portais de certidão", faz: "Abre com os dados prontos e lê o PDF", st: "manual", falta: "Infosimples, Direct Data e RI Digital (pagos)" },
+  {
+    nome: "Portais de certidão",
+    faz: "Abre com os dados prontos, lê o PDF e cobra no checklist",
+    st: "manual",
+    falta: "Emissão manual por decisão da Sarto; envio pelo WhatsApp quando ele entrar",
+  },
   { nome: "Supabase", faz: "Banco compartilhado e login", st: "espera", falta: "Conta em nome da Sarto" },
   { nome: "API da Anthropic", faz: "IA do sistema", st: "espera", falta: "Conta com cartão da Sarto" },
   { nome: "Asaas", faz: "Boleto, Pix e baixa automática", st: "espera", falta: "Conta empresarial" },

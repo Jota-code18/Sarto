@@ -5,10 +5,10 @@ import { useState } from "react";
 import { FotoAnuncio } from "@/componentes/anuncio";
 import { BotoesCaptar } from "@/componentes/captar";
 import { CAMPOS_PESSOA, Formulario, type GrupoDef } from "@/componentes/formulario";
-import { Abas, Botao, Cabecalho, Confirmar, Copiar, cx, estiloBotao, Fita, Gaveta, Itens, Nota, Selo, Vazio, Quadro } from "@/componentes/ui";
+import { Abas, autoCertidoes, Botao, Cabecalho, Confirmar, Copiar, cx, estiloBotao, Fita, Gaveta, Itens, Nota, Selo, Vazio, Quadro } from "@/componentes/ui";
 import { useFotos, useParam } from "@/componentes/uso";
 import { apagar, guardar, reduzirFoto, conferir } from "@/lib/arquivos";
-import { certidoesPadrao } from "@/lib/certidoes";
+import { certidoesPadrao, cobrarCertidoes, comCertidoes } from "@/lib/certidoes";
 import { ETAPAS_CAPTACAO, faltando, TIPOS_IMOVEL } from "@/lib/comercial";
 import { hoje, prazo } from "@/lib/datas";
 import { brl, novoId, num, semAcento } from "@/lib/formato";
@@ -156,6 +156,10 @@ export default function Pagina() {
   const existe = ed && dados.captacoes.some((c) => c.id === ed.id);
   const falta = ed ? faltando(ed) : [];
   const etapa = ed && ETAPAS_CAPTACAO.findIndex((e) => e.id === ed.etapa);
+  // certidões do proprietário e do imóvel: cobradas pelo dossiê, não por um clique
+  const doss = ed ? dados.dossies.find((d) => d.origem === "captacao" && d.origemId === ed.id) : undefined;
+  const cert = cobrarCertidoes(doss);
+  const check = ed ? comCertidoes(ed.checklist, "certidoes", cert) : {};
 
   const grupos: GrupoDef[] = [
     {
@@ -252,7 +256,7 @@ export default function Pagina() {
     const dono: Parte = { ...base, id: novoId(), papel: "Proprietário", tipo: ed.proprietario.doc.length > 11 ? "PJ" : "PF", nome: ed.proprietario.nome, doc: ed.proprietario.doc };
     const im: Parte = { ...base, id: novoId(), papel: "Imóvel", tipo: "IMOVEL", nome: ed.titulo || ed.endereco, matricula: ed.matricula };
     const id = novoId();
-    salvar("captacoes", { ...ed, checklist: { ...ed.checklist, certidoes: acao().feito() } });
+    salvar("captacoes", ed);
     salvar("dossies", {
       id,
       titulo: ed.titulo || ed.bairro,
@@ -360,7 +364,7 @@ export default function Pagina() {
             />
             {aba === "andamento" && (
               <div className="space-y-6">
-                <Fita parte={Object.keys(ed.checklist).length} total={ETAPAS_CAPTACAO.reduce((a, e) => a + e.itens.length, 0)} rotulo="Checklist" />
+                <Fita parte={Object.keys(check).length} total={ETAPAS_CAPTACAO.reduce((a, e) => a + e.itens.length, 0)} rotulo="Checklist" />
                 {falta.length > 0 && <Nota tom="alerta">Para o PDF padrão falta: {falta.join(", ")}.</Nota>}
                 {ETAPAS_CAPTACAO.map((e, i) => (
                   <div key={e.id}>
@@ -383,7 +387,8 @@ export default function Pagina() {
                     </div>
                     <Itens
                       itens={e.itens}
-                      check={ed.checklist}
+                      check={check}
+                      auto={{ certidoes: autoCertidoes(cert, doss?.id) }}
                       onMuda={(c) => {
                         // a etapa anda sozinha até a primeira com item aberto
                         const prox = ETAPAS_CAPTACAO.find((x) => x.itens.some((it) => !c[it.id]));

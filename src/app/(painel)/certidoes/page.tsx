@@ -612,7 +612,7 @@ export default function Certidoes() {
                 </li>
               ))}
             </ul>
-            <p className="mt-3 text-[12px] text-nevoa">Emissão sem ninguém clicar depende de Infosimples, Direct Data e RI Digital, pagos por consulta.</p>
+            <p className="mt-3 text-[12px] text-nevoa">A emissão é manual, por decisão da Sarto. O painel guarda o PDF, controla a validade e cobra no checklist.</p>
           </Cartao>
         </div>
       </div>

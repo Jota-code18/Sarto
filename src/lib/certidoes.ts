@@ -1,6 +1,6 @@
 import { type Dia, diasEntre, hoje, lerData, maisDias, MESES } from "./datas";
 import { mascaraDoc, semAcento, soDigitos } from "./formato";
-import type { Certidao, Parte, Regras, ResultadoCert } from "./tipos";
+import type { Certidao, Checklist, Dossie, Parte, Regras, ResultadoCert } from "./tipos";
 
 export interface TipoCert {
   id: string;
@@ -334,4 +334,41 @@ export function resumoDossie(certs: Certidao[], ref: Dia = hoje()) {
     positivas: vivas.filter((c) => c.resultado === "positiva").length,
     semConferencia: vivas.filter((c) => c.status === "emitida" && !c.conferida).length,
   };
+}
+
+export interface CobrancaCert {
+  pronto: boolean;
+  /** "3 de 7 em dia", ou o motivo de não haver o que contar */
+  texto: string;
+  /** cada certidão que falta, com quem e por quê */
+  falta: string[];
+}
+
+/**
+ * O que o checklist cobra. A emissão é manual: o painel só dá o item por cumprido quando cada
+ * certidão exigida tem o PDF guardado e está dentro da validade, ou foi dispensada.
+ */
+export function cobrarCertidoes(d: Dossie | undefined, ref: Dia = hoje()): CobrancaCert {
+  if (!d) return { pronto: false, texto: "Dossiê de certidões não aberto", falta: [] };
+  if (!d.certidoes.length) return { pronto: false, texto: "Nenhuma certidão no dossiê", falta: [] };
+  const vivas = d.certidoes.filter((c) => c.status !== "dispensada");
+  const falta: string[] = [];
+  for (const c of vivas) {
+    const s = situacaoCert(c, ref);
+    const ok = (s === "valida" || s === "vencendo") && !!c.arquivo;
+    if (ok) continue;
+    const papel = d.partes.find((p) => p.id === c.parteId)?.papel;
+    const motivo = s === "vencida" ? "vencida" : s === "valida" || s === "vencendo" ? "sem o PDF" : "a emitir";
+    falta.push(`${tipoCert(c.tipo)?.nome ?? c.tipo}${papel ? ` (${papel})` : ""}: ${motivo}`);
+  }
+  if (!vivas.length) return { pronto: true, texto: "Todas dispensadas", falta };
+  return { pronto: falta.length === 0, texto: `${vivas.length - falta.length} de ${vivas.length} em dia`, falta };
+}
+
+/** O checklist com o item de certidões marcado pelo painel, nunca à mão */
+export function comCertidoes(check: Checklist, id: string, c: CobrancaCert, em: string = hoje()): Checklist {
+  const n = { ...check };
+  if (c.pronto) n[id] = { por: "Painel, pelas certidões", em: check[id]?.em ?? em };
+  else delete n[id];
+  return n;
 }

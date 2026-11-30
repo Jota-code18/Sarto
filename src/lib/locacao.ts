@@ -189,7 +189,7 @@ export const ETAPAS_FUNIL: { id: string; nome: string; itens: { id: string; nome
     itens: [
       { id: "doc_inquilino", nome: "Documentos do inquilino" },
       { id: "renda", nome: "Comprovação de renda conferida" },
-      { id: "certidoes", nome: "Certidões e consultas feitas" },
+      { id: "certidoes", nome: "Certidões e consultas em dia" },
       { id: "garantia", nome: "Garantia definida" },
     ],
   },
