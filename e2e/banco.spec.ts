@@ -1,0 +1,111 @@
+import { type Browser, expect, type Page, test } from "@playwright/test";
+
+/** O painel com o banco da Sarto ligado (Supabase simulado em e2e/apify-simulada.mjs) */
+const BANCO = "http://localhost:3458";
+
+async function entrar(page: Page) {
+  await page.goto(`${BANCO}/entrar`);
+  await page.getByLabel("Senha do painel").fill("senha-de-teste");
+  await page.getByRole("button", { name: "Entrar" }).click();
+  await expect(page).toHaveURL(`${BANCO}/`);
+}
+async function outraPessoa(browser: Browser) {
+  const p = await (await browser.newContext()).newPage();
+  await entrar(p);
+  return p;
+}
+const lerBanco = async (page: Page) => JSON.stringify(await (await page.request.get(`${BANCO}/api/dados`)).json());
+
+test.describe("banco da Sarto", () => {
+  // o banco simulado é um só: uma rodada basta
+  test.beforeEach(() => test.skip(test.info().project.name !== "computador", "uma rodada basta"));
+
+  test("o que uma pessoa cadastra, a outra vê; lead fica no aparelho", async ({ page, browser }) => {
+    await entrar(page);
+    await page.goto(`${BANCO}/locacao/funil`);
+    await page.getByRole("button", { name: "Novo imóvel" }).click();
+    await page
+      .getByRole("dialog")
+      .getByRole("textbox", { name: /^Imóvel/ })
+      .fill("Casa no banco de teste");
+    await page.getByRole("dialog").getByRole("button", { name: "Salvar", exact: true }).click();
+    await page.goto(`${BANCO}/leads`);
+    await page
+      .getByRole("button", { name: /Novo lead/ })
+      .first()
+      .click();
+    const g = page.getByRole("dialog");
+    await g.getByLabel(/^Nome/).fill("Lead só do aparelho");
+    await g.getByLabel(/^WhatsApp/).fill("62999990000");
+    await g.getByLabel(/^De onde veio/).selectOption({ index: 1 });
+    await g.getByRole("button", { name: "Salvar lead" }).click();
+    await page.goto(`${BANCO}/config`);
+    await page.getByLabel(/^Multa por atraso/).fill("7");
+    await page.getByRole("button", { name: "Salvar regras" }).click();
+    await expect.poll(() => lerBanco(page)).toContain("mudou as regras");
+    const noBanco = await lerBanco(page);
+    expect(noBanco).toContain("Casa no banco de teste");
+    expect(noBanco).not.toContain("Lead só do aparelho");
+
+    const p2 = await outraPessoa(browser);
+    await p2.goto(`${BANCO}/locacao/funil`);
+    await expect(p2.getByText("Casa no banco de teste")).toBeVisible();
+    await p2.goto(`${BANCO}/config`);
+    await expect(p2.getByRole("heading", { name: "Dados no banco da Sarto" })).toBeVisible();
+    await expect(p2.getByLabel(/^Multa por atraso/)).toHaveValue("7");
+    await expect(p2.getByText("mudou as regras").first()).toBeVisible();
+    await p2.goto(`${BANCO}/leads`);
+    await expect(p2.getByText("Lead só do aparelho")).toHaveCount(0);
+
+    // apagar num lugar apaga no outro
+    await page.goto(`${BANCO}/locacao/funil`);
+    await page.getByRole("button", { name: /Casa no banco de teste/ }).click();
+    await page.getByRole("button", { name: "Excluir" }).click();
+    await page.getByRole("button", { name: "Tirar do funil" }).click();
+    await expect.poll(() => lerBanco(page)).not.toContain("Casa no banco de teste");
+    await p2.reload();
+    await p2.goto(`${BANCO}/locacao/funil`);
+    await expect(p2.getByText("Casa no banco de teste")).toHaveCount(0);
+  });
+
+  test("a rota confere quem pede e o que chega", async ({ page, request }) => {
+    expect((await request.get(`${BANCO}/api/dados`)).status()).toBe(401);
+    await entrar(page);
+    const r = page.request;
+    const daqui = { headers: { origin: BANCO } };
+    const lead = { ops: [{ colecao: "leads", op: "salvar", id: "l1", dados: { id: "l1" } }] };
+    expect((await r.post(`${BANCO}/api/dados`, { ...daqui, data: lead })).status()).toBe(400);
+    const ok = { ops: [{ colecao: "funil", op: "salvar", id: "f9", dados: { id: "f9" } }] };
+    expect((await r.post(`${BANCO}/api/dados`, { headers: { origin: "https://outro.com" }, data: ok })).status()).toBe(403);
+    expect((await r.post(`${BANCO}/api/dados`, { ...daqui, data: ok })).status()).toBe(200);
+    // a resposta não leva a chave nem o endereço do banco
+    expect(await lerBanco(page)).not.toMatch(/chave-do-banco|3991/);
+  });
+
+  test("arquivo vai para o bucket conferido pelo conteúdo e volta como download", async ({ page }) => {
+    await entrar(page);
+    const r = page.request;
+    const pdf = Buffer.from("%PDF-1.4\n% certidão de teste\n");
+    const envio = await r.post(`${BANCO}/api/arquivos`, {
+      headers: { origin: BANCO },
+      multipart: { pasta: "cert", arquivo: { name: "c.pdf", mimeType: "application/pdf", buffer: pdf } },
+    });
+    expect(envio.status()).toBe(200);
+    const { chave } = await envio.json();
+    expect(chave).toMatch(/^nuvem:dossies\/[a-z0-9]{14}\.pdf$/);
+    const volta = await r.get(`${BANCO}/api/arquivos?k=${encodeURIComponent(chave)}`);
+    expect(volta.headers()["content-type"]).toBe("application/pdf");
+    expect(volta.headers()["content-disposition"]).toMatch(/^attachment/);
+    expect(volta.headers()["x-content-type-options"]).toBe("nosniff");
+    expect(Buffer.from(await volta.body()).equals(pdf)).toBe(true);
+    // página com script disfarçada de PDF não entra; caminho inventado não sai
+    const falso = await r.post(`${BANCO}/api/arquivos`, {
+      headers: { origin: BANCO },
+      multipart: { pasta: "cert", arquivo: { name: "c.pdf", mimeType: "application/pdf", buffer: Buffer.from("<html><script>alert(1)</script>") } },
+    });
+    expect(falso.status()).toBe(415);
+    expect((await r.get(`${BANCO}/api/arquivos?k=${encodeURIComponent("nuvem:../../segredo.pdf")}`)).status()).toBe(400);
+    expect((await r.delete(`${BANCO}/api/arquivos?k=${encodeURIComponent(chave)}`, { headers: { origin: BANCO } })).status()).toBe(200);
+    expect((await r.get(`${BANCO}/api/arquivos?k=${encodeURIComponent(chave)}`)).status()).toBe(404);
+  });
+});

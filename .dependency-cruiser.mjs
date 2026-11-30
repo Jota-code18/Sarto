@@ -13,6 +13,12 @@ export default {
       { path: "^src", pathNot: "^src/(app/api|lib/apify|.*[.]test[.]ts$)" },
       { path: "^src/lib/apify[.]ts$" },
     ),
+    proibido(
+      "banco-so-no-servidor",
+      "Só rota de servidor fala com o banco da Sarto",
+      { path: "^src", pathNot: "^src/(app/api|lib/banco|.*[.]test[.]ts$)" },
+      { path: "^src/lib/banco[.]ts$" },
+    ),
     proibido("rota-sem-loja", "Rota de servidor não usa o armazenamento do navegador", { path: "^src/app/api" }, { path: "^src/lib/store" }),
   ],
   options: { doNotFollow: { path: "node_modules" }, tsPreCompilationDeps: true, tsConfig: { fileName: "tsconfig.json" } },

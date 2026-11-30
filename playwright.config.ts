@@ -35,5 +35,18 @@ export default defineConfig({
         CANALPRO_ROBO_TOKEN: "robo-de-teste-com-mais-de-24-letras", // gitleaks:allow
       },
     },
+    // o mesmo painel com o banco da Sarto (Supabase simulado)
+    {
+      command: `npm run start -- -p ${PORTA + 2}`,
+      port: PORTA + 2,
+      reuseExistingServer: !process.env.CI,
+      env: {
+        APIFY_BASE: "http://localhost:3991",
+        APIFY_TOKEN: "simulado",
+        PAINEL_SENHA: "senha-de-teste",
+        SUPABASE_URL: "http://localhost:3991",
+        SUPABASE_SECRET_KEY: "chave-do-banco-simulada",
+      },
+    },
   ],
 });

@@ -13,6 +13,7 @@ const PADROES = [
   ["chave privada", /-----BEGIN [A-Z ]*PRIVATE KEY-----/],
   ["chave do Asaas", /\$aact_[A-Za-z0-9]{20,}/],
   ["token do Meta", /\bEAA[A-Za-z0-9]{60,}/],
+  ["chave secreta do Supabase", /\bsb_secret_[A-Za-z0-9_-]{20,}/],
   ["JWT de serviço do Supabase", /eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9\.[A-Za-z0-9_-]*cm9sZSI6InNlcnZpY2Vfcm9sZS/],
 ];
 // nome de variável de servidor dentro do pacote do navegador indica código de servidor vazando
@@ -25,6 +26,7 @@ const SO_SERVIDOR = [
   "WHATSAPP_APP_SECRET",
   "ASAAS_API_KEY",
   "SUPABASE_SERVICE_ROLE_KEY",
+  "SUPABASE_SECRET_KEY",
   "SENTRY_AUTH_TOKEN",
 ];
 

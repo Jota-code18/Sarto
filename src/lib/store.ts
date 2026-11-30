@@ -1,22 +1,28 @@
 "use client";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
+import { subirArquivosLocais } from "./arquivos";
 import { agora } from "./datas";
 import { dadosVazios, semExemplos } from "./base";
 import { novoId } from "./formato";
 import { PERFIS, REGRAS } from "./regras";
+import { type Atividade, COLECOES_BANCO, montarDados, type Op, type Registro, soNoNavegador, vaiProBanco } from "./sincronia";
 import type { Anuncio, Colecao, Dados, Feito, Perfil, Regras } from "./tipos";
 
 /**
- * Banco local do MVP: fica só no navegador de quem usa. A troca para Supabase
- * acontece aqui, sem mexer nas telas.
+ * O único ponto de gravação do painel. As telas mudam o estado aqui; com o banco da Sarto ligado,
+ * cada mudança entra numa fila e sobe para /api/dados. O navegador guarda uma cópia para abrir
+ * rápido. Sem o banco, tudo fica só neste navegador, como no começo do MVP.
  */
+type EstadoBanco = "conectando" | "local" | "ligado" | "erro";
 interface Estado {
   dados: Dados;
   regras: Regras;
   perfil: Perfil;
   usuarioId: string | null;
   aviso: { texto: string; tom: "ok" | "erro"; n: number } | null;
+  banco: EstadoBanco;
+  conectar: () => Promise<void>;
   salvar: <C extends Colecao>(c: C, item: Dados[C][number]) => void;
   mudar: <C extends Colecao>(c: C, id: string, p: Partial<Dados[C][number]>) => void;
   remover: (c: Colecao, id: string) => void;
@@ -40,6 +46,79 @@ const VERSAO = 4;
 /** Varreduras já trazidas; esquecer faz o painel trazer de novo */
 export const CHAVE_COLETAS = "sarto-coletas-lidas-2";
 const relerColetas = () => localStorage.removeItem(CHAVE_COLETAS);
+
+// ---- fila para o banco ----
+/** Este navegador já entregou ao banco o que tinha só aqui */
+const CHAVE_CONECTADO = "sarto-banco-conectado";
+let fila: Op[] = [];
+let atividades: { area: string; texto: string }[] = [];
+let relogio: ReturnType<typeof setTimeout> | undefined;
+let enviando = false;
+let marcarConectado = false;
+
+const agendar = (ms = 400) => {
+  clearTimeout(relogio);
+  relogio = setTimeout(() => void enviar(), ms);
+};
+
+/** Manda a fila. Se falhar, ela volta inteira e tenta de novo em 15 segundos. */
+export async function enviar(aoSair = false) {
+  const s = useSarto.getState();
+  if (s.banco === "local" || s.banco === "conectando" || enviando || (!fila.length && !atividades.length)) return;
+  enviando = true;
+  const ops = fila;
+  const ativ = atividades;
+  fila = [];
+  atividades = [];
+  try {
+    const r = await fetch("/api/dados", {
+      method: "POST",
+      keepalive: aoSair,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ops, atividades: ativ, quem: nomeAtual(s) }),
+    });
+    if (!r.ok) throw new Error(String(r.status));
+    if (marcarConectado) {
+      localStorage.setItem(CHAVE_CONECTADO, "1");
+      marcarConectado = false;
+    }
+    if (useSarto.getState().banco === "erro") useSarto.setState({ banco: "ligado" });
+  } catch {
+    fila = [...ops, ...fila];
+    atividades = [...ativ, ...atividades];
+    if (useSarto.getState().banco !== "erro") {
+      useSarto.setState({ banco: "erro" });
+      s.avisar("Sem conexão com o banco. O que você mudar fica neste navegador e sobe quando voltar.", "erro");
+    }
+    clearTimeout(relogio);
+    relogio = setTimeout(() => void enviar(), 15000);
+  } finally {
+    enviando = false;
+    if ((fila.length || atividades.length) && useSarto.getState().banco === "ligado") agendar();
+  }
+}
+
+/** Põe na fila, se a coleção vai para o banco. Leads não vão: moram no JetImob. */
+function mandar(ops: Op[]) {
+  if (useSarto.getState().banco === "local") return;
+  const vao = ops.filter((o) => vaiProBanco(o.colecao));
+  if (!vao.length) return;
+  fila.push(...vao);
+  agendar();
+}
+const salvarOp = (colecao: string, item: unknown): Op => ({ colecao, op: "salvar", id: (item as ComId).id, dados: item as Record<string, unknown> });
+const regrasOp = (regras: Regras): Op => ({ colecao: "config", op: "salvar", id: "regras", dados: regras as unknown as Record<string, unknown> });
+
+/** Repete sobre o que veio do banco as mudanças feitas enquanto ele carregava */
+function aplicar(d: Dados, ops: Op[]): Dados {
+  const n = { ...d } as unknown as Record<string, ComId[]>;
+  for (const o of ops) {
+    if (o.colecao === "config") continue;
+    const lista = n[o.colecao] ?? [];
+    n[o.colecao] = o.op === "remover" ? lista.filter((x) => x.id !== o.id) : [o.dados as unknown as ComId, ...lista.filter((x) => x.id !== o.id)];
+  }
+  return n as unknown as Dados;
+}
 
 /** Completa dados salvos por versões anteriores do painel */
 function completar(d: Partial<Dados>): Partial<Dados> {
@@ -70,20 +149,35 @@ export const useSarto = create<Estado>()(
       perfil: "socios",
       usuarioId: null,
       aviso: null,
-      salvar: (c, item) =>
+      banco: "conectando",
+      salvar: (c, item) => {
         set((s) => {
           const lista = s.dados[c] as ComId[];
           const it = item as ComId;
           const nova = lista.some((x) => x.id === it.id) ? lista.map((x) => (x.id === it.id ? it : x)) : [it, ...lista];
           return { dados: { ...s.dados, [c]: nova } };
-        }),
-      mudar: (c, id, p) =>
+        });
+        mandar([salvarOp(c, item)]);
+      },
+      mudar: (c, id, p) => {
         set((s) => ({
           dados: { ...s.dados, [c]: (s.dados[c] as ComId[]).map((x) => (x.id === id ? { ...x, ...p } : x)) },
-        })),
-      remover: (c, id) => set((s) => ({ dados: { ...s.dados, [c]: (s.dados[c] as ComId[]).filter((x) => x.id !== id) } })),
-      varios: (c, itens) => set((s) => ({ dados: { ...s.dados, [c]: [...(itens as ComId[]), ...(s.dados[c] as ComId[])] } })),
-      setRegras: (p) => set((s) => ({ regras: { ...s.regras, ...p } })),
+        }));
+        const it = (get().dados[c] as ComId[]).find((x) => x.id === id);
+        if (it) mandar([salvarOp(c, it)]);
+      },
+      remover: (c, id) => {
+        set((s) => ({ dados: { ...s.dados, [c]: (s.dados[c] as ComId[]).filter((x) => x.id !== id) } }));
+        mandar([{ colecao: c, op: "remover", id }]);
+      },
+      varios: (c, itens) => {
+        set((s) => ({ dados: { ...s.dados, [c]: [...(itens as ComId[]), ...(s.dados[c] as ComId[])] } }));
+        mandar(itens.map((it) => salvarOp(c, it)));
+      },
+      setRegras: (p) => {
+        set((s) => ({ regras: { ...s.regras, ...p } }));
+        mandar([regrasOp(get().regras)]);
+      },
       setPerfil: (perfil) => set({ perfil, usuarioId: null }),
       setUsuario: (id) =>
         set((s) => {
@@ -91,17 +185,24 @@ export const useSarto = create<Estado>()(
           return u ? { usuarioId: u.id, perfil: u.perfil } : {};
         }),
       avisar: (texto, tom = "ok") => set({ aviso: { texto, tom, n: Date.now() } }),
-      registrar: (area, texto) =>
+      registrar: (area, texto) => {
         set((s) => ({
           dados: {
             ...s.dados,
             logs: [{ id: novoId(), em: agora(), quem: nomeAtual(s), area, texto }, ...s.dados.logs].slice(0, MAX_LOGS),
           },
-        })),
+        }));
+        if (get().banco !== "local") {
+          atividades.push({ area, texto });
+          agendar();
+        }
+      },
       feito: () => ({ em: agora(), por: nomeAtual(get()) }),
       apagarTudo: () => {
         relerColetas();
         set({ dados: dadosVazios() });
+        // com o banco, apaga só a cópia deste navegador e lê de novo: o banco não se apaga daqui
+        if (get().banco !== "local") void get().conectar();
       },
       importar: (j) => {
         const b = j as { app?: string; dados?: Partial<Dados>; regras?: Partial<Regras>; modo?: string };
@@ -112,7 +213,56 @@ export const useSarto = create<Estado>()(
         Object.assign(base, completar(base));
         relerColetas();
         set({ dados: b.modo === "demo" ? semExemplos(base) : base, regras: { ...REGRAS, ...b.regras } });
+        const d = get().dados as unknown as Record<string, ComId[]>;
+        mandar([...COLECOES_BANCO.flatMap((c) => (d[c] ?? []).map((it) => salvarOp(c, it))), regrasOp(get().regras)]);
         return true;
+      },
+      conectar: async () => {
+        // não lê por cima de mudanças que ainda não subiram
+        if (enviando || (get().banco === "ligado" && (fila.length || atividades.length))) return;
+        let j: { ligado?: boolean; registros?: Registro[]; atividades?: Atividade[] };
+        try {
+          const r = await fetch("/api/dados", { cache: "no-store" });
+          if (!r.ok) throw new Error(String(r.status));
+          j = await r.json();
+        } catch {
+          // a tela segue com a cópia deste navegador; tenta de novo na próxima leitura
+          if (get().banco !== "local") set({ banco: "erro" });
+          return;
+        }
+        if (!j.ligado) {
+          fila = [];
+          atividades = [];
+          set({ banco: "local" });
+          return;
+        }
+        const primeira = !localStorage.getItem(CHAVE_CONECTADO);
+        let local = get().dados;
+        if (primeira) {
+          // arquivos que só existem aqui sobem antes, para os cadastros já apontarem para o banco
+          const troca = await subirArquivosLocais().catch(() => new Map<string, string>());
+          if (troca.size) {
+            let txt = JSON.stringify(local);
+            for (const [velha, nova] of troca) txt = txt.replaceAll(`"${velha}"`, `"${nova}"`);
+            local = JSON.parse(txt);
+          }
+        }
+        const { dados: doBanco, regras } = montarDados(j.registros ?? [], j.atividades ?? []);
+        const sobe = primeira ? soNoNavegador(local, doBanco) : [];
+        if (primeira && !regras) sobe.push(regrasOp(get().regras));
+        const novo = { ...local } as unknown as Record<string, unknown[]>;
+        for (const c of COLECOES_BANCO) novo[c] = [...((doBanco[c] as unknown[]) ?? []), ...sobe.flatMap((o) => (o.colecao === c && o.op === "salvar" ? [o.dados] : []))];
+        novo.logs = doBanco.logs ?? [];
+        set({ dados: aplicar(novo as unknown as Dados, fila), regras: regras ? { ...REGRAS, ...regras } : get().regras, banco: "ligado" });
+        if (primeira) {
+          fila = [...sobe, ...fila];
+          marcarConectado = true;
+          if (!fila.length && !atividades.length) {
+            localStorage.setItem(CHAVE_CONECTADO, "1");
+            marcarConectado = false;
+          }
+        }
+        agendar(0);
       },
     }),
     {

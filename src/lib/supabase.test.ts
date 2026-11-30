@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 import { beforeAll, describe, expect, it } from "vitest";
-import { dadosVazios } from "./base";
+import { COLECOES_BANCO } from "./sincronia";
 import { podeVer } from "./telas";
 
 /** A migração real num Postgres embutido: as políticas são testadas, não lidas */
@@ -25,7 +25,7 @@ const grava = (quem: string | null, colecao: string, id: string) =>
 
 beforeAll(async () => {
   await db.exec(`
-    create role anon; create role authenticated;
+    create role anon; create role authenticated; create role service_role bypassrls;
     create schema auth; create table auth.users (id uuid primary key);
     create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('test.uid', true), '')::uuid $$;
     grant usage on schema auth, public to anon, authenticated; grant execute on function auth.uid() to anon, authenticated;
@@ -39,7 +39,8 @@ beforeAll(async () => {
     alter table storage.objects enable row level security;
     grant select, insert, update, delete on storage.objects to authenticated;
   `);
-  for (const m of ["0001_base.sql", "0002_arquivos.sql"]) await db.exec(readFileSync(`supabase/migrations/${m}`, "utf8"));
+  for (const m of ["0001_base.sql", "0002_arquivos.sql", "0003_gravacao_pelo_servidor.sql", "0004_whatsapp_ia.sql", "0005_papel_do_servidor.sql"])
+    await db.exec(readFileSync(`supabase/migrations/${m}`, "utf8"));
   for (const id of [SOCIO, LOCACAO, CORRETOR, INATIVO, SEM_CONVITE]) await db.exec(`insert into auth.users values ('${id}')`);
   await db.exec(`insert into public.usuarios (id, nome, email, perfil, ativo) values
     ('${SOCIO}', 'S', 's@x', 'socios', true), ('${LOCACAO}', 'L', 'l@x', 'locacao', true), ('${CORRETOR}', 'C', 'c@x', 'corretor', true), ('${INATIVO}', 'I', 'i@x', 'socios', false)`);
@@ -48,16 +49,16 @@ beforeAll(async () => {
 describe("políticas do banco", () => {
   it("cada perfil grava e lê só o que é dele", async () => {
     await grava(LOCACAO, "contratos", "c1");
-    await grava(CORRETOR, "leads", "l1");
+    await grava(CORRETOR, "captacoes", "p1");
     await expect(grava(CORRETOR, "contratos", "c2")).rejects.toThrow(/row-level security/);
     expect(await como(CORRETOR, "select * from public.registros where colecao = 'contratos'")).toEqual([]);
-    expect(await como(SOCIO, "select id from public.registros order by id")).toEqual([{ id: "c1" }, { id: "l1" }]);
+    expect(await como(SOCIO, "select id from public.registros order by id")).toEqual([{ id: "c1" }, { id: "p1" }]);
   });
   it("sem convite, desativado ou sem login não vê nem grava", async () => {
     for (const q of [INATIVO, SEM_CONVITE]) {
       expect(await como(q, "select * from public.registros")).toEqual([]);
       expect(await como(q, "select * from public.usuarios")).toEqual([]);
-      await expect(grava(q, "leads", "x")).rejects.toThrow();
+      await expect(grava(q, "captacoes", "x")).rejects.toThrow();
     }
     await expect(como(null, "select * from public.registros")).rejects.toThrow(/permission denied/);
     await expect(como(null, "select * from public.usuarios")).rejects.toThrow(/permission denied/);
@@ -74,14 +75,20 @@ describe("políticas do banco", () => {
     await como(LOCACAO, `update public.registros set criado_por = '${SOCIO}', atualizado_por = '${SOCIO}' where id = 'c1'`);
     expect(await como(SOCIO, "select criado_por, atualizado_por from public.registros where id = 'c1'")).toEqual([{ criado_por: LOCACAO, atualizado_por: LOCACAO }]);
   });
-  it("toda coleção do painel tem permissão definida", async () => {
+  it("toda coleção que vai para o banco tem permissão definida", async () => {
     const { rows } = await db.query<{ colecao: string }>("select distinct colecao from public.permissoes");
-    const fora = new Set(["usuarios", "logs"]);
-    expect(rows.map((r) => r.colecao).sort()).toEqual(
-      Object.keys(dadosVazios())
-        .filter((c) => !fora.has(c))
-        .sort(),
-    );
+    const esperado = [...COLECOES_BANCO.filter((c) => c !== "usuarios"), "config", "ia", "whatsapp"].sort();
+    expect(rows.map((r) => r.colecao).sort()).toEqual(esperado);
+  });
+  it("lead não entra no banco, nem pelo servidor", async () => {
+    await expect(db.exec("insert into public.registros (colecao, id, dados) values ('leads', 'l9', '{}')")).rejects.toThrow(/registros_sem_leads/);
+  });
+  it("sem login, o servidor grava com o nome informado e a trilha guarda o nome", async () => {
+    await db.exec("insert into public.registros (colecao, id, dados, quem) values ('funil', 'f1', '{}', 'Verônica')");
+    const { rows } = await db.query("select criado_por, quem from public.registros where id = 'f1'");
+    expect(rows).toEqual([{ criado_por: null, quem: "Verônica" }]);
+    const t = await db.query("select quem_nome, acao from public.auditoria where registro = 'f1'");
+    expect(t.rows).toEqual([{ quem_nome: "Verônica", acao: "insert" }]);
   });
 });
 
@@ -106,5 +113,59 @@ describe("telas por perfil", () => {
     expect(podeVer("corretor", "/")).toBe(true);
     expect(podeVer("corretor", "/leads")).toBe(true);
     expect(podeVer("locacao", "/usuarios")).toBe(false);
+  });
+});
+
+describe("histórico, WhatsApp e IA", () => {
+  beforeAll(async () => {
+    await db.exec(`
+      insert into public.atividades (origem, quem, area, texto) values ('ia', '', 'WhatsApp', 'respondeu o inquilino');
+      insert into public.conversas (id, telefone, nome, ref_tipo, ref_id) values ('${ID(9)}', '62999990000', 'Cliente', 'lead_jetimob', '123456');
+      insert into public.mensagens (conversa_id, wa_id, sentido, autor, tipo, texto) values ('${ID(9)}', 'wamid.1', 'entrada', 'cliente', 'texto', 'Oi');
+      insert into public.ia_acoes (conversa_id, ferramenta, ref_tipo, ref_id, resumo, resultado, modelo, tokens_entrada, tokens_saida, custo)
+        values ('${ID(9)}', 'cadastrar_lead', 'lead_jetimob', '123456', 'cadastrou o lead no JetImob', 'feito', 'claude', 900, 120, 0.004);
+    `);
+  });
+  it("sem login ninguém lê; com login cada perfil vê o que é dele", async () => {
+    for (const tabela of ["atividades", "conversas", "mensagens", "ia_acoes"]) await expect(como(null, `select * from public.${tabela}`)).rejects.toThrow(/permission denied/);
+    expect(await como(LOCACAO, "select telefone from public.conversas")).toEqual([{ telefone: "62999990000" }]);
+    expect(await como(CORRETOR, "select * from public.conversas")).toEqual([]);
+    expect(await como(CORRETOR, "select * from public.mensagens")).toEqual([]);
+    expect(await como(LOCACAO, "select * from public.ia_acoes")).toEqual([]);
+    expect(await como(SOCIO, "select ferramenta, ref_id from public.ia_acoes")).toEqual([{ ferramenta: "cadastrar_lead", ref_id: "123456" }]);
+    expect((await como(CORRETOR, "select texto from public.atividades")).length).toBe(1);
+    expect(await como(SEM_CONVITE, "select * from public.atividades")).toEqual([]);
+  });
+  it("só o servidor grava; ninguém edita o histórico", async () => {
+    await expect(como(SOCIO, "insert into public.atividades (area, texto) values ('X', 'y')")).rejects.toThrow(/permission denied/);
+    await expect(como(SOCIO, "delete from public.ia_acoes")).rejects.toThrow(/permission denied/);
+    await expect(como(SOCIO, "update public.mensagens set texto = 'outro'")).rejects.toThrow(/permission denied/);
+  });
+  it("a chave secreta do servidor grava o que o painel usa e não reescreve o histórico", async () => {
+    const servidor = async (sql: string) => {
+      await db.exec("begin; set local role service_role;");
+      try {
+        await db.exec(sql);
+        await db.exec("commit");
+      } catch (e) {
+        await db.exec("rollback");
+        throw e;
+      }
+    };
+    await servidor("insert into public.registros (colecao, id, dados, quem) values ('contratos', 'k1', '{}', 'Painel')");
+    await servidor("update public.registros set dados = '{\"a\": 1}' where id = 'k1'");
+    await servidor("delete from public.registros where id = 'k1'");
+    await servidor("insert into public.atividades (area, texto) values ('Locação', 'ativou o contrato')");
+    await servidor(`update public.conversas set com = 'pessoa', atendente = 'Verônica' where id = '${ID(9)}'`);
+    await servidor("update public.ia_acoes set resultado = 'aprovado', aprovado_por = 'Verônica'");
+    await expect(servidor("update public.atividades set texto = 'outro'")).rejects.toThrow(/permission denied/);
+    await expect(servidor("delete from public.atividades")).rejects.toThrow(/permission denied/);
+    await expect(servidor("delete from public.ia_acoes")).rejects.toThrow(/permission denied/);
+  });
+  it("a mesma mensagem da Meta não entra duas vezes e telefone tem formato", async () => {
+    await expect(db.exec(`insert into public.mensagens (conversa_id, wa_id, sentido, autor, tipo) values ('${ID(9)}', 'wamid.1', 'entrada', 'cliente', 'texto')`)).rejects.toThrow(
+      /duplicate key/,
+    );
+    await expect(db.exec("insert into public.conversas (telefone) values ('+55 62 9999')")).rejects.toThrow(/check constraint/);
   });
 });

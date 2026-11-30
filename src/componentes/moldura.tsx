@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { pendenciasDe } from "@/lib/hoje";
 import { PERFIS } from "@/lib/regras";
-import { acao, nomeAtual, useSarto } from "@/lib/store";
+import { acao, enviar, nomeAtual, useSarto } from "@/lib/store";
 import { MENU, podeVer } from "@/lib/telas";
 import type { Perfil } from "@/lib/tipos";
 import { Logo } from "./logo";
@@ -196,11 +196,23 @@ export function Moldura({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     Promise.resolve(useSarto.persist.rehydrate()).then(() => {
       setPronto(true);
+      void acao().conectar();
     });
     // outra aba mudou os dados: recarrega para não sobrescrever
     const h = (e: StorageEvent) => e.key === "sarto-painel" && useSarto.persist.rehydrate();
+    // com o banco: ao sair da aba, sobe o que falta; ao voltar e a cada minuto, lê o que os outros mudaram
+    const aba = () => (document.visibilityState === "hidden" ? void enviar(true) : void acao().conectar());
+    const minuto = setInterval(() => document.visibilityState === "visible" && void acao().conectar(), 60000);
+    const sair = () => void enviar(true);
     window.addEventListener("storage", h);
-    return () => window.removeEventListener("storage", h);
+    document.addEventListener("visibilitychange", aba);
+    window.addEventListener("pagehide", sair);
+    return () => {
+      window.removeEventListener("storage", h);
+      document.removeEventListener("visibilitychange", aba);
+      window.removeEventListener("pagehide", sair);
+      clearInterval(minuto);
+    };
   }, []);
 
   return (

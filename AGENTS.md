@@ -61,7 +61,8 @@ Toda tela precisa funcionar em 360 px de largura, sem rolagem lateral, com alvo 
 | `src/app/(painel)` | uma pasta por tela                      | tudo, menos outra tela       |
 | `src/app/api`      | rotas de servidor                       | `src/lib`                    |
 
-- `src/lib/apify.ts` e tudo que lê segredo rodam só no servidor: tela nunca importa.
+- `src/lib/apify.ts`, `src/lib/banco.ts` e tudo que lê segredo rodam só no servidor: tela nunca importa.
+- Banco da Sarto (Supabase): só as rotas `/api/dados` e `/api/arquivos` falam com ele, com a chave secreta da Vercel. Coleções do painel vão para `registros`; o histórico para `atividades`; WhatsApp para `conversas` e `mensagens`; cada ação da IA para `ia_acoes`. Lead e imóvel do JetImob não são copiados: guarde só o id de lá. Mudança no esquema é migração nova em `supabase/migrations`, testada em `src/lib/supabase.test.ts`.
 - Exceção ao envio direto: a ação `carteira.yml` grava só `public/data/carteira.json` na `main`.
 - `src/lib/store.ts` é o único ponto de gravação. A troca para o Supabase acontece ali.
 - Rota de API valida a entrada, devolve só os campos que a tela usa e não repassa erro interno.

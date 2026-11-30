@@ -1,0 +1,90 @@
+import { describe, expect, it } from "vitest";
+import { COLECOES_BANCO, montarDados, type Op, soNoNavegador, ultimaVersao, validarPacote, vaiProBanco } from "./sincronia";
+
+const salvar = (colecao: string, id: string, extra: Record<string, unknown> = {}): Op => ({ colecao, op: "salvar", id, dados: { id, ...extra } });
+
+describe("o que vai para o banco", () => {
+  it("leads e histórico ficam de fora; regras entram como config", () => {
+    expect(vaiProBanco("contratos")).toBe(true);
+    expect(vaiProBanco("config")).toBe(true);
+    expect(vaiProBanco("leads")).toBe(false);
+    expect(vaiProBanco("logs")).toBe(false);
+    expect(vaiProBanco("usuarios_do_supabase")).toBe(false);
+    expect(COLECOES_BANCO).not.toContain("leads");
+  });
+
+  it("confere o pacote do navegador", () => {
+    const ok = validarPacote({
+      ops: [salvar("contratos", "ab12cd"), { colecao: "funil", op: "remover", id: "x1" }],
+      atividades: [{ area: "Locação", texto: " ativou o contrato " }],
+      quem: "Verônica",
+    });
+    expect(ok).toEqual({
+      ops: [salvar("contratos", "ab12cd"), { colecao: "funil", op: "remover", id: "x1" }],
+      atividades: [{ area: "Locação", texto: "ativou o contrato" }],
+      quem: "Verônica",
+    });
+    // config grava as regras sem id dentro
+    expect(validarPacote({ ops: [{ colecao: "config", op: "salvar", id: "regras", dados: { multaPadrao: 2 } }] })?.ops).toHaveLength(1);
+  });
+
+  it("recusa coleção estranha, lead, id sujo, id trocado e item gigante", () => {
+    for (const ops of [
+      [salvar("leads", "l1")],
+      [salvar("registros_falsos", "a")],
+      [salvar("contratos", "a b")],
+      [salvar("contratos", "../x")],
+      [{ colecao: "contratos", op: "salvar", id: "a1", dados: { id: "b2" } }],
+      [{ colecao: "contratos", op: "salvar", id: "a1", dados: [] }],
+      [{ colecao: "contratos", op: "apagar_tudo", id: "a1" }],
+      [salvar("contratos", "a1", { obs: "x".repeat(500_000) })],
+    ])
+      expect(validarPacote({ ops })).toBeNull();
+    expect(validarPacote(null)).toBeNull();
+    expect(validarPacote({ ops: "tudo" })).toBeNull();
+    expect(validarPacote({ ops: Array.from({ length: 3001 }, (_, i) => salvar("funil", `f${i}`)) })).toBeNull();
+  });
+
+  it("corta atividade vazia ou longa e o nome de quem fez", () => {
+    const p = validarPacote({ ops: [], atividades: [{ area: "", texto: "x" }, { area: "A", texto: "y".repeat(900) }, "solto"], quem: "Q".repeat(300) });
+    expect(p?.atividades).toEqual([{ area: "A", texto: "y".repeat(500) }]);
+    expect(p?.quem).toHaveLength(120);
+  });
+
+  it("várias mudanças no mesmo item: vale a última", () => {
+    const r = ultimaVersao([salvar("funil", "a", { v: 1 }), salvar("funil", "b"), { colecao: "funil", op: "remover", id: "a" }, salvar("funil", "a", { v: 3 })]);
+    expect(r).toEqual([salvar("funil", "b"), salvar("funil", "a", { v: 3 })]);
+  });
+});
+
+describe("do banco para o painel", () => {
+  it("separa coleções, regras e histórico", () => {
+    const { dados, regras } = montarDados(
+      [
+        { colecao: "contratos", id: "c1", dados: { id: "c1" } },
+        { colecao: "contratos", id: "c2", dados: { id: "c2" } },
+        { colecao: "config", id: "regras", dados: { multaPadrao: 10 } },
+        { colecao: "leads", id: "l1", dados: { id: "l1" } },
+      ],
+      [
+        { id: 7, em: "2026-11-30T12:00:00Z", origem: "painel", quem: "Igor", area: "Captação", texto: "captou" },
+        { id: 8, em: "2026-11-30T12:01:00Z", origem: "ia", quem: "", area: "WhatsApp", texto: "respondeu o inquilino" },
+      ],
+    );
+    expect(dados.contratos).toHaveLength(2);
+    expect(dados.leads).toBeUndefined();
+    expect(regras).toEqual({ multaPadrao: 10 });
+    expect(dados.logs?.map((l) => [l.id, l.quem])).toEqual([
+      ["at_7", "Igor"],
+      ["at_8", "IA"],
+    ]);
+  });
+
+  it("na primeira conexão sobe só o que não está no banco", () => {
+    const ops = soNoNavegador(
+      { contratos: [{ id: "c1" }, { id: "c9" }] as never, leads: [{ id: "l1" }] as never, funil: [{ id: "" }, { id: "x y" }] as never },
+      { contratos: [{ id: "c1" }] as never },
+    );
+    expect(ops).toEqual([salvar("contratos", "c9")]);
+  });
+});

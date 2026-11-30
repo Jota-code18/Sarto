@@ -1,5 +1,66 @@
-/** Apify de mentira: mesma forma de resposta, sem rede e sem custo */
+/** Apify e Supabase de mentira: mesma forma de resposta, sem rede e sem custo */
 import http from "node:http";
+
+// ---- Supabase: o mínimo do PostgREST e do Storage que o painel usa ----
+const CHAVE_BANCO = "chave-do-banco-simulada";
+const banco = { registros: new Map(), atividades: [], arquivos: new Map(), seq: 0 };
+const corpo = (q) =>
+  new Promise((ok) => {
+    const partes = [];
+    q.on("data", (d) => partes.push(d));
+    q.on("end", () => ok(Buffer.concat(partes)));
+  });
+const valores = (filtro) => [...(filtro ?? "").matchAll(/"([^"]*)"/g)].map((m) => m[1]);
+
+async function supabase(q, u, json, r) {
+  if (u.pathname === "/rest/v1/registros") {
+    if (q.method === "GET") {
+      const todos = [...banco.registros.values()].sort((a, b) => `${a.colecao}|${a.id}`.localeCompare(`${b.colecao}|${b.id}`));
+      const de = Number(u.searchParams.get("offset") ?? 0);
+      return json(todos.slice(de, de + Number(u.searchParams.get("limit") ?? 1000)).map(({ colecao, id, dados }) => ({ colecao, id, dados })));
+    }
+    if (q.method === "POST") {
+      const itens = JSON.parse((await corpo(q)).toString());
+      if (itens.some((i) => i.colecao === "leads")) return json({ message: "violates check constraint registros_sem_leads" }, 400);
+      for (const i of itens) banco.registros.set(`${i.colecao}|${i.id}`, i);
+      r.statusCode = 201;
+      return r.end();
+    }
+    if (q.method === "DELETE") {
+      const colecao = (u.searchParams.get("colecao") ?? "").replace(/^eq\./, "");
+      for (const id of valores(u.searchParams.get("id"))) banco.registros.delete(`${colecao}|${id}`);
+      r.statusCode = 204;
+      return r.end();
+    }
+  }
+  if (u.pathname === "/rest/v1/atividades") {
+    if (q.method === "GET") return json([...banco.atividades].reverse().slice(0, Number(u.searchParams.get("limit") ?? 400)));
+    if (q.method === "POST") {
+      for (const a of JSON.parse((await corpo(q)).toString())) banco.atividades.push({ id: ++banco.seq, em: new Date().toISOString(), origem: "painel", ...a });
+      r.statusCode = 201;
+      return r.end();
+    }
+  }
+  const arq = /^\/storage\/v1\/object\/(authenticated\/)?documentos\/(.+)$/.exec(u.pathname);
+  if (arq) {
+    const k = decodeURIComponent(arq[2]);
+    if (q.method === "POST") {
+      banco.arquivos.set(k, { bytes: await corpo(q), tipo: q.headers["content-type"] });
+      return json({ Key: `documentos/${k}` });
+    }
+    if (q.method === "GET") {
+      const a = banco.arquivos.get(k);
+      if (!a) return json({ statusCode: "404", error: "not_found" }, 400);
+      r.setHeader("content-type", a.tipo);
+      return r.end(a.bytes);
+    }
+    if (q.method === "DELETE") {
+      banco.arquivos.delete(k);
+      return json({ message: "Successfully deleted" });
+    }
+  }
+  return json({ message: "rota não simulada" }, 404);
+}
 
 let rodadas = [];
 let anotado = {};
@@ -82,6 +143,12 @@ http
       r.end(JSON.stringify(o));
     };
     if (u.pathname === "/") return json({ ok: true });
+    if (u.pathname.startsWith("/rest/v1/") || u.pathname.startsWith("/storage/v1/")) {
+      if (q.headers.apikey !== CHAVE_BANCO) return json({ message: "Invalid API key" }, 401);
+      // chave nova do Supabase nunca vai no Authorization: lá ela é lida como JWT e recusada
+      if (q.headers.authorization) return json({ message: "Invalid JWT" }, 401);
+      return supabase(q, u, json, r);
+    }
     if (u.pathname === "/zerar") {
       rodadas = [];
       anotado = {};

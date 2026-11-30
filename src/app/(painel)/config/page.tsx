@@ -90,7 +90,8 @@ const GRUPOS: GrupoDef[] = [
 ];
 
 export default function Config() {
-  const { regras, perfil, dados } = useSarto();
+  const { regras, perfil, dados, banco } = useSarto();
+  const noBanco = banco === "ligado" || banco === "erro";
   const { setRegras, avisar, registrar, apagarTudo, importar } = acao();
   const [f, setF] = useState(regras);
   const [conf, setConf] = useState<"" | "zero" | "importar">("");
@@ -145,11 +146,22 @@ export default function Config() {
         </div>
 
         <div className="space-y-5">
-          <Cartao titulo="Dados deste navegador">
-            <p className="text-[13px] text-cinza">
-              Tudo fica salvo só neste navegador: outra pessoa não vê o que você cadastrou aqui. O banco compartilhado com login entra quando a conta do Supabase estiver em nome da
-              Sarto.
-            </p>
+          <Cartao titulo={noBanco ? "Dados no banco da Sarto" : "Dados deste navegador"}>
+            {noBanco ? (
+              <p className="text-[13px] text-cinza">
+                O que é cadastrado aqui fica no banco da Sarto e aparece para quem entra no painel. Leads ficam só neste aparelho até irem para o JetImob. Este navegador guarda uma
+                cópia para abrir rápido.
+              </p>
+            ) : (
+              <p className="text-[13px] text-cinza">
+                Tudo fica salvo só neste navegador: outra pessoa não vê o que você cadastrou aqui. O banco da Sarto liga quando as variáveis do Supabase estiverem na Vercel.
+              </p>
+            )}
+            {banco === "erro" && (
+              <p className="mt-2 text-[13px] text-erro" role="status">
+                Sem conexão com o banco agora. O que você mudar fica neste navegador e sobe quando voltar.
+              </p>
+            )}
             <div className="mt-4 flex flex-col gap-2">
               <Botao onClick={backup}>
                 <Download size={16} /> Baixar backup
@@ -174,7 +186,7 @@ export default function Config() {
                 />
               </label>
               <Botao tom="erro" onClick={() => setConf("zero")}>
-                Apagar tudo deste navegador
+                {noBanco ? "Limpar a cópia deste navegador" : "Apagar tudo deste navegador"}
               </Botao>
             </div>
             <p className="mt-3 text-[12px] text-cinza">PDFs e fotos não entram no backup.</p>
@@ -182,7 +194,11 @@ export default function Config() {
 
           <Cartao titulo="Proteção de dados" escuro>
             <ul className="space-y-2 text-[13px] text-papel/85">
-              <li>O painel não envia cadastro para servidor. Saem daqui só as consultas que você aciona: CEP, índice, CNPJ, nome no DJEN, portais de certidão e WhatsApp.</li>
+              {noBanco ? (
+                <li>Os cadastros ficam no banco da Sarto. Só o servidor do painel fala com ele, com a senha do painel na frente; o navegador nunca recebe a chave do banco.</li>
+              ) : (
+                <li>O painel não envia cadastro para servidor. Saem daqui só as consultas que você aciona: CEP, índice, CNPJ, nome no DJEN, portais de certidão e WhatsApp.</li>
+              )}
               <li>Guarde só o que o processo pede. Documento de cliente que não fechou negócio deve ser apagado.</li>
               <li>Trocar de perfil no menu não é senha: serve para ver o painel de cada um e registrar quem fez.</li>
             </ul>
@@ -205,9 +221,15 @@ export default function Config() {
       </div>
       <Confirmar
         aberta={!!conf}
-        titulo={conf === "zero" ? "Apagar tudo?" : "Restaurar este backup?"}
-        texto="O que está neste navegador será substituído. Baixe um backup antes, se precisar."
-        sim={conf === "zero" ? "Apagar tudo" : "Restaurar"}
+        titulo={conf === "zero" ? (noBanco ? "Limpar a cópia deste navegador?" : "Apagar tudo?") : "Restaurar este backup?"}
+        texto={
+          noBanco
+            ? conf === "zero"
+              ? "O banco não é apagado: o painel lê tudo de novo de lá. Leads que ainda não foram para o JetImob saem deste aparelho."
+              : "Os itens do backup substituem os do banco com o mesmo código. O que não está no backup continua."
+            : "O que está neste navegador será substituído. Baixe um backup antes, se precisar."
+        }
+        sim={conf === "zero" ? (noBanco ? "Limpar a cópia" : "Apagar tudo") : "Restaurar"}
         onNao={() => setConf("")}
         onSim={() => {
           if (conf === "zero") apagarTudo();
