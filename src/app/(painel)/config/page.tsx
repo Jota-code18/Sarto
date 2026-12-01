@@ -195,7 +195,7 @@ export default function Config() {
           <Cartao titulo="Proteção de dados" escuro>
             <ul className="space-y-2 text-[13px] text-papel/85">
               {noBanco ? (
-                <li>Os cadastros ficam no banco da Sarto. Só o servidor do painel fala com ele, com a senha do painel na frente; o navegador nunca recebe a chave do banco.</li>
+                <li>Os cadastros ficam no banco da Sarto. Só o servidor do painel fala com ele; o navegador nunca recebe a chave do banco.</li>
               ) : (
                 <li>O painel não envia cadastro para servidor. Saem daqui só as consultas que você aciona: CEP, índice, CNPJ, nome no DJEN, portais de certidão e WhatsApp.</li>
               )}

@@ -4,10 +4,11 @@ Achou uma falha? Não abra issue pública. Use "Report a vulnerability" na aba S
 
 ## O que protege o painel hoje
 
-- Senha única (`PAINEL_SENHA`), passe assinado com validade de 14 dias, trava depois de 8 erros e botão "Sair deste aparelho". Trocar a senha derruba todos os acessos.
+- **Desde 01/12/2026 o painel está sem senha, por decisão da Sarto (issue #59).** Qualquer pessoa com o endereço vê e muda os dados, inclusive contratos e o banco. Definir `PAINEL_SENHA` na Vercel volta a proteger tudo: passe assinado com validade de 14 dias, trava depois de 8 erros e botão "Sair deste aparelho".
+- Mesmo sem senha: buscadores não indexam o painel, a varredura tem teto de gasto no mês e só aceita pedido do próprio painel, e as chaves ficam no servidor.
 - Política de conteúdo com código único por página, sem script solto, e lista fechada de destinos.
-- Chaves só no servidor. A varredura não liga sem senha, tem teto de gasto e só aceita pedido do próprio painel.
-- Banco da Sarto (Supabase): só as rotas do servidor falam com ele, com a chave secreta da Vercel. Em produção ele não liga sem a senha do painel. Cada pacote que chega do navegador é conferido: só coleções conhecidas, id limpo, tamanho com teto, e leads ficam de fora.
+- Chaves só no servidor. A varredura tem teto de gasto e só aceita pedido do próprio painel.
+- Banco da Sarto (Supabase): só as rotas do servidor falam com ele, com a chave secreta da Vercel. Cada pacote que chega do navegador é conferido: só coleções conhecidas, id limpo, tamanho com teto, e leads ficam de fora.
 - Arquivo enviado é conferido pelo conteúdo (PDF, foto, Word) e nunca abre como página.
 - Links de fora só abrem em https. Planilha exportada não executa fórmula.
 - CodeQL, Dependabot, gitleaks, auditoria de dependências e varredura de segredos no pacote do navegador, no CI.

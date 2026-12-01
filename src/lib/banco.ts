@@ -7,11 +7,11 @@ import { type AtividadeNova, type Atividade, type Op, type Registro, ultimaVersa
 const base = () => process.env.SUPABASE_URL?.replace(/\/+$/, "");
 const chave = () => process.env.SUPABASE_SECRET_KEY;
 
-/** Ligado só com as duas variáveis e, em produção, com a senha do painel na frente */
-export function bancoLigado() {
-  if (!base() || !chave()) return false;
-  return process.env.NODE_ENV !== "production" || !!process.env.PAINEL_SENHA;
-}
+/**
+ * Ligado com as duas variáveis. A senha do painel é opcional por decisão da Sarto (issue #59):
+ * sem ela, qualquer pessoa com o endereço lê e muda os dados. Ver SECURITY.md.
+ */
+export const bancoLigado = () => !!(base() && chave());
 
 async function pedir(caminho: string, init: RequestInit = {}) {
   const r = await fetch(`${base()}${caminho}`, {

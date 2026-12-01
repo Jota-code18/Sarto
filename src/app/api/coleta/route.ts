@@ -4,8 +4,8 @@ import { entregou, gastoDoMes, tetoDoMes, iniciar, itens, rodadas, rodando } fro
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-/** Sem senha no painel, qualquer visitante gastaria o crédito: fica desligado. A senha em si é conferida no proxy. */
-const falta = () => [!process.env.APIFY_TOKEN && "APIFY_TOKEN", !process.env.PAINEL_SENHA && "PAINEL_SENHA"].filter(Boolean);
+/** Sem senha no painel (decisão da Sarto, issue #59), o gasto fica preso pelo teto do mês e por só aceitar pedido do próprio painel. */
+const falta = () => [!process.env.APIFY_TOKEN && "APIFY_TOKEN"].filter(Boolean);
 const erro = (e: unknown) => Response.json({ erro: e instanceof Error ? e.message : "Falha na Apify" }, { status: 502 });
 
 export async function GET(req: Request) {

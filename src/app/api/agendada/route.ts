@@ -8,7 +8,7 @@ export async function GET(req: Request) {
   // a Vercel envia o segredo sozinha quando CRON_SECRET existe
   const segredo = process.env.CRON_SECRET;
   if (segredo && req.headers.get("authorization") !== `Bearer ${segredo}`) return new Response(null, { status: 401 });
-  if (!process.env.APIFY_TOKEN || !process.env.PAINEL_SENHA) return new Response(null, { status: 204 });
+  if (!process.env.APIFY_TOKEN) return new Response(null, { status: 204 });
   try {
     await iniciar(24 * 6);
     return new Response(null, { status: 204 });
