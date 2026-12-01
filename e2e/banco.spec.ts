@@ -57,15 +57,30 @@ test.describe("banco da Sarto", () => {
     await p2.goto(`${BANCO}/leads`);
     await expect(p2.getByText("Lead só do aparelho")).toHaveCount(0);
 
+    // a partir daqui a outra pessoa lê só o que mudou: o que é novo aparece, o que foi apagado some
+    await page.goto(`${BANCO}/locacao/funil`);
+    await page.getByRole("button", { name: "Novo imóvel" }).click();
+    await page
+      .getByRole("dialog")
+      .getByRole("textbox", { name: /^Imóvel/ })
+      .fill("Segunda casa no banco");
+    await page.getByRole("dialog").getByRole("button", { name: "Salvar", exact: true }).click();
+    await expect.poll(() => lerBanco(page)).toContain("Segunda casa no banco");
+    await p2.goto(`${BANCO}/locacao/funil`);
+    await expect(p2.getByText("Segunda casa no banco")).toBeVisible();
+
     // apagar num lugar apaga no outro
     await page.goto(`${BANCO}/locacao/funil`);
     await page.getByRole("button", { name: /Casa no banco de teste/ }).click();
     await page.getByRole("button", { name: "Excluir" }).click();
     await page.getByRole("button", { name: "Tirar do funil" }).click();
     await expect.poll(() => lerBanco(page)).not.toContain("Casa no banco de teste");
-    await p2.reload();
-    await p2.goto(`${BANCO}/locacao/funil`);
+    const [leitura] = await Promise.all([p2.waitForResponse((r) => r.url().includes("/api/dados") && r.request().method() === "GET"), p2.reload()]);
+    expect(leitura.url()).toContain("/api/dados?desde=");
+    const parcial = await leitura.json();
+    expect(parcial.parcial).toBe(true);
     await expect(p2.getByText("Casa no banco de teste")).toHaveCount(0);
+    await expect(p2.getByText("Segunda casa no banco")).toBeVisible();
   });
 
   test("a rota confere quem pede e o que chega", async ({ page, request }) => {

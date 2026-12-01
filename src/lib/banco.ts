@@ -1,4 +1,4 @@
-import { type AtividadeNova, type Atividade, type Op, type Registro, ultimaVersao } from "./sincronia";
+import { type AtividadeNova, type Atividade, type Mudancas, type Op, type Registro, ultimaVersao } from "./sincronia";
 
 /**
  * O banco da Sarto (Supabase), só pelo servidor. A chave secreta vai no cabeçalho apikey e nunca
@@ -27,13 +27,24 @@ const json = { "Content-Type": "application/json" };
 const lista = (ids: string[]) => encodeURIComponent(`(${ids.map((i) => `"${i}"`).join(",")})`);
 
 const PAGINA = 1000;
-export async function lerRegistros(): Promise<Registro[]> {
+export async function lerRegistros(filtro = ""): Promise<Registro[]> {
   const todos: Registro[] = [];
   for (let de = 0; ; de += PAGINA) {
-    const pg = (await (await pedir(`/rest/v1/registros?select=colecao,id,dados&order=colecao,id&limit=${PAGINA}&offset=${de}`)).json()) as Registro[];
+    const pg = (await (await pedir(`/rest/v1/registros?select=colecao,id,dados${filtro}&order=colecao,id&limit=${PAGINA}&offset=${de}`)).json()) as Registro[];
     todos.push(...pg);
     if (pg.length < PAGINA) return todos;
   }
+}
+
+/** Só o que mudou desde a marca: registros gravados, exclusões (pela trilha) e histórico novo */
+export async function lerMudancas(desde: string): Promise<Mudancas> {
+  const d = encodeURIComponent(desde);
+  const [registros, apagados, atividades] = await Promise.all([
+    lerRegistros(`&atualizado_em=gt.${d}`),
+    pedir(`/rest/v1/auditoria?select=colecao,registro&acao=eq.delete&em=gt.${d}&order=em&limit=5000`).then((r) => r.json() as Promise<{ colecao: string; registro: string }[]>),
+    pedir(`/rest/v1/atividades?select=id,em,origem,quem,area,texto&em=gt.${d}&order=em.desc&limit=400`).then((r) => r.json() as Promise<Atividade[]>),
+  ]);
+  return { registros, removidos: apagados.map((a) => ({ colecao: a.colecao, id: a.registro })), atividades };
 }
 
 export async function lerAtividades(quantas = 400): Promise<Atividade[]> {

@@ -3,7 +3,9 @@ import http from "node:http";
 
 // ---- Supabase: o mínimo do PostgREST e do Storage que o painel usa ----
 const CHAVE_BANCO = "chave-do-banco-simulada";
-const banco = { registros: new Map(), atividades: [], arquivos: new Map(), seq: 0 };
+const banco = { registros: new Map(), atividades: [], auditoria: [], arquivos: new Map(), seq: 0 };
+/** filtro "gt." do PostgREST para datas ISO: compara como texto, que é como as datas vêm */
+const depois = (filtro) => (filtro ? (x) => x > filtro.replace(/^gt\./, "") : () => true);
 const corpo = (q) =>
   new Promise((ok) => {
     const partes = [];
@@ -15,26 +17,39 @@ const valores = (filtro) => [...(filtro ?? "").matchAll(/"([^"]*)"/g)].map((m) =
 async function supabase(q, u, json, r) {
   if (u.pathname === "/rest/v1/registros") {
     if (q.method === "GET") {
-      const todos = [...banco.registros.values()].sort((a, b) => `${a.colecao}|${a.id}`.localeCompare(`${b.colecao}|${b.id}`));
+      const recente = depois(u.searchParams.get("atualizado_em"));
+      const todos = [...banco.registros.values()].filter((x) => recente(x.atualizado_em)).sort((a, b) => `${a.colecao}|${a.id}`.localeCompare(`${b.colecao}|${b.id}`));
       const de = Number(u.searchParams.get("offset") ?? 0);
       return json(todos.slice(de, de + Number(u.searchParams.get("limit") ?? 1000)).map(({ colecao, id, dados }) => ({ colecao, id, dados })));
     }
     if (q.method === "POST") {
       const itens = JSON.parse((await corpo(q)).toString());
       if (itens.some((i) => i.colecao === "leads")) return json({ message: "violates check constraint registros_sem_leads" }, 400);
-      for (const i of itens) banco.registros.set(`${i.colecao}|${i.id}`, i);
+      for (const i of itens) banco.registros.set(`${i.colecao}|${i.id}`, { ...i, atualizado_em: new Date().toISOString() });
       r.statusCode = 201;
       return r.end();
     }
     if (q.method === "DELETE") {
       const colecao = (u.searchParams.get("colecao") ?? "").replace(/^eq\./, "");
-      for (const id of valores(u.searchParams.get("id"))) banco.registros.delete(`${colecao}|${id}`);
+      for (const id of valores(u.searchParams.get("id")))
+        if (banco.registros.delete(`${colecao}|${id}`)) banco.auditoria.push({ em: new Date().toISOString(), colecao, registro: id, acao: "delete" });
       r.statusCode = 204;
       return r.end();
     }
   }
+  if (u.pathname === "/rest/v1/auditoria" && q.method === "GET") {
+    const recente = depois(u.searchParams.get("em"));
+    return json(banco.auditoria.filter((a) => a.acao === "delete" && recente(a.em)).map(({ colecao, registro }) => ({ colecao, registro })));
+  }
   if (u.pathname === "/rest/v1/atividades") {
-    if (q.method === "GET") return json([...banco.atividades].reverse().slice(0, Number(u.searchParams.get("limit") ?? 400)));
+    const recente = depois(u.searchParams.get("em"));
+    if (q.method === "GET")
+      return json(
+        [...banco.atividades]
+          .filter((a) => recente(a.em))
+          .reverse()
+          .slice(0, Number(u.searchParams.get("limit") ?? 400)),
+      );
     if (q.method === "POST") {
       for (const a of JSON.parse((await corpo(q)).toString())) banco.atividades.push({ id: ++banco.seq, em: new Date().toISOString(), origem: "painel", ...a });
       r.statusCode = 201;

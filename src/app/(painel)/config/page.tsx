@@ -101,7 +101,7 @@ export default function Config() {
 
   return (
     <>
-      <Cabecalho area="GESTÃO CONFIGURAÇÕES" titulo="Configurações" texto="Regras que o painel usa nos cálculos, e os dados deste navegador." />
+      <Cabecalho area="GESTÃO CONFIGURAÇÕES" titulo="Configurações" texto="Regras que o painel usa nos cálculos, e onde ficam os dados." />
       <div className="grid gap-6 lg:grid-cols-[1.6fr_1fr]">
         <div className="min-w-0">
           <Formulario grupos={GRUPOS} valor={f} onMuda={setF} />

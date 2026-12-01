@@ -100,6 +100,49 @@ export function montarDados(registros: Registro[], atividades: Atividade[]): { d
 }
 const NOME_ORIGEM: Record<string, string> = { ia: "IA", whatsapp: "WhatsApp", robo: "Robô", asaas: "Asaas", sistema: "Sistema" };
 
+export interface Mudancas {
+  registros: Registro[];
+  removidos: { colecao: string; id: string }[];
+  atividades: Atividade[];
+}
+
+/** Marca da última leitura que o navegador mandou. Velha demais, no futuro ou estranha: lê tudo. */
+export function lerDesde(x: string | null, agora = Date.now()): string | null {
+  if (!x || x.length > 40) return null;
+  const t = Date.parse(x);
+  if (Number.isNaN(t) || t < agora - 30 * 864e5 || t > agora + 60_000) return null;
+  return new Date(t).toISOString();
+}
+
+type Log = Dados["logs"][number];
+/**
+ * Aplica sobre a cópia do navegador só o que mudou no banco: o que chegou entra no lugar (ou no
+ * topo, se é novo) e o que foi apagado sai. Apagado e recriado na mesma janela fica.
+ */
+export function aplicarMudancas(local: Dados, m: Mudancas): { dados: Dados; regras: Partial<Regras> | null } {
+  const { dados: novos, regras } = montarDados(m.registros, m.atividades);
+  const n = { ...local } as unknown as Record<string, { id: string }[]>;
+  const fora = new Map<string, Set<string>>();
+  for (const r of m.removidos) fora.set(r.colecao, (fora.get(r.colecao) ?? new Set()).add(r.id));
+  for (const c of COLECOES_BANCO) {
+    const chegam = (novos[c] ?? []) as { id: string }[];
+    const tirar = fora.get(c);
+    if (!chegam.length && !tirar) continue;
+    const porId = new Map(chegam.map((x) => [x.id, x]));
+    const atual = (n[c] ?? []).filter((x) => porId.has(x.id) || !tirar?.has(x.id)).map((x) => porId.get(x.id) ?? x);
+    const ja = new Set(atual.map((x) => x.id));
+    n[c] = [...chegam.filter((x) => !ja.has(x.id)), ...atual];
+  }
+  const chegaram = (novos.logs ?? []).filter((l) => !local.logs.some((x) => x.id === l.id));
+  if (chegaram.length) {
+    // o que este navegador registrou e acabou de voltar do banco não aparece duas vezes
+    const mesmas = new Set(chegaram.map((l) => `${l.area}|${l.texto}`));
+    const ficam = local.logs.filter((l: Log) => l.id.startsWith("at_") || !mesmas.has(`${l.area}|${l.texto}`));
+    (n as unknown as Dados).logs = [...chegaram, ...ficam].slice(0, 400);
+  }
+  return { dados: n as unknown as Dados, regras };
+}
+
 /**
  * Na primeira vez que um navegador encontra o banco: o que só existe aqui sobe, o que já está lá
  * não é sobrescrito. Depois disso, o banco manda.
