@@ -1,9 +1,10 @@
 "use client";
-import { AlertTriangle, Check, CircleAlert, X } from "lucide-react";
+import { AlertTriangle, Check, CircleAlert, Paperclip, X } from "lucide-react";
 import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { brHora } from "@/lib/datas";
 import type { CobrancaCert } from "@/lib/certidoes";
-import type { Checklist } from "@/lib/tipos";
+import { abrir, apagar, conferir, guardar } from "@/lib/arquivos";
+import type { Anexo, Anexos, Checklist } from "@/lib/tipos";
 import { acao } from "@/lib/store";
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
@@ -313,18 +314,94 @@ export const autoCertidoes = (c: CobrancaCert, dossieId?: string): ItemAuto => (
   link: "Ver e anexar as certidões",
 });
 
+/** Onde o arquivo fica no bucket; a pasta decide quem pode baixar */
+export type Pasta = "doc" | "contrato" | "venda" | "captdoc" | "conta";
+
+/** Anexa um PDF ou foto, conferido pelo conteúdo. Tirar o anexo apaga o arquivo. */
+export function Anexar({ anexo, pasta, rotulo, onMuda, travado }: { anexo?: Anexo; pasta: Pasta; rotulo: string; onMuda: (a: Anexo | undefined) => void; travado?: boolean }) {
+  const [indo, setIndo] = useState(false);
+  const id = useId();
+  const subir = async (f?: File) => {
+    if (!f) return;
+    const ruim = await conferir(f, ["pdf", "jpeg", "png", "webp", "heic"]);
+    if (ruim) return acao().avisar(ruim, "erro");
+    setIndo(true);
+    try {
+      const chave = await guardar(f, pasta);
+      if (anexo) void apagar(anexo.chave).catch(() => undefined);
+      onMuda({ chave, nome: f.name.slice(0, 120), ...acao().feito() });
+    } catch (e) {
+      acao().avisar((e as Error).message, "erro");
+    } finally {
+      setIndo(false);
+    }
+  };
+  const ver = async () => {
+    if (anexo && !(await abrir(anexo.chave, anexo.nome).catch(() => false))) acao().avisar("Não consegui abrir: o arquivo é de quem vê RH ou não está neste aparelho.", "erro");
+  };
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-[13px]">
+      {anexo ? (
+        <>
+          <button type="button" className={estiloBotao("linha", true)} onClick={() => void ver()} title={`${anexo.por}, ${brHora(anexo.em)}`}>
+            <Paperclip size={14} aria-hidden /> <span className="max-w-48 truncate">{anexo.nome}</span>
+          </button>
+          {!travado && (
+            <button
+              type="button"
+              className={estiloBotao("texto", true)}
+              aria-label={`Tirar o anexo de ${rotulo}`}
+              onClick={() => {
+                void apagar(anexo.chave).catch(() => undefined);
+                onMuda(undefined);
+              }}
+            >
+              <X size={14} aria-hidden /> Tirar
+            </button>
+          )}
+        </>
+      ) : (
+        !travado && (
+          <label htmlFor={id} className={cx(estiloBotao("linha", true), "cursor-pointer", indo && "opacity-60")}>
+            <Paperclip size={14} aria-hidden /> {indo ? "Enviando…" : "Anexar arquivo"}
+            <input
+              id={id}
+              type="file"
+              accept=".pdf,image/*"
+              aria-label={`Anexar ${rotulo}`}
+              className="sr-only"
+              disabled={indo}
+              onChange={(e) => {
+                void subir(e.target.files?.[0]);
+                e.target.value = "";
+              }}
+            />
+          </label>
+        )
+      )}
+    </div>
+  );
+}
+
 export function Itens({
   itens,
   check,
   onMuda,
   travado,
   auto,
+  anexos,
+  pasta,
+  onAnexos,
 }: {
-  itens: { id: string; nome: string; quem?: string }[];
+  itens: { id: string; nome: string; quem?: string; doc?: boolean }[];
   check: Checklist;
   onMuda: (c: Checklist) => void;
   travado?: boolean;
   auto?: Record<string, ItemAuto>;
+  /** itens com doc: true ganham campo de anexo; anexar marca o item */
+  anexos?: Anexos;
+  pasta?: Pasta;
+  onAnexos?: (a: Anexos, c: Checklist) => void;
 }) {
   return (
     <ul className="divide-y divide-linha">
@@ -366,6 +443,21 @@ export function Itens({
                     {a.link ?? "Abrir"}
                   </a>
                 )}
+              </div>
+            )}
+            {i.doc && pasta && onAnexos && (
+              <div className="pb-2 pl-[30px]">
+                <Anexar
+                  anexo={anexos?.[i.id]}
+                  pasta={pasta}
+                  rotulo={i.nome}
+                  travado={travado}
+                  onMuda={(x) => {
+                    const n = { ...anexos, [i.id]: x };
+                    if (!x) delete n[i.id];
+                    onAnexos(n, x && !f ? { ...check, [i.id]: acao().feito() } : check);
+                  }}
+                />
               </div>
             )}
           </li>

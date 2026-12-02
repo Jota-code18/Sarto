@@ -7,7 +7,8 @@ export const ETAPAS_VENDA: {
   n: number;
   nome: string;
   quem: string;
-  itens: { id: string; nome: string }[];
+  /** doc: true pede o arquivo (anexo na venda) */
+  itens: { id: string; nome: string; doc?: boolean }[];
 }[] = [
   {
     n: 1,
@@ -15,8 +16,8 @@ export const ETAPAS_VENDA: {
     quem: "Corretor",
     itens: [
       { id: "dados", nome: "Dados da negociação preenchidos" },
-      { id: "docs_vendedor", nome: "Documentos do vendedor" },
-      { id: "docs_comprador", nome: "Documentos do comprador" },
+      { id: "docs_vendedor", nome: "Documentos do vendedor", doc: true },
+      { id: "docs_comprador", nome: "Documentos do comprador", doc: true },
     ],
   },
   { n: 2, nome: "Resumo", quem: "Igor", itens: [{ id: "resumo", nome: "Resumo da negociação enviado à Gabi" }] },
@@ -44,7 +45,7 @@ export const ETAPAS_VENDA: {
     quem: "Igor",
     itens: [
       { id: "clicksign", nome: "Contrato no ClickSign" },
-      { id: "assinado", nome: "Assinado por todos" },
+      { id: "assinado", nome: "Assinado por todos", doc: true },
       { id: "pix", nome: "Pix na conta da Sarto" },
     ],
   },
@@ -64,8 +65,8 @@ export const ETAPAS_VENDA: {
     quem: "Operacional",
     itens: [
       { id: "credito", nome: "Crédito aprovado (se financiado)" },
-      { id: "escritura", nome: "Escritura ou contrato do banco" },
-      { id: "registro", nome: "Registro na matrícula" },
+      { id: "escritura", nome: "Escritura ou contrato do banco", doc: true },
+      { id: "registro", nome: "Registro na matrícula", doc: true },
       { id: "chaves", nome: "Chaves entregues" },
     ],
   },

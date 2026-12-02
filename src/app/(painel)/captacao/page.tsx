@@ -7,7 +7,7 @@ import { BotoesCaptar } from "@/componentes/captar";
 import { CAMPOS_PESSOA, Formulario, type GrupoDef } from "@/componentes/formulario";
 import { Abas, autoCertidoes, Botao, Cabecalho, Confirmar, Copiar, cx, estiloBotao, Fita, Gaveta, Itens, Nota, Selo, Vazio, Quadro } from "@/componentes/ui";
 import { useFotos, useParam } from "@/componentes/uso";
-import { apagar, guardar, reduzirFoto, conferir } from "@/lib/arquivos";
+import { apagar, apagarAnexos, guardar, reduzirFoto, conferir } from "@/lib/arquivos";
 import { certidoesPadrao, cobrarCertidoes, comCertidoes } from "@/lib/certidoes";
 import { ETAPAS_CAPTACAO, faltando, TIPOS_IMOVEL } from "@/lib/comercial";
 import { hoje, prazo } from "@/lib/datas";
@@ -388,6 +388,12 @@ export default function Pagina() {
                     <Itens
                       itens={e.itens}
                       check={check}
+                      pasta="captdoc"
+                      anexos={ed.anexos}
+                      onAnexos={(anexos, c) => {
+                        const prox = ETAPAS_CAPTACAO.find((x) => x.itens.some((it) => !c[it.id]));
+                        setEd({ ...ed, anexos, checklist: c, etapa: prox?.id ?? "publicado" });
+                      }}
                       auto={{ certidoes: autoCertidoes(cert, doss?.id) }}
                       onMuda={(c) => {
                         // a etapa anda sozinha até a primeira com item aberto
@@ -430,6 +436,7 @@ export default function Pagina() {
         onSim={() => {
           if (ed) {
             for (const f of ed.fotos) apagar(f);
+            apagarAnexos(ed.anexos);
             remover("captacoes", ed.id);
           }
           setApaga(false);

@@ -274,6 +274,30 @@ http
       if (q.headers.authorization) return json({ message: "Invalid JWT" }, 401);
       return supabase(q, u, json, r, bancoDe(pref));
     }
+    // webservice do JetImob: dois corretores e três imóveis, em duas páginas
+    if (u.pathname.startsWith("/webservice/")) {
+      const [, , chave, recurso] = u.pathname.split("/");
+      if (chave !== "chave-jetimob-simulada") return json({ erro: "chave" }, 401);
+      if (recurso === "corretores")
+        return json([
+          { id: 101, nome: "Corretora Exemplo", email: "corretora@exemplo.com", telefone_whatsapp: "62999990101", creci: "CRECI-1" },
+          { id: 102, nome: "Corretor Teste", email: "corretor@exemplo.com", telefone: "62999990102" },
+        ]);
+      if (recurso === "imoveis") {
+        const pagina = Number(u.searchParams.get("page"));
+        const im = (id, corretor, codigo) => ({
+          id_imovel: id,
+          codigo,
+          titulo_anuncio: `Imóvel de teste ${codigo}`,
+          endereco_bairro: "Jundiaí",
+          contrato: "Compra",
+          valor_venda: 300000,
+          id_corretor: corretor,
+        });
+        return json({ total: 3, page: pagina, pageSize: 100, totalPages: 2, data: pagina === 1 ? [im(1, 101, "T1"), im(2, 101, "T2")] : [im(3, 102, "T3")] });
+      }
+      return json([], 404);
+    }
     if (u.pathname === "/zerar") {
       rodadas = [];
       anotado = {};

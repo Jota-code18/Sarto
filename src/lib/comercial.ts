@@ -11,15 +11,18 @@ export const TIPOS_IMOVEL: Record<TipoImovel, string> = {
   comercial: "Comercial",
 };
 
-export const CHECK_CORRETOR: { grupo: string; itens: { id: string; nome: string; quem: string }[] }[] = [
+/** doc: true pede o arquivo (anexo na ficha de RH do corretor) */
+export const CHECK_CORRETOR: { grupo: string; itens: { id: string; nome: string; quem: string; doc?: boolean }[] }[] = [
   {
     grupo: "Dados e contrato",
     itens: [
-      { id: "dados", nome: "Dados pessoais e documentos", quem: "Igor" },
+      { id: "dados", nome: "Nome, CPF, e-mail, nascimento e endereço", quem: "Igor" },
+      { id: "identidade", nome: "Documento com foto (RG ou CNH)", quem: "Igor", doc: true },
+      { id: "comprovante", nome: "Comprovante de endereço", quem: "Igor", doc: true },
       { id: "banco", nome: "Dados bancários", quem: "Igor" },
-      { id: "creci", nome: "CRECI (se houver)", quem: "Igor" },
+      { id: "creci", nome: "Cópia do CRECI (se houver)", quem: "Igor", doc: true },
       { id: "contrato", nome: "Contrato enviado ao jurídico", quem: "Gabi" },
-      { id: "assinado", nome: "Contrato assinado", quem: "Igor" },
+      { id: "assinado", nome: "Contrato assinado", quem: "Igor", doc: true },
     ],
   },
   {
@@ -32,6 +35,7 @@ export const CHECK_CORRETOR: { grupo: string; itens: { id: string; nome: string;
   {
     grupo: "Marketing",
     itens: [
+      { id: "foto", nome: "Foto profissional recebida", quem: "Yan" },
       { id: "kit", nome: "Kit de boas-vindas", quem: "Yan" },
       { id: "perfis", nome: "Perfis ajustados ao padrão Sarto", quem: "Yan" },
     ],
@@ -48,14 +52,14 @@ export const CHECK_CORRETOR: { grupo: string; itens: { id: string; nome: string;
 ];
 export const TOTAL_CHECK_CORRETOR = CHECK_CORRETOR.reduce((a, g) => a + g.itens.length, 0);
 
-export const ETAPAS_CAPTACAO: { id: string; nome: string; itens: { id: string; nome: string }[] }[] = [
+export const ETAPAS_CAPTACAO: { id: string; nome: string; itens: { id: string; nome: string; doc?: boolean }[] }[] = [
   { id: "visita", nome: "Visita", itens: [{ id: "visita", nome: "Visita ao imóvel feita" }] },
   {
     id: "autorizacao",
     nome: "Autorização",
     itens: [
       { id: "exclusividade", nome: "Com ou sem exclusividade definido" },
-      { id: "autorizacao", nome: "Autorização assinada pelo proprietário" },
+      { id: "autorizacao", nome: "Autorização assinada pelo proprietário", doc: true },
     ],
   },
   {
