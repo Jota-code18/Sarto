@@ -1,5 +1,9 @@
+import { readFile } from "node:fs/promises";
 import { expect, type Page, test } from "@playwright/test";
 import { dadosDemo } from "../src/lib/exemplo.fixture";
+import { graficosLocacao } from "../src/lib/graficosLocacao";
+import { lerXlsx } from "../src/lib/planilha";
+import { REGRAS } from "../src/lib/regras";
 import { CABECALHO_QUALIDADE, comExemplos, xlsx } from "./apoio";
 
 const COM_SENHA = "http://localhost:3457";
@@ -359,5 +363,64 @@ test.describe("financeiro", () => {
     await page.goto("/pessoas");
     await page.getByRole("tab", { name: /Fornecedores/ }).click();
     await expect(page.getByRole("button", { name: /Fornecedor de energia/ })).toBeVisible();
+  });
+});
+
+test.describe("relatório e resultado da locação", () => {
+  test("clicar na barra mostra os contratos, baixa o Excel e imprime só a tabela", async ({ page }, info) => {
+    test.skip(info.project.name !== "computador", "uma rodada basta; o celular passa em todas as telas");
+    test.setTimeout(90_000);
+    const carteira = graficosLocacao(dadosDemo(), REGRAS).find((g) => g.id === "carteira");
+    const fatia = carteira?.fatias.find((f) => f.linhas.length > 0);
+    if (!fatia) throw new Error("os dados de exemplo precisam de contrato ativo");
+    await comExemplos(page);
+    await page.goto("/locacao/relatorios");
+    await expect(page.getByText(/^Fora do lugar · \d+ contratos?$/)).toBeVisible();
+    await expect(page.getByText(/^Em ordem · \d+ contratos?$/)).toBeVisible();
+
+    const cartao = page
+      .locator("section")
+      .filter({ has: page.getByRole("heading", { name: "Contratos ativos", exact: true }) })
+      .last();
+    const barra = cartao.getByRole("button", { name: new RegExp(`^${fatia.nome}`) });
+    await barra.click();
+    await expect(barra).toHaveAttribute("aria-pressed", "true");
+    const tabela = cartao.getByRole("table");
+    await expect(tabela.locator("tbody tr")).toHaveCount(fatia.linhas.length);
+    await expect(tabela).toContainText(String(fatia.linhas[0].imovel));
+
+    const [download] = await Promise.all([page.waitForEvent("download"), cartao.getByRole("button", { name: "Baixar Excel" }).click()]);
+    expect(download.suggestedFilename()).toMatch(/^contratos-ativos-.+\.xlsx$/);
+    const linhas = await lerXlsx(await readFile(await download.path()));
+    expect(linhas).toHaveLength(fatia.linhas.length);
+    expect(linhas[0]).toMatchObject({ imovel: String(fatia.linhas[0].imovel) });
+
+    // o PDF sai pela impressão do navegador, só com o trecho da tabela
+    await page.evaluate(() => {
+      window.print = () => {
+        const so = document.body.classList.contains("imprime-trecho") && document.querySelectorAll(".trecho-impresso table").length === 1;
+        document.body.dataset.imprimiu = String(so);
+        window.dispatchEvent(new Event("afterprint"));
+      };
+    });
+    await cartao.getByRole("button", { name: "Salvar PDF" }).click();
+    await expect(page.locator("body")).toHaveAttribute("data-imprimiu", "true");
+    await expect(page.locator("body")).not.toHaveClass(/imprime-trecho/);
+  });
+
+  test("resultado da locação mostra a conta do mês e a série para exportar", async ({ page }, info) => {
+    test.skip(info.project.name !== "computador", "uma rodada basta; o celular passa em todas as telas");
+    await comExemplos(page);
+    await page.goto("/locacao/resultado");
+    await expect(page.getByRole("heading", { name: "Resultado da locação", exact: true })).toBeVisible();
+    await expect(page.getByText("Resultado da locação por mês")).toBeVisible();
+    // no começo do mês ainda não há repasse; o mês passado tem
+    await page.getByRole("button", { name: "Mês anterior" }).click();
+    await expect(page.getByText(/salário da Verônica ainda não está nos custos/)).toBeVisible();
+    await expect(page.getByText("Receita por contrato")).toBeVisible();
+    await expect(page.getByText("Taxa de administração").first()).toBeVisible();
+    const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Baixar Excel" }).last().click()]);
+    const linhas = await lerXlsx(await readFile(await download.path()));
+    expect(linhas).toHaveLength(6);
   });
 });

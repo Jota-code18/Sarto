@@ -77,3 +77,54 @@ export function achar(o: Linha, re: RegExp) {
   const k = Object.keys(o).find((x) => re.test(x) && String(o[x] ?? "").trim() !== "");
   return k ? String(o[k]).trim() : "";
 }
+
+const xmlSeguro = (t: string) =>
+  t
+    // caractere de controle quebra o arquivo no Excel
+    .replace(/[^\t\n\r\u0020-\uD7FF\uE000-\uFFFD]/gu, "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+const letra = (i: number): string => (i < 26 ? String.fromCharCode(65 + i) : letra(Math.floor(i / 26) - 1) + String.fromCharCode(65 + (i % 26)));
+
+/**
+ * Escreve um .xlsx de uma aba. Texto vai como texto (nunca vira fórmula, mesmo começando com "=");
+ * número vai como número, para somar no Excel.
+ */
+export async function escreverXlsx(linhas: (string | number)[][], aba = "Dados"): Promise<Uint8Array<ArrayBuffer>> {
+  const { default: PizZip } = await import("pizzip");
+  const z = new PizZip();
+  const cel = (v: string | number, c: number, r: number) =>
+    typeof v === "number" && Number.isFinite(v)
+      ? `<c r="${letra(c)}${r}"><v>${v}</v></c>`
+      : `<c r="${letra(c)}${r}" t="inlineStr"><is><t xml:space="preserve">${xmlSeguro(String(v ?? ""))}</t></is></c>`;
+  const dados = linhas.map((l, r) => `<row r="${r + 1}">${l.map((v, c) => cel(v, c, r + 1)).join("")}</row>`).join("");
+  const nome = xmlSeguro(aba.replace(/[[\]:*?/\\]/g, " ").slice(0, 31)) || "Dados";
+  z.file(
+    "[Content_Types].xml",
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>',
+  );
+  z.file(
+    "_rels/.rels",
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>',
+  );
+  z.file(
+    "xl/workbook.xml",
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="${nome}" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+  );
+  z.file(
+    "xl/_rels/workbook.xml.rels",
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>',
+  );
+  z.file(
+    "xl/styles.xml",
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="1"><xf/></cellXfs></styleSheet>',
+  );
+  z.file(
+    "xl/worksheets/sheet1.xml",
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${dados}</sheetData></worksheet>`,
+  );
+  // cópia com ArrayBuffer comum, o que o Blob aceita
+  return new Uint8Array(z.generate({ type: "uint8array", compression: "DEFLATE" }));
+}

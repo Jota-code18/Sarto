@@ -33,6 +33,7 @@ const GRUPOS: GrupoDef[] = [
       c("prazoTitularidadeDias", "Prazo água e energia (dias)", "numero"),
       c("multaPadrao", "Multa por atraso (%)", "numero"),
       c("jurosPadrao", "Juros ao mês (%)", "numero"),
+      c("parteSartoMulta", "Parte da Sarto na multa e juros (%)", "numero"),
     ],
   },
   {

@@ -390,3 +390,22 @@ dialog::backdrop {
     break-inside: avoid;
   }
 }
+
+/* "Salvar PDF" de um trecho (tabela de um gráfico): some tudo, menos o trecho e o caminho até ele */
+@media print {
+  body.imprime-trecho *:not(.trecho-impresso, .trecho-impresso *, :has(.trecho-impresso)) {
+    display: none !important;
+  }
+  body.imprime-trecho :has(.trecho-impresso) {
+    display: block !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    max-width: none !important;
+    width: auto !important;
+    box-shadow: none !important;
+    background: #fff !important;
+  }
+  body.imprime-trecho .trecho-impresso {
+    padding: 14mm 12mm;
+  }
+}

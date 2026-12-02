@@ -1,9 +1,11 @@
 "use client";
-import { ChevronLeft, ChevronRight, Printer } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, Printer } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
+import { GraficoClicavel } from "@/componentes/grafico";
 import { Botao, Cabecalho, Cartao, Copiar, Nota, Selo, type Tom, Vazio } from "@/componentes/ui";
 import { brCompLongo, competencia, hoje, maisComp } from "@/lib/datas";
+import { graficosLocacao, porContrato } from "@/lib/graficosLocacao";
 import { type Estado, geral, type Indicador, relatorioLocacao } from "@/lib/relatorioLocacao";
 import { useSarto } from "@/lib/store";
 
@@ -15,6 +17,9 @@ export default function Relatorios() {
   const { dados, regras } = useSarto();
   const [comp, setComp] = useState(competencia(hoje()));
   const r = useMemo(() => relatorioLocacao(dados, regras, comp), [dados, regras, comp]);
+  const graficos = useMemo(() => graficosLocacao(dados, regras, comp), [dados, regras, comp]);
+  const pc = useMemo(() => porContrato(r, dados.contratos), [r, dados.contratos]);
+  const contexto = `Locação, ${brCompLongo(comp)}`;
   const g = geral(r);
   const foraN = r.fora.filter((f) => f.gravidade === "fora").length;
   const resumo = [
@@ -27,7 +32,11 @@ export default function Relatorios() {
 
   return (
     <>
-      <Cabecalho area="LOCAÇÃO RELATÓRIOS" titulo="Relatório da locação" texto="O que está certo, o que está fora do lugar e os indicadores do mês, com a meta de cada um.">
+      <Cabecalho
+        area="LOCAÇÃO RELATÓRIOS"
+        titulo="Relatório da locação"
+        texto="O que está fora do lugar e o que está certo em cada contrato, os gráficos do mês e os indicadores com a meta. Clique numa barra para ver os contratos."
+      >
         <Copiar texto={resumo} pequeno={false}>
           Copiar resumo
         </Copiar>
@@ -69,32 +78,47 @@ export default function Relatorios() {
             </p>
           </section>
 
-          <div className="grid gap-6 lg:grid-cols-[1.25fr_1fr]">
-            <Cartao titulo={`Fora do lugar ${r.fora.length ? `(${r.fora.length})` : ""}`}>
-              {r.fora.length === 0 ? (
-                <p className="text-cinza">Nada fora do lugar neste mês.</p>
+          <div className="grid gap-4 lg:grid-cols-[1.4fr_1fr]">
+            <Cartao titulo={`Fora do lugar · ${pc.fora.length} ${pc.fora.length === 1 ? "contrato" : "contratos"}`}>
+              {pc.fora.length === 0 ? (
+                <p className="text-[13px] text-cinza">Nada fora do lugar neste mês.</p>
               ) : (
-                <ul className="divide-y divide-linha">
-                  {r.fora.map((f) => (
-                    <li key={`${f.imovel}${f.texto}`} className="flex items-start gap-3 py-2.5">
-                      <Selo tom={f.gravidade === "fora" ? "erro" : "alerta"}>{f.gravidade === "fora" ? "Agir" : "Olhar"}</Selo>
-                      <span className="min-w-0">
-                        <span className="block font-medium">{f.imovel}</span>
-                        <span className="block text-[13px] text-cinza">{f.texto}</span>
-                      </span>
+                <ul className="divide-y divide-linha text-[13px]">
+                  {pc.fora.map((c) => (
+                    <li key={c.id}>
+                      <details>
+                        <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-2 py-1.5">
+                          <span className="min-w-0 truncate font-medium">{c.imovel}</span>
+                          <span className="flex shrink-0 gap-1">
+                            {c.fora > 0 && <Selo tom="erro">{c.fora} agir</Selo>}
+                            {c.atencao > 0 && <Selo tom="alerta">{c.atencao} olhar</Selo>}
+                          </span>
+                        </summary>
+                        <ul className="mb-2 list-disc space-y-0.5 pl-5 text-cinza">
+                          {c.itens.map((t) => (
+                            <li key={t}>{t}</li>
+                          ))}
+                        </ul>
+                      </details>
                     </li>
                   ))}
                 </ul>
               )}
             </Cartao>
-            <Cartao titulo="O que está certo">
-              {r.certo.length === 0 ? (
-                <p className="text-cinza">Nada para confirmar ainda.</p>
+            <Cartao titulo={`Em ordem · ${pc.certos.length} ${pc.certos.length === 1 ? "contrato" : "contratos"}`}>
+              {pc.certos.length === 0 ? (
+                <p className="text-[13px] text-cinza">Todo contrato ativo tem algum ponto para olhar neste mês.</p>
               ) : (
-                <ul className="space-y-2">
+                <details className="text-[13px]">
+                  <summary className="flex min-h-11 cursor-pointer items-center">Ver os contratos sem nenhum ponto</summary>
+                  <p className="pb-2 text-cinza">{pc.certos.join(" · ")}</p>
+                </details>
+              )}
+              {r.certo.length > 0 && (
+                <ul className="mt-2 space-y-1 border-t border-linha pt-3 text-[13px]">
                   {r.certo.map((c) => (
                     <li key={c} className="flex items-start gap-2">
-                      <Selo tom="ok">Certo</Selo>
+                      <Check size={14} strokeWidth={2.4} className="mt-0.5 shrink-0 text-ok" aria-hidden />
                       <span>{c}</span>
                     </li>
                   ))}
@@ -105,9 +129,17 @@ export default function Relatorios() {
 
           {GRUPOS.map((gr) => {
             const lista = r.indicadores.filter((i) => i.grupo === gr);
+            const dele = graficos.filter((x) => x.grupo === gr);
             return (
               <section key={gr} className="mt-9">
                 <h2 className="mb-3 text-[13px] font-semibold uppercase tracking-wide">{gr}</h2>
+                {dele.length > 0 && (
+                  <div className="mb-4 grid gap-4 lg:grid-cols-2">
+                    {dele.map((x) => (
+                      <GraficoClicavel key={x.id} g={x} contexto={contexto} />
+                    ))}
+                  </div>
+                )}
                 <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
                   {lista.map((i) => (
                     <li key={i.id} className="flex flex-col rounded-2xl border border-linha bg-giz p-4">

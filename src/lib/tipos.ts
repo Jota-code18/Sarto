@@ -529,6 +529,8 @@ export interface Regras {
   taxaReduzidaImoveis: number;
   multaPadrao: number;
   jurosPadrao: number;
+  /** parte da Sarto na multa e nos juros pagos pelo inquilino, em % */
+  parteSartoMulta: number;
   comissaoVenda: number;
   splitGestor: number;
   splitImobiliaria: number;
