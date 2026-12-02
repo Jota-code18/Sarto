@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { Botao, Cabecalho, Cartao, Selo, Vazio, Tabela } from "@/componentes/ui";
 import { br, prazo } from "@/lib/datas";
+import { nomeConta } from "@/lib/financeiro";
 import { brl, num } from "@/lib/formato";
 import { pendenciasDe } from "@/lib/hoje";
 import { dividirComissao } from "@/lib/juridico";
@@ -15,7 +16,7 @@ export default function Aprovacoes() {
     const c = dados.contasPagar.find((x) => x.id === id);
     if (!c) return;
     mudar("contasPagar", id, { aprovada: feito() });
-    registrar("Financeiro", `aprovou o pagamento de ${c.fornecedor}: ${brl(c.valor)}`);
+    registrar("Financeiro", `aprovou o pagamento de ${nomeConta(c)}: ${brl(c.valor)}`);
     avisar("Pagamento aprovado");
   };
   const contrato = (id: string) => dados.contratos.find((c) => c.id === id);
@@ -183,7 +184,7 @@ export default function Aprovacoes() {
                 {contasPagar.map((c) => (
                   <tr key={c.id}>
                     <td className="font-medium">
-                      {c.fornecedor}
+                      {nomeConta(c)}
                       {c.descricao && <span className="block text-[12px] font-normal text-cinza">{c.descricao}</span>}
                     </td>
                     <td>

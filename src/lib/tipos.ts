@@ -392,7 +392,7 @@ export type Secao = "geral" | "locacao";
 /** Conta a pagar ou a receber (a coleção guarda as duas; o nome ficou do começo) */
 export interface ContaPagar {
   id: string;
-  /** fornecedor, na conta a pagar; de quem vem, na conta a receber */
+  /** a quem paga ou de quem recebe; vazio quando não há (imposto, tarifa, salário) */
   fornecedor: string;
   categoria: string;
   valor: number;
@@ -415,6 +415,8 @@ export interface ContaPagar {
   anexos?: Anexos;
   /** linha do extrato que confirmou o pagamento */
   conferidaCom?: string;
+  /** PIX, boleto, transferência... */
+  forma?: string;
   obs?: string;
 }
 export interface Lancamento {

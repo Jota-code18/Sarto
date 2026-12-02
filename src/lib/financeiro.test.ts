@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { aplicarPar, categoriasSugeridas, conferirExtrato, pagoPorPessoa, podeQuitar, quitar } from "./financeiro";
+import { aplicarPar, categoriasSugeridas, conferirExtrato, nomeConta, pagoPorPessoa, podeQuitar, quitar, resumoContas, situacaoConta } from "./financeiro";
 import type { ContaPagar, Lancamento } from "./tipos";
 
 const conta = (x: Partial<ContaPagar> = {}): ContaPagar => ({
@@ -94,5 +94,39 @@ describe("financeiro", () => {
       conta({ id: "6", pessoaId: "p1", pagoEm: "2026-10-04", valor: 30, tipo: "receber" }),
     ];
     expect(pagoPorPessoa(contas, { id: "p1", nome: "Fornecedor" }, "2026-01-01")).toBe(150);
+  });
+  it("conta sem fornecedor se chama pela descrição ou categoria e vira lançamento com esse nome", () => {
+    const das = conta({ fornecedor: "", descricao: "DAS de novembro", categoria: "Impostos", aprovada: feito });
+    expect(nomeConta(das)).toBe("DAS de novembro");
+    expect(nomeConta(conta({ fornecedor: " ", descricao: "", categoria: "Tarifas bancárias" }))).toBe("Tarifas bancárias");
+    expect(quitar(das, "2026-11-12").lancamento).toMatchObject({ descricao: "DAS de novembro", valor: -250, categoria: "Impostos" });
+    expect(quitar(conta({ descricao: "luz" }), "2026-11-12").lancamento.descricao).toBe("Fornecedor: luz");
+  });
+  it("situação: paga, esperando aprovação, atrasada ou pendente", () => {
+    const ref = "2026-11-15";
+    expect(situacaoConta(conta({ pagoEm: "2026-11-09" }), ref)).toBe("paga");
+    expect(situacaoConta(conta(), ref)).toBe("espera");
+    expect(situacaoConta(conta({ aprovada: feito }), ref)).toBe("atrasada");
+    expect(situacaoConta(conta({ aprovada: feito, vencimento: "2026-11-15" }), ref)).toBe("pendente");
+    // a receber não espera aprovação
+    expect(situacaoConta(conta({ tipo: "receber", vencimento: "2026-11-20" }), ref)).toBe("pendente");
+  });
+  it("cartões do topo: vencido, próximos 7 dias e hoje, sem contar o que já foi pago", () => {
+    const r = resumoContas(
+      [
+        conta({ id: "1", valor: 100, vencimento: "2026-11-10" }),
+        conta({ id: "2", valor: 40, vencimento: "2026-11-15" }),
+        conta({ id: "3", valor: 60, vencimento: "2026-11-22" }),
+        conta({ id: "4", valor: 70, vencimento: "2026-11-23" }),
+        conta({ id: "5", valor: 999, vencimento: "2026-11-01", pagoEm: "2026-11-01" }),
+        conta({ id: "6", valor: 500, vencimento: "2026-11-05", tipo: "receber" }),
+        conta({ id: "7", valor: 300, vencimento: "2026-11-18", tipo: "receber" }),
+      ],
+      "2026-11-15",
+    );
+    expect(r.pagar).toEqual({ total: 270, vencido: 100, nVencido: 1 });
+    expect(r.receber).toEqual({ total: 800, vencido: 500, nVencido: 1 });
+    expect(r.semana).toEqual({ entra: 300, sai: 100, ate: "2026-11-22" });
+    expect(r.hoje).toEqual({ receber: 0, pagar: 40 });
   });
 });

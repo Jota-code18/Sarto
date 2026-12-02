@@ -331,24 +331,38 @@ test.describe("pessoas e JetImob", () => {
 });
 
 test.describe("financeiro", () => {
-  test("conta nova cria o fornecedor, espera aprovação, é paga e conferida pelo extrato sem contar duas vezes", async ({ page }, info) => {
+  test("despesa com e sem fornecedor: aprova, paga, lança já paga e confere pelo extrato sem contar duas vezes", async ({ page }, info) => {
     test.skip(info.project.name !== "computador", "uma rodada basta");
     test.setTimeout(90_000);
     const dia = new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
     await page.goto("/financeiro");
-    await page.getByRole("button", { name: "Conta a pagar" }).click();
-    const g = page.getByRole("dialog");
-    await g.getByRole("combobox", { name: /^Fornecedor/ }).fill("Fornecedor de energia");
-    await g.getByRole("combobox", { name: /^Categoria/ }).fill("Energia");
-    await g.getByLabel(/^Valor/).fill("321,45");
-    await g.getByRole("button", { name: "Salvar conta" }).click();
 
+    // com fornecedor, a pagar: espera aprovação
+    await page.getByRole("button", { name: "Novo lançamento" }).first().click();
+    let g = page.getByRole("dialog");
+    await g.getByLabel(/^Valor/).fill("321,45");
+    await g.getByRole("button", { name: "Energia", exact: true }).click();
+    await g.getByRole("combobox", { name: /^Pagar a/ }).fill("Fornecedor de energia");
+    await g.getByRole("button", { name: "Lançar", exact: true }).click();
     const linha = page.getByRole("row").filter({ hasText: "Fornecedor de energia" });
     await expect(linha.getByText("Espera aprovação")).toBeVisible();
     await expect(linha.getByRole("button", { name: "Marcar paga" })).toHaveCount(0);
     await linha.getByRole("button", { name: "Aprovar" }).click();
     await linha.getByRole("button", { name: "Marcar paga" }).click();
-    await expect(page.getByText(/Pagas em .*Fornecedor de energia/)).toBeVisible();
+    await expect(linha).toHaveCount(0);
+
+    // sem fornecedor, já paga: imposto
+    await page.getByRole("button", { name: "Novo lançamento" }).first().click();
+    g = page.getByRole("dialog");
+    await g.getByLabel(/^Valor/).fill("89,90");
+    await g.getByRole("button", { name: "Impostos", exact: true }).click();
+    await g.getByRole("textbox", { name: /^Descrição/ }).fill("DAS de novembro");
+    await g.getByRole("checkbox", { name: "Já paguei" }).check();
+    await g.getByRole("button", { name: "PIX", exact: true }).click();
+    await g.getByRole("button", { name: "Lançar como paga" }).click();
+    await page.getByRole("button", { name: /^Quitadas em/ }).click();
+    await expect(page.getByRole("row").filter({ hasText: "DAS de novembro" })).toContainText("PIX");
+    await expect(page.getByRole("row").filter({ hasText: "Fornecedor de energia" })).toContainText("Paga");
 
     const ofx = `<OFX><BANKTRANLIST><STMTTRN><TRNTYPE>DEBIT<DTPOSTED>${dia.replaceAll("-", "")}<TRNAMT>-321.45<FITID>e2e-1<MEMO>PAG ENERGIA</STMTTRN></BANKTRANLIST></OFX>`;
     await page.getByLabel("Importar extrato").setInputFiles({ name: "extrato.ofx", mimeType: "application/x-ofx", buffer: Buffer.from(ofx) });
@@ -356,13 +370,14 @@ test.describe("financeiro", () => {
     await page.getByRole("tab", { name: /Lançamentos/ }).click();
     await expect(page.getByText("extrato, conferido com conta")).toBeVisible();
     await expect(page.getByRole("button", { name: "Fornecedor de energia" })).toHaveCount(0);
-    await expect(page.getByText("Saídas do mês").locator("..")).toContainText("321");
+    await expect(page.getByText(/saiu R\$\s411/)).toBeVisible();
 
     await page.getByRole("tab", { name: /Fornecedores/ }).click();
     await expect(page.getByRole("row").filter({ hasText: "Fornecedor de energia" })).toContainText("R$ 321,45");
     await page.goto("/pessoas");
     await page.getByRole("tab", { name: /Fornecedores/ }).click();
     await expect(page.getByRole("button", { name: /Fornecedor de energia/ })).toBeVisible();
+    await expect(page.getByRole("button", { name: /DAS/ })).toHaveCount(0);
   });
 });
 
