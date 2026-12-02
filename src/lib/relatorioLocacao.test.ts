@@ -1,76 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { dadosDemo } from "./exemplo.fixture";
 import { REGRAS } from "./regras";
-import { type Base, geral, relatorioLocacao } from "./relatorioLocacao";
-import type { Cobranca, Contrato, Repasse } from "./tipos";
+import { base, cob, k, rep } from "./locacao.fixture";
+import { geral, relatorioLocacao } from "./relatorioLocacao";
 
 const REF = "2026-11-27";
-const k = (id: string, p: Partial<Contrato> = {}): Contrato => ({
-  id,
-  codigo: id,
-  imovel: `Imóvel ${id}`,
-  endereco: "",
-  bairro: "",
-  proprietario: { nome: "P", doc: "", tel: "", email: "", pix: "" },
-  inquilino: { nome: "I", doc: "", tel: "", email: "" },
-  aluguel: 3000,
-  condominio: 0,
-  iptuMensal: 0,
-  encargosNoBoleto: false,
-  diaVencimento: 10,
-  diaRepasse: 15,
-  inicio: "2026-01-10",
-  fim: "2028-01-10",
-  indice: "IGP-M",
-  ultimoReajuste: "2026-06-10",
-  garantia: "Fiador",
-  garantiaVence: "2028-01-10",
-  seguroVence: "2027-06-10",
-  imoveisDoDono: 1,
-  multaPct: 10,
-  jurosMes: 1,
-  status: "ativo",
-  checklist: {
-    documentos: { em: "", por: "" },
-    vistoria: { em: "", por: "" },
-    garantia: { em: "", por: "" },
-    seguro: { em: "", por: "" },
-    energia: { em: "", por: "" },
-    agua: { em: "", por: "" },
-    chaves: { em: "", por: "" },
-  },
-  saida: {},
-  obs: "",
-  ...p,
-});
-const cob = (contratoId: string, comp: string, p: Partial<Cobranca> = {}): Cobranca => ({
-  id: `${contratoId}${comp}${Math.random()}`,
-  contratoId,
-  comp,
-  vencimento: `${comp}-10`,
-  aluguel: 3000,
-  encargos: 0,
-  extra: 0,
-  extraMotivo: "",
-  avisos: [],
-  ...p,
-});
-const rep = (contratoId: string, comp: string, p: Partial<Repasse> = {}): Repasse => ({
-  id: `r${contratoId}${comp}`,
-  contratoId,
-  comp,
-  bruto: 3000,
-  taxaPct: 10,
-  taxa: 300,
-  descontos: 0,
-  descontoMotivo: "",
-  liquido: 2700,
-  previsto: `${comp}-15`,
-  status: "pago",
-  pagoEm: `${comp}-12`,
-  ...p,
-});
-const base = (p: Partial<Base>): Base => ({ contratos: [], cobrancas: [], repasses: [], contasInquilino: [], chamados: [], multas: [], funil: [], ...p });
 const ind = (r: ReturnType<typeof relatorioLocacao>, id: string) => r.indicadores.find((i) => i.id === id);
 
 describe("relatório da locação", () => {

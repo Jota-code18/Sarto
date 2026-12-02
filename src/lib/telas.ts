@@ -30,6 +30,7 @@ export const MENU: { grupo: string; itens: Item[] }[] = [
       { href: "/locacao", nome: "Contratos", perfis: LOCACAO },
       { href: "/locacao/cobrancas", nome: "Cobranças e repasses", perfis: LOCACAO },
       { href: "/locacao/relatorios", nome: "Relatório da locação", perfis: LOCACAO },
+      { href: "/locacao/resultado", nome: "Resultado da locação", perfis: ["socios", "administrativo"], acesso: "financeiro" },
       { href: "/locacao/funil", nome: "Funil de locação", perfis: ["socios", "locacao", "comercial"] },
       { href: "/locacao/atendimento", nome: "Chamados e multas", perfis: LOCACAO },
       { href: "/locacao/obrigacoes", nome: "Informe e DIMOB", perfis: LOCACAO },

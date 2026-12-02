@@ -12,6 +12,8 @@ export const REGRAS: Regras = {
   taxaReduzidaImoveis: 3,
   multaPadrao: 10,
   jurosPadrao: 1,
+  // a confirmar com a Sarto: até lá, multa e juros não entram na receita da locação
+  parteSartoMulta: 0,
   comissaoVenda: 5,
   splitGestor: 10,
   splitImobiliaria: 10,
@@ -41,6 +43,7 @@ export const REGRAS: Regras = {
 export const A_CONFIRMAR = new Set<keyof Regras>([
   "multaPadrao",
   "jurosPadrao",
+  "parteSartoMulta",
   "comissaoVenda",
   "videoPorDia",
   "videoDeslocamentoMin",
