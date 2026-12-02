@@ -13,6 +13,9 @@ export const PERMISSOES: Record<string, Perfil[]> = {
   anuncios: ["comercial"],
   notas: ["comercial", "marketing"],
   corretores: ["comercial", "marketing", "administrativo"],
+  pessoas: ["comercial", "locacao", "juridico", "marketing", "administrativo"],
+  // dados bancários e documentos: administrativo e quem tem o acesso de financeiro e RH
+  fichas: ["administrativo"],
   contratos: ["locacao", "administrativo"],
   cobrancas: ["locacao", "administrativo"],
   contasInquilino: ["locacao", "administrativo"],
@@ -39,7 +42,7 @@ export const PERMISSOES: Record<string, Perfil[]> = {
 };
 
 /** Coleções que o acesso "financeiro" abre para quem não é sócio nem administrativo */
-const FINANCEIRO = new Set(["contasPagar", "lancamentos", "custos"]);
+const FINANCEIRO = new Set(["contasPagar", "lancamentos", "custos", "fichas"]);
 /** Regras do painel: todos leem, só sócios mudam */
 const SO_LEITURA = new Set(["config"]);
 

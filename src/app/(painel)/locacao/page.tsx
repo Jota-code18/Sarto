@@ -1,4 +1,5 @@
 "use client";
+import { apagarAnexos } from "@/lib/arquivos";
 import { FileText, Plus, Upload } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
@@ -589,6 +590,13 @@ export default function Locacao() {
                       setEd(n);
                       if (existe) salvar("contratos", n);
                     }}
+                    pasta="contrato"
+                    anexos={atual.anexos}
+                    onAnexos={(anexos, checklist) => {
+                      const n = { ...atual, anexos, checklist };
+                      setEd(n);
+                      if (existe) salvar("contratos", n);
+                    }}
                   />
                 </div>
                 {existe && (
@@ -641,7 +649,18 @@ export default function Locacao() {
                 {atual.status !== "ativo" && (
                   <>
                     <Fita parte={CHECK_SAIDA.filter((c) => atual.saida[c.id]).length} total={CHECK_SAIDA.length} rotulo="Saída" />
-                    <Itens itens={CHECK_SAIDA} check={atual.saida} onMuda={(saida) => setEd({ ...atual, saida })} />
+                    <Itens
+                      itens={CHECK_SAIDA}
+                      check={atual.saida}
+                      onMuda={(saida) => setEd({ ...atual, saida })}
+                      pasta="contrato"
+                      anexos={atual.anexosSaida}
+                      onAnexos={(anexosSaida, saida) => {
+                        const n = { ...atual, anexosSaida, saida };
+                        setEd(n);
+                        if (existe) salvar("contratos", n);
+                      }}
+                    />
                     <Botao
                       tom="cheio"
                       disabled={!CHECK_SAIDA.every((c) => atual.saida[c.id]) || !pode(perfil, "reajuste")}
@@ -671,6 +690,7 @@ export default function Locacao() {
           if (atual) {
             for (const c of dados.cobrancas.filter((x) => x.contratoId === atual.id)) remover("cobrancas", c.id);
             for (const c of dados.repasses.filter((x) => x.contratoId === atual.id)) remover("repasses", c.id);
+            apagarAnexos(atual.anexos, atual.anexosSaida);
             remover("contratos", atual.id);
           }
           setApaga(false);

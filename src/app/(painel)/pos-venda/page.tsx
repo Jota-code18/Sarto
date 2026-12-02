@@ -1,4 +1,5 @@
 "use client";
+import { apagarAnexos } from "@/lib/arquivos";
 import { MessageCircle, Plus, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
@@ -311,6 +312,9 @@ export default function PosVenda() {
                     itens={itensDaEtapa(ed)}
                     check={check}
                     auto={auto}
+                    pasta="venda"
+                    anexos={ed.anexos}
+                    onAnexos={(anexos, checklist) => gravar({ ...ed, anexos, checklist })}
                     onMuda={(checklist) => {
                       const f = { ...ed, checklist };
                       if (checklist.assinado && !ed.assinadoEm) f.assinadoEm = agora();
@@ -387,7 +391,16 @@ export default function PosVenda() {
                         <h4 className="text-[12px] font-semibold uppercase text-cinza">
                           {e.n}. {e.nome}
                         </h4>
-                        <Itens travado={e.n > ed.etapa} itens={e.itens} check={check} auto={auto} onMuda={(checklist) => gravar({ ...ed, checklist })} />
+                        <Itens
+                          travado={e.n > ed.etapa}
+                          itens={e.itens}
+                          check={check}
+                          auto={auto}
+                          onMuda={(checklist) => gravar({ ...ed, checklist })}
+                          pasta="venda"
+                          anexos={ed.anexos}
+                          onAnexos={(anexos, checklist) => gravar({ ...ed, anexos, checklist })}
+                        />
                       </div>
                     ))}
                   </div>
@@ -541,7 +554,10 @@ export default function PosVenda() {
         sim="Excluir venda"
         onNao={() => setApaga(false)}
         onSim={() => {
-          if (ed) remover("vendas", ed.id);
+          if (ed) {
+            apagarAnexos(ed.anexos);
+            remover("vendas", ed.id);
+          }
           setApaga(false);
           setEd(null);
         }}

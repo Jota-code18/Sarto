@@ -8,9 +8,19 @@ export const maxDuration = 30;
 
 // a Vercel recebe até 4,5 MB por pedido; foto chega reduzida e certidão costuma ter menos de 1 MB
 const LIMITE = 4 * 1024 * 1024;
-const PASTAS: Record<string, string> = { cert: "dossies", foto: "captacoes", modelo: "modelos" };
+// a pasta é a coleção dona do arquivo: quem não lê a coleção não baixa (documentos de RH ficam em "fichas")
+const PASTAS: Record<string, string> = {
+  cert: "dossies",
+  foto: "captacoes",
+  modelo: "modelos",
+  doc: "fichas",
+  contrato: "contratos",
+  venda: "vendas",
+  captdoc: "captacoes",
+  conta: "contasPagar",
+};
 const EXT: Record<Tipo, string> = { pdf: "pdf", jpeg: "jpg", png: "png", webp: "webp", gif: "gif", heic: "heic", docx: "docx" };
-const CHAVE = /^nuvem:(dossies|captacoes|modelos)\/[a-z0-9]{6,14}\.(pdf|jpg|png|webp|gif|heic|docx)$/;
+const CHAVE = /^nuvem:(dossies|captacoes|modelos|fichas|contratos|vendas|contasPagar)\/[a-z0-9]{6,14}\.(pdf|jpg|png|webp|gif|heic|docx)$/;
 const recusa = (status: number, erro: string) => Response.json({ erro }, { status });
 const caminho = (k: string | null) => (k && CHAVE.test(k) ? k.slice("nuvem:".length) : null);
 

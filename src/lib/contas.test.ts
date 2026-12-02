@@ -137,7 +137,7 @@ describe("senha", () => {
     expect(senhaFraca("curta")).toMatch(/10/);
     expect(senhaFraca("a".repeat(12))).toMatch(/repetir/);
     expect(senhaFraca("fulana-2026!", "fulana@exemplo.com")).toMatch(/e-mail/);
-    expect(senhaFraca("x".repeat(73) + "y")).toMatch(/72/);
+    expect(senhaFraca(`${"x".repeat(73)}y`)).toMatch(/72/);
     expect(senhaFraca("lua cheia no cerrado")).toBeNull();
     expect(senhaFraca("abcdefghij")).toBeNull();
     expect(senhaFraca("abcdefghi")).toMatch(/10/);

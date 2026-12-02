@@ -50,6 +50,7 @@ export const MENU: { grupo: string; itens: Item[] }[] = [
       { href: "/financeiro", nome: "Financeiro", perfis: ["socios", "administrativo"], acesso: "financeiro" },
       { href: "/marketing", nome: "Marketing", perfis: ["socios", "marketing", "comercial"] },
       { href: "/rotina", nome: "Rotina do escritório" },
+      { href: "/pessoas", nome: "Cadastro de pessoas", perfis: TODOS_GESTORES },
       { href: "/registro", nome: "Registro de atividades" },
       { href: "/custos", nome: "Custos e integrações", perfis: ["socios", "administrativo"], acesso: "financeiro" },
       { href: "/pendencias", nome: "O que falta da Sarto", perfis: TODOS_GESTORES },

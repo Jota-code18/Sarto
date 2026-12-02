@@ -275,3 +275,53 @@ test.describe("cadastro", () => {
     await expect(page).toHaveURL(/cobrancas/);
   });
 });
+
+test.describe("pessoas e JetImob", () => {
+  test("corretor vem do JetImob com os imóveis dele, documento anexado e fornecedor na aba certa", async ({ page }, info) => {
+    test.skip(info.project.name !== "computador", "uma rodada basta");
+    test.setTimeout(90_000);
+    await page.goto("/corretores");
+    await expect(page.getByText("2 corretores do JetImob ainda não estão no painel")).toBeVisible({ timeout: 20000 });
+    await page.getByRole("button", { name: "Corretora Exemplo" }).click();
+    const g = page.getByRole("dialog");
+    await expect(g.getByRole("textbox", { name: /^Nome/ })).toHaveValue("Corretora Exemplo");
+    await expect(g.getByText("2 imóveis captados por ele no JetImob.")).toBeVisible();
+    await expect(g.getByText("T1: Imóvel de teste T1")).toBeVisible();
+    await expect(g.getByText("T3: Imóvel de teste T3")).toHaveCount(0);
+    // documento é conferido pelo conteúdo e marca o item sozinho
+    const pdf = Buffer.from("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF");
+    await g.getByLabel("Anexar Documento com foto (RG ou CNH)").setInputFiles({ name: "identidade.pdf", mimeType: "application/pdf", buffer: pdf });
+    await expect(g.getByRole("button", { name: "identidade.pdf" })).toBeVisible();
+    await expect(g.getByRole("checkbox", { name: /^Documento com foto/ })).toBeChecked();
+    await g.getByLabel("Anexar Comprovante de endereço").setInputFiles({ name: "falso.pdf", mimeType: "application/pdf", buffer: Buffer.from("<html></html>") });
+    await expect(g.getByRole("checkbox", { name: /^Comprovante de endereço/ })).not.toBeChecked();
+    await g.getByLabel("Chave Pix").fill("pix-de-teste");
+    await g.getByRole("button", { name: "Salvar" }).click();
+    await page.reload();
+    await expect(page.getByText("1 corretor do JetImob ainda não está no painel")).toBeVisible({ timeout: 20000 });
+    // já trabalha na Sarto: entra como ativo, com os imóveis contados no cartão
+    await page.getByRole("tab", { name: /Ativos/ }).click();
+    await expect(page.getByRole("button", { name: /Corretora Exemplo/ })).toContainText("2no JetImob");
+    await page
+      .getByRole("button", { name: /Corretora Exemplo/ })
+      .first()
+      .click();
+    await expect(page.getByRole("dialog").getByRole("button", { name: "identidade.pdf" })).toBeVisible();
+    await expect(page.getByRole("dialog").getByLabel("Chave Pix")).toHaveValue("pix-de-teste");
+    await page.keyboard.press("Escape");
+
+    await page.goto("/pessoas");
+    await page.getByRole("tab", { name: /Corretores/ }).click();
+    await expect(page.getByRole("button", { name: /Corretora Exemplo/ })).toBeVisible();
+    await page.getByRole("button", { name: "Nova pessoa" }).click();
+    const n = page.getByRole("dialog");
+    await n.getByLabel(/^Nome ou razão social/).fill("Fornecedor de teste");
+    await n.getByRole("checkbox", { name: "Equipe interna" }).uncheck();
+    await n.getByRole("checkbox", { name: "Fornecedor" }).check();
+    await n.getByRole("button", { name: "Salvar" }).click();
+    await page.getByRole("tab", { name: /Fornecedores/ }).click();
+    await expect(page.getByRole("button", { name: /Fornecedor de teste/ })).toBeVisible();
+    await page.getByRole("tab", { name: /Equipe interna/ }).click();
+    await expect(page.getByRole("button", { name: /Fornecedor de teste/ })).toHaveCount(0);
+  });
+});

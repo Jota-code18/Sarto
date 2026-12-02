@@ -9,6 +9,12 @@ export interface Feito {
   por: string;
 }
 export type Checklist = Record<string, Feito | undefined>;
+/** Documento anexado a um item ou campo. A chave aponta para o bucket (ou o navegador, sem banco). */
+export interface Anexo extends Feito {
+  chave: string;
+  nome: string;
+}
+export type Anexos = Record<string, Anexo | undefined>;
 
 export interface Corretor {
   id: string;
@@ -16,10 +22,49 @@ export interface Corretor {
   tel: string;
   email: string;
   creci: string;
+  nascimento?: Dia;
+  /** id do corretor no JetImob: os imóveis dele vêm de lá */
+  jetimobId?: string;
+  /** % do corretor na comissão, quando foge da regra */
+  comissao?: number;
+  gestor?: string;
+  /** Instagram e outras redes */
+  redes?: string;
   entrada: Dia;
+  saida?: Dia;
   status: "entrando" | "ativo" | "inativo";
   checklist: Checklist;
   obs: string;
+}
+
+/** Todos os envolvidos com a Sarto (issue #62). Corretores têm cadastro próprio, com o checklist. */
+export type TipoPessoa = "interno" | "fornecedor" | "comprador" | "cliente" | "inquilino" | "proprietario";
+export interface PessoaSarto {
+  id: string;
+  nome: string;
+  tipos: TipoPessoa[];
+  /** função na Sarto ou o que fornece */
+  funcao: string;
+  doc: string;
+  email: string;
+  tel: string;
+  nascimento?: Dia;
+  endereco: string;
+  obs: string;
+  criadoEm: Dia;
+}
+/** CPF, endereço, dados bancários e documentos de uma pessoa ou corretor: só quem vê financeiro e RH */
+export interface Ficha {
+  /** o mesmo id da pessoa ou do corretor */
+  id: string;
+  cpf: string;
+  endereco: string;
+  banco: string;
+  agencia: string;
+  conta: string;
+  pix: string;
+  titular: string;
+  anexos: Anexos;
 }
 
 export type LeadStatus = "novo" | "atendimento" | "visita" | "proposta" | "ganho" | "perdido";
@@ -75,6 +120,7 @@ export interface Captacao {
   checklist: Checklist;
   fotos: string[];
   fotosAprovadas?: Feito;
+  anexos?: Anexos;
   corretorId: string;
   origem: string;
   /** anúncio da varredura de onde a captação saiu */
@@ -163,6 +209,8 @@ export interface Contrato {
   status: "ativo" | "encerrando" | "encerrado";
   checklist: Checklist;
   saida: Checklist;
+  anexos?: Anexos;
+  anexosSaida?: Anexos;
   obs: string;
 }
 
@@ -263,6 +311,7 @@ export interface Venda {
   etapa: number;
   desde: string;
   checklist: Checklist;
+  anexos?: Anexos;
   assinadoEm?: string;
   pixEm?: string;
   participantes: Participante[];
@@ -504,6 +553,8 @@ interface Usuario {
 export interface Dados {
   usuarios: Usuario[];
   corretores: Corretor[];
+  pessoas: PessoaSarto[];
+  fichas: Ficha[];
   leads: Lead[];
   captacoes: Captacao[];
   anuncios: Anuncio[];

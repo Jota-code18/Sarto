@@ -69,24 +69,25 @@ export function calcularRepasse(c: Cobranca, k: Contrato, r: Regras, descontos: 
 
 export const proximoReajuste = (k: Contrato) => maisMeses(k.ultimoReajuste, 12);
 
-export const CHECK_CONTRATO: { id: string; nome: string; curto: string }[] = [
-  { id: "documentos", nome: "Documentação completa", curto: "Docs" },
-  { id: "vistoria", nome: "Vistoria de entrada com laudo", curto: "Vistoria" },
-  { id: "garantia", nome: "Garantia formalizada", curto: "Garantia" },
-  { id: "seguro", nome: "Seguro incêndio contratado", curto: "Seguro" },
+/** doc: true pede o arquivo (anexo no contrato) */
+export const CHECK_CONTRATO: { id: string; nome: string; curto: string; doc?: boolean }[] = [
+  { id: "documentos", nome: "Documentação completa", curto: "Docs", doc: true },
+  { id: "vistoria", nome: "Vistoria de entrada com laudo", curto: "Vistoria", doc: true },
+  { id: "garantia", nome: "Garantia formalizada", curto: "Garantia", doc: true },
+  { id: "seguro", nome: "Seguro incêndio contratado", curto: "Seguro", doc: true },
   { id: "energia", nome: "Energia no nome do inquilino (Equatorial)", curto: "Energia" },
   { id: "agua", nome: "Água no nome do inquilino (Saneago)", curto: "Água" },
   { id: "chaves", nome: "Chaves entregues", curto: "Chaves" },
 ];
 
-export const CHECK_SAIDA: { id: string; nome: string }[] = [
-  { id: "aviso", nome: "Aviso de saída recebido por escrito" },
-  { id: "vistoria", nome: "Vistoria de saída com laudo" },
+export const CHECK_SAIDA: { id: string; nome: string; doc?: boolean }[] = [
+  { id: "aviso", nome: "Aviso de saída recebido por escrito", doc: true },
+  { id: "vistoria", nome: "Vistoria de saída com laudo", doc: true },
   { id: "reparos", nome: "Reparos feitos ou descontados" },
   { id: "contas", nome: "Água, energia, condomínio e IPTU quitados" },
   { id: "chaves", nome: "Chaves devolvidas" },
   { id: "garantia", nome: "Caução devolvida ou garantia baixada" },
-  { id: "distrato", nome: "Distrato assinado" },
+  { id: "distrato", nome: "Distrato assinado", doc: true },
 ];
 
 export type Cor = "verde" | "amarelo" | "vermelho";

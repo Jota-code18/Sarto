@@ -49,6 +49,7 @@ beforeAll(async () => {
     "0006_indices_da_leitura.sql",
     "0007_perfil_administrativo.sql",
     "0008_login_por_pessoa.sql",
+    "0009_pessoas.sql",
   ])
     await db.exec(readFileSync(`supabase/migrations/${m}`, "utf8"));
   for (const id of [SOCIO, LOCACAO, CORRETOR, INATIVO, SEM_CONVITE]) await db.exec(`insert into auth.users values ('${id}')`);
@@ -107,6 +108,11 @@ describe("políticas do banco", () => {
     await db.exec("insert into public.registros (colecao, id, dados) values ('lancamentos', 'la1', '{}')");
     expect(await como(COM, "select id from public.registros where colecao = 'lancamentos'")).toEqual([{ id: "la1" }]);
     expect(await como(SEM, "select id from public.registros where colecao = 'lancamentos'")).toEqual([]);
+    // dados bancários e documentos (issue #62): o mesmo acesso de financeiro e RH; o cadastro, a locação vê
+    await db.exec("insert into public.registros (colecao, id, dados) values ('fichas', 'fi1', '{}'), ('pessoas', 'pe1', '{}')");
+    expect(await como(COM, "select id from public.registros where colecao = 'fichas'")).toEqual([{ id: "fi1" }]);
+    expect(await como(SEM, "select id from public.registros where colecao = 'fichas'")).toEqual([]);
+    expect(await como(SEM, "select id from public.registros where colecao = 'pessoas'")).toEqual([{ id: "pe1" }]);
     await expect(db.exec(`update public.usuarios set acessos = '{tudo}' where id = '${COM}'`)).rejects.toThrow(/check constraint/);
   });
   it("lead não entra no banco, nem pelo servidor", async () => {

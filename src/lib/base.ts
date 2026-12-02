@@ -8,6 +8,8 @@ export function dadosVazios(): Dados {
   return {
     usuarios: [],
     corretores: [],
+    pessoas: [],
+    fichas: [],
     leads: [],
     captacoes: [],
     anuncios: [],

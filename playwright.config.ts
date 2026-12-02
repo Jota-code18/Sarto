@@ -21,7 +21,13 @@ export default defineConfig({
       command: `npm run start -- -p ${PORTA}`,
       port: PORTA,
       reuseExistingServer: !process.env.CI,
-      env: { APIFY_BASE: "http://localhost:3991", APIFY_TOKEN: "simulado", PAINEL_SENHA: "" },
+      env: {
+        APIFY_BASE: "http://localhost:3991",
+        APIFY_TOKEN: "simulado",
+        PAINEL_SENHA: "",
+        JETIMOB_BASE: "http://localhost:3991",
+        WEBSERVICE_JETIMOB_KEY: "chave-jetimob-simulada", // gitleaks:allow
+      },
     },
     {
       command: `npm run start -- -p ${PORTA + 1}`,

@@ -2,6 +2,7 @@
 import { createStore, del, get, keys, set } from "idb-keyval";
 import { novoId } from "./formato";
 import { MIME, recusa, type Tipo, tipoReal } from "./tipoArquivo";
+import type { Anexos } from "./tipos";
 
 /**
  * Arquivos (PDF, fotos, .docx). Com o banco da Sarto ligado, vão para o bucket privado e a chave
@@ -9,7 +10,7 @@ import { MIME, recusa, type Tipo, tipoReal } from "./tipoArquivo";
  */
 const loja = () => createStore("sarto-arquivos", "arquivos");
 const NUVEM = "nuvem:";
-const PASTAS = ["cert", "foto", "modelo"];
+const PASTAS = ["cert", "foto", "modelo", "doc", "contrato", "venda", "captdoc", "conta"];
 
 /** Sobe para o banco. Devolve null quando o banco está desligado; erro de verdade vira exceção. */
 async function enviar(b: Blob, prefixo: string) {
@@ -39,6 +40,10 @@ export async function pegar(k: string): Promise<Blob | undefined> {
 export async function apagar(k: string) {
   if (!k.startsWith(NUVEM)) return del(k, loja());
   await fetch(`/api/arquivos?k=${encodeURIComponent(k)}`, { method: "DELETE" });
+}
+/** Apagar é apagar: os anexos saem junto com o cadastro */
+export function apagarAnexos(...listas: (Anexos | undefined)[]) {
+  for (const l of listas) for (const a of Object.values(l ?? {})) if (a) void apagar(a.chave).catch(() => undefined);
 }
 
 /**
