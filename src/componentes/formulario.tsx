@@ -14,6 +14,8 @@ export interface CampoDef {
   obrigatorio?: boolean;
   se?: (v: Record<string, unknown>) => boolean;
   linhas?: number;
+  /** texto livre com sugestões (datalist) */
+  sugestoes?: string[];
 }
 export type GrupoDef = { grupo: string; campos: CampoDef[] };
 
@@ -93,15 +95,26 @@ function Campo({ def, valor, onMuda }: { def: CampoDef; valor: Qualquer; onMuda:
           <span>{def.nome}</span>
         </label>
       ) : (
-        <input
-          id={id}
-          className="campo"
-          type={t === "data" ? "date" : t === "hora" ? "time" : t === "datahora" ? "datetime-local" : t === "email" ? "email" : "text"}
-          inputMode={t === "doc" || t === "tel" ? "numeric" : undefined}
-          aria-invalid={docRuim || undefined}
-          value={t === "doc" ? mascaraDoc(valor ?? "") : t === "tel" ? mascaraTel(valor ?? "") : (valor ?? "")}
-          onChange={(e) => onMuda(t === "doc" || t === "tel" ? soDigitos(e.target.value).slice(0, 14) : e.target.value)}
-        />
+        <>
+          <input
+            id={id}
+            className="campo"
+            type={t === "data" ? "date" : t === "hora" ? "time" : t === "datahora" ? "datetime-local" : t === "email" ? "email" : "text"}
+            inputMode={t === "doc" || t === "tel" ? "numeric" : undefined}
+            aria-invalid={docRuim || undefined}
+            list={def.sugestoes ? `${id}-s` : undefined}
+            autoComplete={def.sugestoes ? "off" : undefined}
+            value={t === "doc" ? mascaraDoc(valor ?? "") : t === "tel" ? mascaraTel(valor ?? "") : (valor ?? "")}
+            onChange={(e) => onMuda(t === "doc" || t === "tel" ? soDigitos(e.target.value).slice(0, 14) : e.target.value)}
+          />
+          {def.sugestoes && (
+            <datalist id={`${id}-s`}>
+              {def.sugestoes.map((o) => (
+                <option key={o} value={o} />
+              ))}
+            </datalist>
+          )}
+        </>
       )}
       {(def.dica || docRuim) && <p className={cx("mt-1 text-[12px]", docRuim ? "text-erro" : "text-cinza")}>{docRuim ? "Número inválido: confira os dígitos." : def.dica}</p>}
     </div>

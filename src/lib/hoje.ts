@@ -275,17 +275,31 @@ function pendencias(d: Dados, r: Regras): Pend[] {
     if (n <= 1)
       add({ id: `ent${e.id}`, area: "Videomaker", texto: `Entrega ${prazo(e.entrega as string)}: ${e.titulo}`, href: "/agenda", grave: n < 0, perfis: ["marketing", "comercial"] });
   }
+  const semSim = d.contasPagar.filter((c) => !c.pagoEm && c.tipo !== "receber" && !c.aprovada);
+  if (semSim.length)
+    add({
+      id: "aprovar-contas",
+      area: "Financeiro",
+      texto: `${semSim.length} ${semSim.length === 1 ? "conta a pagar espera" : "contas a pagar esperam"} aprovação`,
+      detalhe: brl(semSim.reduce((a, c) => a + c.valor, 0)),
+      href: "/aprovacoes",
+      grave: semSim.some((c) => c.vencimento < h),
+      aprovar: true,
+      qtd: semSim.length,
+      perfis: ["socios", "administrativo", "locacao"],
+    });
   for (const c of d.contasPagar.filter((c) => !c.pagoEm)) {
     const n = diasEntre(h, c.vencimento);
-    if (n <= 5)
+    const receber = c.tipo === "receber";
+    if (n <= 5 && (receber || c.aprovada))
       add({
         id: `cp${c.id}`,
         area: "Financeiro",
-        texto: `${c.fornecedor}: ${brl(c.valor)}`,
+        texto: `${receber ? "Receber de" : "Pagar"} ${c.fornecedor}: ${brl(c.valor)}`,
         detalhe: `vence ${prazo(c.vencimento)}`,
         href: "/financeiro",
         grave: n < 0,
-        perfis: ["locacao", "socios"],
+        perfis: ["locacao", "socios", "administrativo"],
       });
   }
   for (const e of d.estoque.filter((e) => e.qtd < e.minimo))
@@ -346,7 +360,7 @@ export function indicadores(d: Dados, comp = competencia(hoje())) {
     repassesAbertos: d.repasses.filter((x) => x.status !== "pago").reduce((a, x) => a + x.liquido, 0),
     entradas: lan.filter((l) => l.valor > 0).reduce((a, l) => a + l.valor, 0),
     saidas: -lan.filter((l) => l.valor < 0).reduce((a, l) => a + l.valor, 0),
-    aPagar: d.contasPagar.filter((c) => !c.pagoEm).reduce((a, c) => a + c.valor, 0),
+    aPagar: d.contasPagar.filter((c) => !c.pagoEm && c.tipo !== "receber").reduce((a, c) => a + c.valor, 0),
     custos: d.custos.filter((c) => c.comp === comp).reduce((a, c) => a + c.valor, 0),
   };
 }

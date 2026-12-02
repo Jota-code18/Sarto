@@ -578,13 +578,32 @@ export function dadosDemo(): Dados {
     recorrente: true,
     ...(pago ? { pagoEm: h } : {}),
   });
+  const sim = { por: "Pedro", em: `${h}T09:00:00` };
   d.contasPagar = [
-    cp(0, "Aluguel do escritório", "Escritório", 6500, 10, true),
+    cp(0, "Aluguel do escritório", "Aluguel", 6500, 10, true),
     cp(1, "JetImob", "Ferramentas", 890, 10, true),
-    cp(2, "Canal Pro", "Ferramentas", 2400, 10),
-    cp(3, "Internet", "Telefone e internet", 320, 10),
-    cp(4, "Contabilidade", "Escritório", 1100, 10),
-    cp(5, "Videomaker", "Marketing", 3000, 10),
+    { ...cp(2, "Canal Pro", "Ferramentas", 2400, 10), aprovada: sim },
+    cp(3, "Internet", "Contas fixas", 320, 10),
+    cp(4, "Contabilidade", "Prestadores de serviço", 1100, 10),
+    { ...cp(5, "Videomaker", "Marketing", 3000, 10), aprovada: sim },
+    { ...cp(6, "Vistoriador", "Vistoria", 450, 15), recorrente: false, secao: "locacao" as const },
+    { ...cp(7, "Taxas de administração do mês", "Taxa de administração", 6200, 12), tipo: "receber" as const, secao: "locacao" as const },
+    { ...cp(8, "Comissão de venda a receber", "Comissão de venda", 18000, 20), tipo: "receber" as const, recorrente: false },
+  ];
+  d.pessoas = [
+    {
+      id: "pe_0",
+      nome: "Fornecedor de limpeza",
+      tipos: ["fornecedor"],
+      funcao: "Limpeza do escritório",
+      doc: "",
+      email: "",
+      tel: "",
+      endereco: "",
+      obs: "",
+      criadoEm: maisDias(h, -40),
+    },
+    { id: "pe_1", nome: "Pessoa da equipe", tipos: ["interno"], funcao: "Recepção", doc: "", email: "", tel: "", endereco: "", obs: "", criadoEm: maisDias(h, -90) },
   ];
   for (let m = -5; m <= 0; m++) {
     const c = maisComp(comp, m);

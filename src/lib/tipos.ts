@@ -387,14 +387,35 @@ export interface Minuta {
   notas: string;
 }
 
+/** Seção do financeiro: geral da Sarto ou locação (o dinheiro da locação fica no Asaas) */
+export type Secao = "geral" | "locacao";
+/** Conta a pagar ou a receber (a coleção guarda as duas; o nome ficou do começo) */
 export interface ContaPagar {
   id: string;
+  /** fornecedor, na conta a pagar; de quem vem, na conta a receber */
   fornecedor: string;
   categoria: string;
   valor: number;
   vencimento: Dia;
   recorrente: boolean;
   pagoEm?: Dia;
+  /** sem o campo, a pagar */
+  tipo?: "pagar" | "receber";
+  /** sem o campo, geral */
+  secao?: Secao;
+  /** a pessoa do cadastro */
+  pessoaId?: string;
+  descricao?: string;
+  /** de onde sai ou para onde entra: banco da Sarto, Asaas */
+  contaBancaria?: string;
+  /** o sim de Pedro, Cris ou Verônica, antes de pagar */
+  aprovada?: Feito;
+  quitadaPor?: Feito;
+  /** boleto ou nota e comprovante */
+  anexos?: Anexos;
+  /** linha do extrato que confirmou o pagamento */
+  conferidaCom?: string;
+  obs?: string;
 }
 export interface Lancamento {
   id: string;
@@ -404,6 +425,10 @@ export interface Lancamento {
   categoria: string;
   origem: "manual" | "extrato" | "comissao" | "locacao";
   fitid?: string;
+  /** sem o campo, geral */
+  secao?: Secao;
+  /** a conta que este lançamento paga ou recebe */
+  contaId?: string;
 }
 
 export interface Post {

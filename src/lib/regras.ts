@@ -64,12 +64,14 @@ export const PERFIS: Record<Perfil, { nome: string; area: string }> = {
   administrativo: { nome: "Cris", area: "Administrativo e financeiro" },
 };
 
-export type Acao = "repasse" | "multa" | "comissao" | "minuta" | "parecer" | "fotos" | "post" | "reajuste" | "regras";
+export type Acao = "repasse" | "multa" | "comissao" | "pagamento" | "minuta" | "parecer" | "fotos" | "post" | "reajuste" | "regras";
 const QUEM: Record<Acao, Perfil[]> = {
   repasse: ["locacao", "socios"],
   multa: ["locacao", "socios"],
   reajuste: ["locacao", "socios"],
   comissao: ["socios"],
+  // Pedro, Cris e Verônica aprovam qualquer conta, sem limite de valor ou área
+  pagamento: ["socios", "administrativo", "locacao"],
   minuta: ["juridico"],
   parecer: ["juridico"],
   fotos: ["comercial", "socios"],
