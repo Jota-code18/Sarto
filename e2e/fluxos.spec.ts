@@ -325,3 +325,39 @@ test.describe("pessoas e JetImob", () => {
     await expect(page.getByRole("button", { name: /Fornecedor de teste/ })).toHaveCount(0);
   });
 });
+
+test.describe("financeiro", () => {
+  test("conta nova cria o fornecedor, espera aprovação, é paga e conferida pelo extrato sem contar duas vezes", async ({ page }, info) => {
+    test.skip(info.project.name !== "computador", "uma rodada basta");
+    test.setTimeout(90_000);
+    const dia = new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
+    await page.goto("/financeiro");
+    await page.getByRole("button", { name: "Conta a pagar" }).click();
+    const g = page.getByRole("dialog");
+    await g.getByRole("combobox", { name: /^Fornecedor/ }).fill("Fornecedor de energia");
+    await g.getByRole("combobox", { name: /^Categoria/ }).fill("Energia");
+    await g.getByLabel(/^Valor/).fill("321,45");
+    await g.getByRole("button", { name: "Salvar conta" }).click();
+
+    const linha = page.getByRole("row").filter({ hasText: "Fornecedor de energia" });
+    await expect(linha.getByText("Espera aprovação")).toBeVisible();
+    await expect(linha.getByRole("button", { name: "Marcar paga" })).toHaveCount(0);
+    await linha.getByRole("button", { name: "Aprovar" }).click();
+    await linha.getByRole("button", { name: "Marcar paga" }).click();
+    await expect(page.getByText(/Pagas em .*Fornecedor de energia/)).toBeVisible();
+
+    const ofx = `<OFX><BANKTRANLIST><STMTTRN><TRNTYPE>DEBIT<DTPOSTED>${dia.replaceAll("-", "")}<TRNAMT>-321.45<FITID>e2e-1<MEMO>PAG ENERGIA</STMTTRN></BANKTRANLIST></OFX>`;
+    await page.getByLabel("Importar extrato").setInputFiles({ name: "extrato.ofx", mimeType: "application/x-ofx", buffer: Buffer.from(ofx) });
+    await expect(page.getByText("1 conta conferida nesta seção.")).toBeVisible();
+    await page.getByRole("tab", { name: /Lançamentos/ }).click();
+    await expect(page.getByText("extrato, conferido com conta")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Fornecedor de energia" })).toHaveCount(0);
+    await expect(page.getByText("Saídas do mês").locator("..")).toContainText("321");
+
+    await page.getByRole("tab", { name: /Fornecedores/ }).click();
+    await expect(page.getByRole("row").filter({ hasText: "Fornecedor de energia" })).toContainText("R$ 321,45");
+    await page.goto("/pessoas");
+    await page.getByRole("tab", { name: /Fornecedores/ }).click();
+    await expect(page.getByRole("button", { name: /Fornecedor de energia/ })).toBeVisible();
+  });
+});

@@ -11,10 +11,18 @@ import { acao, useSarto } from "@/lib/store";
 export default function Aprovacoes() {
   const { dados, regras, perfil } = useSarto();
   const { mudar, registrar, avisar, feito } = acao();
+  const aprovarConta = (id: string) => {
+    const c = dados.contasPagar.find((x) => x.id === id);
+    if (!c) return;
+    mudar("contasPagar", id, { aprovada: feito() });
+    registrar("Financeiro", `aprovou o pagamento de ${c.fornecedor}: ${brl(c.valor)}`);
+    avisar("Pagamento aprovado");
+  };
   const contrato = (id: string) => dados.contratos.find((c) => c.id === id);
   const repasses = dados.repasses.filter((r) => r.status === "calculado");
   const multas = dados.multas.filter((m) => m.status === "proposta");
   const comissoes = dados.vendas.filter((v) => v.comissaoStatus === "enviada");
+  const contasPagar = dados.contasPagar.filter((c) => !c.pagoEm && c.tipo !== "receber" && !c.aprovada).sort((a, b) => a.vencimento.localeCompare(b.vencimento));
   const outras = pendenciasDe(perfil, dados, regras).filter((p) => p.aprovar && p.href !== "/aprovacoes");
   const totalRep = repasses.reduce((a, r) => a + r.liquido, 0);
 
@@ -143,6 +151,67 @@ export default function Aprovacoes() {
           )}
         </Cartao>
 
+        <Cartao
+          titulo={`Contas a pagar (${contasPagar.length})`}
+          acao={
+            contasPagar.length > 1 && pode(perfil, "pagamento") ? (
+              <Botao
+                pequeno
+                onClick={() => {
+                  for (const c of contasPagar) aprovarConta(c.id);
+                }}
+              >
+                Aprovar todas: {brl(contasPagar.reduce((a, c) => a + c.valor, 0))}
+              </Botao>
+            ) : undefined
+          }
+        >
+          {contasPagar.length === 0 ? (
+            <p className="text-cinza">Nenhuma conta a pagar esperando aprovação.</p>
+          ) : (
+            <Tabela className="md:min-w-[640px]">
+              <thead>
+                <tr>
+                  <th>Fornecedor</th>
+                  <th>Categoria</th>
+                  <th>Vencimento</th>
+                  <th className="n">Valor</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {contasPagar.map((c) => (
+                  <tr key={c.id}>
+                    <td className="font-medium">
+                      {c.fornecedor}
+                      {c.descricao && <span className="block text-[12px] font-normal text-cinza">{c.descricao}</span>}
+                    </td>
+                    <td>
+                      {c.categoria}
+                      <span className="block text-[12px] text-cinza">{c.secao === "locacao" ? "Locação" : "Geral"}</span>
+                    </td>
+                    <td>
+                      {br(c.vencimento)} <span className="text-[12px] text-cinza">{prazo(c.vencimento)}</span>
+                    </td>
+                    <td className="n font-semibold">{brl(c.valor)}</td>
+                    <td>
+                      <Botao
+                        pequeno
+                        tom="cheio"
+                        disabled={!pode(perfil, "pagamento")}
+                        title={pode(perfil, "pagamento") ? undefined : `Quem aprova: ${quemPode("pagamento")}`}
+                        onClick={() => aprovarConta(c.id)}
+                      >
+                        Aprovar
+                      </Botao>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </Tabela>
+          )}
+        </Cartao>
+
         <Cartao titulo={`Multas propostas (${multas.length})`}>
           {multas.length === 0 ? (
             <p className="text-cinza">Nenhuma multa proposta.</p>
@@ -202,7 +271,7 @@ export default function Aprovacoes() {
             </ul>
           </Cartao>
         )}
-        {repasses.length + comissoes.length + multas.length + outras.length === 0 && <Vazio>Tudo aprovado.</Vazio>}
+        {repasses.length + comissoes.length + contasPagar.length + multas.length + outras.length === 0 && <Vazio>Tudo aprovado.</Vazio>}
       </div>
     </>
   );

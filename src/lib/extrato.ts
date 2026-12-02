@@ -77,17 +77,19 @@ export function lerExtratoCsv(t: string): LinhaExtrato[] {
     .filter((x) => x.data && x.valor);
 }
 
+/** Primeira categoria do extrato, com os nomes do financeiro; a pessoa troca se precisar */
 const REGRAS: [RegExp, string][] = [
-  [/aluguel|locacao/, "Locação"],
+  [/repasse/, "Repasse a proprietário"],
+  [/salario|folha|pro.?labore/, "RH e folha"],
   [/comiss/, "Comissões"],
-  [/energia|equatorial|saneago|agua/, "Água e energia"],
-  [/internet|telefon|vivo|claro|tim\b/, "Telefone e internet"],
+  [/asaas/, "Tarifas Asaas"],
+  [/aluguel/, "Aluguel"],
+  [/energia|equatorial|enel/, "Energia"],
+  [/saneago|agua/, "Água"],
+  [/internet|telefon|vivo|claro|\btim\b/, "Contas fixas"],
   [/jetimob|canal pro|zap|olx|62 ?imoveis|clicksign|jotform|clickup|software|google|anthropic/, "Ferramentas"],
   [/meta|facebook|instagram|anuncio|marketing/, "Marketing"],
   [/tarifa|iof|juros|manutencao de conta/, "Tarifas bancárias"],
-  [/darf|das\b|iss|imposto|simples/, "Impostos"],
-  [/salario|folha|pro.?labore/, "Pessoal"],
-  [/repasse/, "Repasse a proprietário"],
+  [/darf|\bdas\b|\biss\b|imposto|simples/, "Impostos"],
 ];
-export const CATEGORIAS = [...new Set(REGRAS.map(([, c]) => c)), "Escritório", "Outros"];
 export const categorizar = (d: string) => REGRAS.find(([re]) => re.test(semAcento(d)))?.[1] ?? "Outros";
