@@ -35,7 +35,7 @@ export function obrigatoriosVazios(campos: CampoDef[], v: unknown) {
 
 const COL = { 1: "col-span-3 sm:col-span-1", 2: "col-span-3 sm:col-span-2", 3: "col-span-6 sm:col-span-3", 4: "col-span-6 sm:col-span-4", 6: "col-span-6" };
 
-function Dinheiro({ id, valor, onMuda }: { id: string; valor: number; onMuda: (v: number) => void }) {
+export function Dinheiro({ id, valor, onMuda, className }: { id: string; valor: number; onMuda: (v: number) => void; className?: string }) {
   const [t, setT] = useState(valor ? brl(valor) : "");
   const [foco, setFoco] = useState(false);
   useEffect(() => {
@@ -44,7 +44,7 @@ function Dinheiro({ id, valor, onMuda }: { id: string; valor: number; onMuda: (v
   return (
     <input
       id={id}
-      className="campo tabular-nums"
+      className={cx("campo tabular-nums", className)}
       inputMode="decimal"
       placeholder="R$ 0,00"
       value={t}

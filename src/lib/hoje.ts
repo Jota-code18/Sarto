@@ -2,6 +2,7 @@ import { faltaAniversario, doDia } from "./agenda";
 import { resumoDossie } from "./certidoes";
 import { CHECK_CORRETOR } from "./comercial";
 import { competencia, diasEntre, hoje, prazo } from "./datas";
+import { nomeConta } from "./financeiro";
 import { brl } from "./formato";
 import { dividirComissao, ETAPAS_VENDA, horasAte, prazoPix } from "./juridico";
 import { alertasContrato, situacao } from "./locacao";
@@ -295,7 +296,7 @@ function pendencias(d: Dados, r: Regras): Pend[] {
       add({
         id: `cp${c.id}`,
         area: "Financeiro",
-        texto: `${receber ? "Receber de" : "Pagar"} ${c.fornecedor}: ${brl(c.valor)}`,
+        texto: `${receber ? "Receber" : "Pagar"} ${nomeConta(c)}: ${brl(c.valor)}`,
         detalhe: `vence ${prazo(c.vencimento)}`,
         href: "/financeiro",
         grave: n < 0,

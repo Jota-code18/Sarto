@@ -1,4 +1,4 @@
-import { type Dia, diaNoMes, diasEntre, maisComp } from "./datas";
+import { type Dia, diaNoMes, diasEntre, maisComp, maisDias } from "./datas";
 import { novoId } from "./formato";
 import type { ContaPagar, Feito, Lancamento, Secao } from "./tipos";
 
@@ -23,6 +23,36 @@ const SUGESTOES: Record<"pagar" | "receber", Record<Secao, string[]>> = {
   },
 };
 export const CONTAS_BANCARIAS = ["Banco da Sarto", "Asaas", "Caixa do escritório"];
+/** Como saiu ou entrou o dinheiro, como no Aloed */
+export const FORMAS = ["PIX", "Boleto", "Transferência", "Débito automático", "Dinheiro", "Cartão de débito", "Cartão de crédito"];
+
+/** Nem toda conta tem fornecedor: imposto, tarifa e salário se chamam pela descrição ou categoria */
+export const nomeConta = (c: Pick<ContaPagar, "fornecedor" | "descricao" | "categoria">) => c.fornecedor?.trim() || c.descricao?.trim() || c.categoria?.trim() || "Sem nome";
+
+export type Situacao = "paga" | "espera" | "atrasada" | "pendente";
+/** Paga (ou recebida), esperando aprovação, atrasada ou pendente */
+export function situacaoConta(c: ContaPagar, ref: Dia): Situacao {
+  if (c.pagoEm) return "paga";
+  if (!podeQuitar(c)) return "espera";
+  return c.vencimento < ref ? "atrasada" : "pendente";
+}
+
+/** Os cartões do topo: a receber e a pagar com o vencido, os próximos 7 dias e o de hoje */
+export function resumoContas(contas: ContaPagar[], ref: Dia) {
+  const abertas = contas.filter((c) => !c.pagoEm);
+  const soma = (xs: ContaPagar[]) => xs.reduce((a, c) => a + c.valor, 0);
+  const de = (t: "pagar" | "receber") => abertas.filter((c) => tipoDe(c) === t);
+  const vencidas = (xs: ContaPagar[]) => xs.filter((c) => c.vencimento < ref);
+  const ate7 = maisDias(ref, 7);
+  const semana = (t: "pagar" | "receber") => de(t).filter((c) => c.vencimento >= ref && c.vencimento <= ate7);
+  const dia = (t: "pagar" | "receber") => de(t).filter((c) => c.vencimento === ref);
+  return {
+    receber: { total: soma(de("receber")), vencido: soma(vencidas(de("receber"))), nVencido: vencidas(de("receber")).length },
+    pagar: { total: soma(de("pagar")), vencido: soma(vencidas(de("pagar"))), nVencido: vencidas(de("pagar")).length },
+    semana: { entra: soma(semana("receber")), sai: soma(semana("pagar")), ate: ate7 },
+    hoje: { receber: soma(dia("receber")), pagar: soma(dia("pagar")) },
+  };
+}
 
 export const tipoDe = (c: Pick<ContaPagar, "tipo">) => c.tipo ?? "pagar";
 export const secaoDe = (x: { secao?: Secao }) => x.secao ?? "geral";
@@ -32,7 +62,7 @@ export function categoriasSugeridas(tipo: "pagar" | "receber", secao: Secao, usa
 }
 
 /** Conta a pagar só é paga depois do sim de Pedro, Cris ou Verônica; a receber não precisa */
-export const podeQuitar = (c: ContaPagar) => tipoDe(c) === "receber" || !!c.aprovada;
+export const podeQuitar = (c: Pick<ContaPagar, "tipo" | "aprovada">) => tipoDe(c) === "receber" || !!c.aprovada;
 
 /** Marcar paga (ou recebida): a conta fecha, entra um lançamento e, se repete, nasce a do mês seguinte */
 export function quitar(c: ContaPagar, dia: Dia, quem?: Feito): { conta: ContaPagar; lancamento: Lancamento; proxima?: ContaPagar } {
@@ -41,7 +71,7 @@ export function quitar(c: ContaPagar, dia: Dia, quem?: Feito): { conta: ContaPag
   const lancamento: Lancamento = {
     id: novoId(),
     data: dia,
-    descricao: c.descricao ? `${c.fornecedor}: ${c.descricao}` : c.fornecedor,
+    descricao: [c.fornecedor?.trim(), c.descricao?.trim()].filter(Boolean).join(": ") || c.categoria,
     valor: sinal * Math.abs(c.valor),
     categoria: c.categoria,
     origem: "manual",
