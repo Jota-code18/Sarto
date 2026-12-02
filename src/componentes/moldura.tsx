@@ -1,26 +1,30 @@
 "use client";
-import { CalendarDays, Check, CircleCheck, House, KeyRound, type LucideIcon, Menu, Radar, Scale, TriangleAlert, UserPlus, X } from "lucide-react";
+import { CalendarDays, Check, CircleCheck, House, KeyRound, type LucideIcon, Menu, Radar, Scale, TriangleAlert, UserPlus, Wallet, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { pendenciasDe } from "@/lib/hoje";
 import { PERFIS } from "@/lib/regras";
-import { acao, enviar, nomeAtual, useSarto } from "@/lib/store";
-import { MENU, podeVer } from "@/lib/telas";
-import type { Perfil } from "@/lib/tipos";
+import { acao, enviar, esquecerEsteAparelho, leadsSoAqui, nomeAtual, useSarto } from "@/lib/store";
+import { MENU, podeVer, vePagina } from "@/lib/telas";
+import type { Perfil, Sessao } from "@/lib/tipos";
 import { Logo } from "./logo";
-import { Botao, cx } from "./ui";
+import { TrocarSenha } from "./senha";
+import { Botao, Confirmar, cx } from "./ui";
+
+const SEM_ACESSO: string[] = [];
 
 function Navegacao({ onIr }: { onIr?: () => void }) {
   const path = usePathname();
   const perfil = useSarto((s) => s.perfil);
+  const acessos = useSarto((s) => s.sessao?.acessos ?? SEM_ACESSO);
   const dados = useSarto((s) => s.dados);
   const regras = useSarto((s) => s.regras);
   const n = pendenciasDe(perfil, dados, regras).reduce((a, p) => a + (p.aprovar ? (p.qtd ?? 1) : 0), 0);
   return (
     <nav aria-label="Seções" className="rolagem-escura flex-1 overflow-y-auto px-5 pb-6">
       {MENU.map((g) => {
-        const itens = g.itens.filter((i) => !i.perfis || i.perfis.includes(perfil));
+        const itens = g.itens.filter((i) => vePagina(perfil, acessos, i));
         if (!itens.length) return null;
         return (
           <div key={g.grupo || "topo"} className="mt-5">
@@ -62,16 +66,19 @@ const ATALHO: Record<Perfil, { href: string; nome: string; icone: LucideIcon }> 
   juridico: { href: "/certidoes", nome: "Certidões", icone: Scale },
   marketing: { href: "/marketing", nome: "Marketing", icone: UserPlus },
   corretor: { href: "/leads", nome: "Leads", icone: UserPlus },
+  administrativo: { href: "/financeiro", nome: "Financeiro", icone: Wallet },
 };
 
 /** Ao alcance do polegar: o que mais se abre, e o menu inteiro */
 function BarraInferior({ menu, onMenu }: { menu: boolean; onMenu: () => void }) {
   const path = usePathname();
   const perfil = useSarto((s) => s.perfil);
+  const acessos = useSarto((s) => s.sessao?.acessos ?? SEM_ACESSO);
+  const atalho = podeVer(perfil, ATALHO[perfil].href, acessos) ? ATALHO[perfil] : null;
   const itens = [
     { href: "/", nome: "Início", icone: House },
-    ATALHO[perfil],
-    podeVer(perfil, "/aprovacoes") ? { href: "/aprovacoes", nome: "Aprovações", icone: CircleCheck } : null,
+    atalho,
+    podeVer(perfil, "/aprovacoes", acessos) ? { href: "/aprovacoes", nome: "Aprovações", icone: CircleCheck } : null,
     { href: "/agenda", nome: "Agenda", icone: CalendarDays },
   ].filter((x) => x !== null);
   const estilo = (on: boolean) =>
@@ -101,43 +108,81 @@ function BarraInferior({ menu, onMenu }: { menu: boolean; onMenu: () => void }) 
   );
 }
 
+function Sair() {
+  const [conf, setConf] = useState(false);
+  const r = useRef<HTMLFormElement>(null);
+  const comLogin = useSarto((s) => !!s.sessao);
+  const sair = async () => {
+    // com login, a cópia deste navegador sai junto: a próxima pessoa não vê nada de quem saiu
+    if (comLogin) await esquecerEsteAparelho();
+    r.current?.submit();
+  };
+  return (
+    <form ref={r} method="post" action="/sair" className="mt-3">
+      <button
+        type="button"
+        onClick={() => (comLogin && leadsSoAqui() ? setConf(true) : void sair())}
+        className="min-h-11 w-full rounded-xl border border-tecido text-[13px] text-papel/85 hover:bg-tecido lg:min-h-9"
+      >
+        Sair deste aparelho
+      </button>
+      <Confirmar
+        aberta={conf}
+        titulo="Sair e apagar os leads deste aparelho?"
+        texto={`${leadsSoAqui()} lead(s) ainda não foram para o JetImob e moram só aqui. Ao sair, eles somem deste aparelho.`}
+        sim="Sair mesmo assim"
+        onNao={() => setConf(false)}
+        onSim={() => void sair()}
+      />
+    </form>
+  );
+}
+
 function QuemSou() {
   const perfil = useSarto((s) => s.perfil);
   const usuarioId = useSarto((s) => s.usuarioId);
   const usuarios = useSarto((s) => s.dados.usuarios);
+  const sessao = useSarto((s) => s.sessao);
+  if (sessao)
+    return (
+      <div className="border-t border-tecido px-5 py-4 text-[12px] text-nevoa">
+        Entrou como
+        <p className="mt-0.5 truncate text-[14px] font-medium text-papel">{sessao.nome}</p>
+        <p className="truncate">{PERFIS[sessao.perfil].area}</p>
+        <Sair />
+      </div>
+    );
   const ativos = usuarios.filter((u) => u.ativo);
   const valor = ativos.some((u) => u.id === usuarioId) ? `u:${usuarioId}` : `p:${perfil}`;
   return (
-    <label className="block border-t border-tecido px-5 py-4 text-[12px] text-nevoa">
-      Usando como
-      <select
-        className="mt-1 block min-h-11 w-full rounded-xl border border-tecido bg-carvao px-3 text-[14px] text-papel lg:min-h-9"
-        value={valor}
-        onChange={(e) => {
-          const [t, id] = e.target.value.split(":");
-          if (t === "u") acao().setUsuario(id);
-          else acao().setPerfil(id as Perfil);
-        }}
-      >
-        {ativos.map((u) => (
-          <option key={u.id} value={`u:${u.id}`}>
-            {u.nome} ({PERFIS[u.perfil].area})
-          </option>
-        ))}
-        {(Object.keys(PERFIS) as Perfil[])
-          .filter((p) => !ativos.some((u) => u.perfil === p) || valor === `p:${p}`)
-          .map((p) => (
-            <option key={p} value={`p:${p}`}>
-              {PERFIS[p].nome} ({PERFIS[p].area})
+    <div className="border-t border-tecido px-5 py-4 text-[12px] text-nevoa">
+      <label className="block">
+        Usando como
+        <select
+          className="mt-1 block min-h-11 w-full rounded-xl border border-tecido bg-carvao px-3 text-[14px] text-papel lg:min-h-9"
+          value={valor}
+          onChange={(e) => {
+            const [t, id] = e.target.value.split(":");
+            if (t === "u") acao().setUsuario(id);
+            else acao().setPerfil(id as Perfil);
+          }}
+        >
+          {ativos.map((u) => (
+            <option key={u.id} value={`u:${u.id}`}>
+              {u.nome} ({PERFIS[u.perfil].area})
             </option>
           ))}
-      </select>
-      <form method="post" action="/sair" className="mt-3">
-        <button type="submit" className="min-h-11 w-full rounded-xl border border-tecido text-[13px] text-papel/85 hover:bg-tecido lg:min-h-9">
-          Sair deste aparelho
-        </button>
-      </form>
-    </label>
+          {(Object.keys(PERFIS) as Perfil[])
+            .filter((p) => !ativos.some((u) => u.perfil === p) || valor === `p:${p}`)
+            .map((p) => (
+              <option key={p} value={`p:${p}`}>
+                {PERFIS[p].nome} ({PERFIS[p].area})
+              </option>
+            ))}
+        </select>
+      </label>
+      <Sair />
+    </div>
   );
 }
 
@@ -146,7 +191,7 @@ function SemPermissao() {
   return (
     <div className="py-16 text-center">
       <p className="text-[18px] font-semibold">Esta seção não faz parte do perfil de {nome}.</p>
-      <p className="mx-auto mt-2 max-w-md text-cinza">Um dos sócios pode mudar o perfil em Usuários.</p>
+      <p className="mx-auto mt-2 max-w-md text-cinza">Um dos sócios ou o administrativo pode mudar o perfil em Usuários.</p>
       <Link href="/" className="mt-4 inline-flex min-h-11 items-center underline underline-offset-4">
         Voltar ao início
       </Link>
@@ -175,11 +220,41 @@ function Aviso() {
   );
 }
 
+/** Com login por pessoa, quem entrou vem do servidor antes de a tela abrir. false: foi para a entrada. */
+async function lerSessao(): Promise<boolean> {
+  try {
+    const r = await fetch("/api/conta", { cache: "no-store" });
+    if (r.status === 401) {
+      window.location.replace("/entrar");
+      return false;
+    }
+    if (r.ok) {
+      const j = (await r.json()) as { login: boolean; eu?: Sessao };
+      acao().setSessao(j.login && j.eu ? j.eu : null);
+    }
+  } catch {
+    // sem rede: abre com a cópia deste navegador
+  }
+  return true;
+}
+
+function PrimeiroAcesso() {
+  const nome = useSarto((s) => s.sessao?.nome ?? "");
+  return (
+    <div className="mx-auto max-w-sm py-8">
+      <p className="text-[13px] font-semibold uppercase tracking-wide text-cinza">Primeiro acesso de {nome.split(" ")[0]}</p>
+      <h1 className="mt-1 mb-6 text-[24px] font-semibold leading-tight">Crie a sua senha</h1>
+      <TrocarSenha primeira />
+    </div>
+  );
+}
+
 export function Moldura({ children }: { children: React.ReactNode }) {
   const [pronto, setPronto] = useState(false);
   const [menu, setMenu] = useState(false);
   const path = usePathname();
   const perfil = useSarto((s) => s.perfil);
+  const sessao = useSarto((s) => s.sessao);
 
   // menu aberto: a página de trás não rola e Esc fecha
   useEffect(() => {
@@ -194,10 +269,13 @@ export function Moldura({ children }: { children: React.ReactNode }) {
   }, [menu]);
 
   useEffect(() => {
-    Promise.resolve(useSarto.persist.rehydrate()).then(() => {
-      setPronto(true);
-      void acao().conectar();
-    });
+    Promise.resolve(useSarto.persist.rehydrate())
+      .then(lerSessao)
+      .then((ok) => {
+        if (!ok) return;
+        setPronto(true);
+        if (!useSarto.getState().sessao?.trocarSenha) void acao().conectar();
+      });
     // outra aba mudou os dados: recarrega para não sobrescrever
     const h = (e: StorageEvent) => e.key === "sarto-painel" && useSarto.persist.rehydrate();
     // com o banco: ao sair da aba, sobe o que falta; ao voltar e a cada minuto, lê o que os outros mudaram
@@ -242,7 +320,15 @@ export function Moldura({ children }: { children: React.ReactNode }) {
       {pronto && <BarraInferior menu={menu} onMenu={() => setMenu(!menu)} />}
 
       <main key={path} className="mx-auto max-w-[1240px] px-4 pt-6 pb-[calc(100px+env(safe-area-inset-bottom))] sm:px-8 sm:pt-9 lg:pb-9">
-        {!pronto ? <p className="py-20 text-center text-cinza">Abrindo o painel…</p> : podeVer(perfil, path) ? children : <SemPermissao />}
+        {!pronto ? (
+          <p className="py-20 text-center text-cinza">Abrindo o painel…</p>
+        ) : sessao?.trocarSenha ? (
+          <PrimeiroAcesso />
+        ) : podeVer(perfil, path, sessao?.acessos) ? (
+          children
+        ) : (
+          <SemPermissao />
+        )}
       </main>
       <Aviso />
     </div>

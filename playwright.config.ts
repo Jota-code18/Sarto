@@ -48,5 +48,18 @@ export default defineConfig({
         SUPABASE_SECRET_KEY: "chave-do-banco-simulada",
       },
     },
+    // login por pessoa: banco separado (/contas), começa sem ninguém cadastrado
+    {
+      command: `npm run start -- -p ${PORTA + 3}`,
+      port: PORTA + 3,
+      reuseExistingServer: !process.env.CI,
+      env: {
+        APIFY_BASE: "http://localhost:3991",
+        APIFY_TOKEN: "simulado",
+        PAINEL_SENHA: "",
+        SUPABASE_URL: "http://localhost:3991/contas",
+        SUPABASE_SECRET_KEY: "chave-do-banco-simulada",
+      },
+    },
   ],
 });

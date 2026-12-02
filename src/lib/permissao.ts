@@ -1,0 +1,69 @@
+import type { Perfil } from "./tipos";
+
+/**
+ * Quem lê e grava cada coleção do banco. É a mesma tabela `permissoes` das migrações: o teste
+ * em supabase.test.ts confere que as duas batem. Sócios leem e gravam tudo.
+ */
+export type Acesso = "financeiro";
+export const ACESSOS: Record<Acesso, string> = { financeiro: "Financeiro e RH" };
+
+const DIA_A_DIA: Perfil[] = ["comercial", "locacao", "juridico", "marketing", "corretor", "administrativo"];
+export const PERMISSOES: Record<string, Perfil[]> = {
+  captacoes: ["comercial", "corretor", "locacao"],
+  anuncios: ["comercial"],
+  notas: ["comercial", "marketing"],
+  corretores: ["comercial", "marketing", "administrativo"],
+  contratos: ["locacao", "administrativo"],
+  cobrancas: ["locacao", "administrativo"],
+  contasInquilino: ["locacao", "administrativo"],
+  repasses: ["locacao", "administrativo"],
+  chamados: ["locacao", "administrativo"],
+  multas: ["locacao", "administrativo"],
+  funil: ["locacao", "comercial"],
+  vendas: ["comercial", "juridico", "locacao"],
+  dossies: ["comercial", "juridico", "locacao"],
+  modelos: ["juridico"],
+  minutas: ["comercial", "juridico", "locacao"],
+  contasPagar: ["administrativo"],
+  lancamentos: ["administrativo"],
+  posts: ["marketing", "comercial"],
+  metricas: ["marketing"],
+  eventos: DIA_A_DIA,
+  rotinas: DIA_A_DIA,
+  estoque: DIA_A_DIA,
+  aniversarios: DIA_A_DIA,
+  registros: DIA_A_DIA,
+  custos: ["administrativo"],
+  pendencias: ["comercial", "locacao", "juridico", "marketing", "administrativo"],
+  usuarios: [],
+};
+
+/** Coleções que o acesso "financeiro" abre para quem não é sócio nem administrativo */
+const FINANCEIRO = new Set(["contasPagar", "lancamentos", "custos"]);
+/** Regras do painel: todos leem, só sócios mudam */
+const SO_LEITURA = new Set(["config"]);
+
+export interface Quem {
+  perfil: Perfil;
+  acessos: string[];
+}
+
+export function posso(q: Quem, colecao: string, gravar: boolean): boolean {
+  if (q.perfil === "socios") return true;
+  if (SO_LEITURA.has(colecao)) return !gravar;
+  if (FINANCEIRO.has(colecao) && q.acessos.includes("financeiro")) return true;
+  return (PERMISSOES[colecao] ?? []).includes(q.perfil);
+}
+
+/** Quem cria e muda as contas do painel */
+export const administraUsuarios = (p: Perfil) => p === "socios" || p === "administrativo";
+
+/** Senha nova: pelo menos 10 caracteres, sem o próprio e-mail e sem repetir um caractere só */
+export function senhaFraca(senha: string, email = ""): string | null {
+  if (senha.length < 10) return "Use pelo menos 10 caracteres.";
+  if (senha.length > 72) return "Use no máximo 72 caracteres.";
+  if (/^(.)\1+$/.test(senha)) return "A senha não pode repetir um caractere só.";
+  const nome = email.split("@")[0].toLowerCase();
+  if (nome.length >= 3 && senha.toLowerCase().includes(nome)) return "A senha não pode conter o seu e-mail.";
+  return null;
+}

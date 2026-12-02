@@ -61,6 +61,7 @@ export const PERFIS: Record<Perfil, { nome: string; area: string }> = {
   juridico: { nome: "Gabi", area: "Jurídico" },
   marketing: { nome: "Jales", area: "Marketing" },
   corretor: { nome: "Corretor", area: "Corretores" },
+  administrativo: { nome: "Cris", area: "Administrativo e financeiro" },
 };
 
 export type Acao = "repasse" | "multa" | "comissao" | "minuta" | "parecer" | "fotos" | "post" | "reajuste" | "regras";

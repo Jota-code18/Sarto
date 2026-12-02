@@ -1,27 +1,55 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { COOKIE, passeVale } from "@/lib/acesso";
 import { politica } from "@/lib/protecao";
+import { COOKIE_ACESSO, COOKIE_RENOVA, COOKIE_RENOVA_IDADE, expiraEm, loginLigado, opcoesCookie, renovar, type Tokens } from "@/lib/sessao";
 
-/** Abrem sem senha: a entrada, a chamada da Vercel e o robô do Canal Pro (conferem o próprio segredo) e o envio de erros */
-const LIVRES = /^\/(entrar|api\/agendada|api\/canalpro|monitor)(\/|$)/;
+/**
+ * Abrem sem login: a entrada, o "esqueci minha senha", a chamada da Vercel e o robô do Canal Pro
+ * (conferem o próprio segredo) e o envio de erros.
+ */
+const LIVRES = /^\/(entrar|esqueci|nova-senha|api\/conta\/nova-senha|api\/agendada|api\/canalpro|monitor)(\/|$)/;
+
+function barrar(req: NextRequest) {
+  if (req.nextUrl.pathname.startsWith("/api/")) return Response.json({ erro: "Entre de novo no painel" }, { status: 401 });
+  const url = req.nextUrl.clone();
+  url.pathname = "/entrar";
+  url.search = "";
+  return NextResponse.redirect(url);
+}
 
 export async function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl;
-  const senha = process.env.PAINEL_SENHA;
-  if (senha && !LIVRES.test(pathname) && !(await passeVale(senha, req.cookies.get(COOKIE)?.value ?? ""))) {
-    if (pathname.startsWith("/api/")) return Response.json({ erro: "Entre de novo no painel" }, { status: 401 });
-    const url = req.nextUrl.clone();
-    url.pathname = "/entrar";
-    url.search = "";
-    return NextResponse.redirect(url);
+  const headers = new Headers(req.headers);
+  let novos: Tokens | null = null;
+
+  if (!LIVRES.test(pathname)) {
+    if (await loginLigado()) {
+      // login por pessoa: token curto válido, ou renova com o de renovação
+      const acesso = req.cookies.get(COOKIE_ACESSO)?.value ?? "";
+      if (expiraEm(acesso) < Date.now() + 30_000) {
+        novos = await renovar(req.cookies.get(COOKIE_RENOVA)?.value ?? "");
+        if (!novos) return barrar(req);
+        // a rota desta mesma requisição já recebe o token novo
+        const resto = (req.headers.get("cookie") ?? "").replace(new RegExp(`(^|;\\s*)${COOKIE_ACESSO}=[^;]*`), "");
+        headers.set("cookie", `${resto ? `${resto}; ` : ""}${COOKIE_ACESSO}=${novos.acesso}`);
+      }
+    } else {
+      // sem contas cadastradas: a senha única, se houver, como antes
+      const senha = process.env.PAINEL_SENHA;
+      if (senha && !(await passeVale(senha, req.cookies.get(COOKIE)?.value ?? ""))) return barrar(req);
+    }
   }
+
   const nonce = btoa(crypto.randomUUID());
   const csp = politica(nonce, process.env.NODE_ENV === "development");
-  const headers = new Headers(req.headers);
   headers.set("x-nonce", nonce);
   headers.set("Content-Security-Policy", csp);
   const r = NextResponse.next({ request: { headers } });
   r.headers.set("Content-Security-Policy", csp);
+  if (novos) {
+    r.cookies.set(COOKIE_ACESSO, novos.acesso, opcoesCookie(COOKIE_RENOVA_IDADE));
+    r.cookies.set(COOKIE_RENOVA, novos.renova, opcoesCookie(COOKIE_RENOVA_IDADE));
+  }
   return r;
 }
 

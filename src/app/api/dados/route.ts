@@ -1,6 +1,7 @@
 import { bancoLigado, gravar, lerAtividades, lerMudancas, lerRegistros, registrarAtividades } from "@/lib/banco";
 import { mesmaOrigem } from "@/lib/protecao";
 import { lerDesde, validarPacote } from "@/lib/sincronia";
+import { naoEntrou, pode, quemPede, semPermissao } from "../quem";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
@@ -17,12 +18,19 @@ const recusa = (status: number, erro: string) => Response.json({ erro }, { statu
  */
 export async function GET(req: Request) {
   if (!bancoLigado()) return Response.json({ ligado: false });
+  const p = await quemPede();
+  if (!p) return naoEntrou();
   const marca = new Date(Date.now() - MARGEM).toISOString();
   const desde = lerDesde(new URL(req.url).searchParams.get("desde"));
+  // cada pessoa recebe só as coleções que o perfil e os acessos dela leem
+  const ve = <T extends { colecao: string }>(l: T[]) => l.filter((r) => pode(p, r.colecao, false));
   try {
-    if (desde) return Response.json({ ligado: true, parcial: true, ...(await lerMudancas(desde)), marca });
+    if (desde) {
+      const m = await lerMudancas(desde);
+      return Response.json({ ligado: true, parcial: true, ...m, registros: ve(m.registros), removidos: ve(m.removidos), marca });
+    }
     const [registros, atividades] = await Promise.all([lerRegistros(), lerAtividades()]);
-    return Response.json({ ligado: true, registros, atividades, marca });
+    return Response.json({ ligado: true, registros: ve(registros), atividades, marca });
   } catch {
     return recusa(502, "Não consegui ler o banco");
   }
@@ -41,9 +49,14 @@ export async function POST(req: Request) {
   }
   const p = validarPacote(corpo);
   if (!p) return recusa(400, "Pedido inválido");
+  const quem = await quemPede();
+  if (!quem) return naoEntrou();
+  if (p.ops.some((o) => !pode(quem, o.colecao, true))) return semPermissao();
+  // com login, o nome vem da sessão; o que o navegador mandar não conta
+  const nome = quem.login ? quem.eu.nome : p.quem;
   try {
-    await gravar(p.ops, p.quem);
-    await registrarAtividades(p.atividades, p.quem);
+    await gravar(p.ops, nome);
+    await registrarAtividades(p.atividades, nome);
   } catch {
     return recusa(502, "Não consegui gravar no banco");
   }

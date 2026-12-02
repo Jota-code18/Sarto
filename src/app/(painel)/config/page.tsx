@@ -2,12 +2,14 @@
 import { Download, Upload } from "lucide-react";
 import { useState } from "react";
 import { type CampoDef, Formulario, type GrupoDef } from "@/componentes/formulario";
+import { TrocarSenha } from "@/componentes/senha";
 import { Botao, Cabecalho, Cartao, Confirmar, estiloBotao } from "@/componentes/ui";
 import { TIPOS_CERT } from "@/lib/certidoes";
 import { brHora, hoje } from "@/lib/datas";
 import { baixarArquivo } from "@/lib/formato";
 import { A_CONFIRMAR, pode } from "@/lib/regras";
 import { acao, exportarTudo, useSarto } from "@/lib/store";
+import { gestor } from "@/lib/telas";
 import type { Regras } from "@/lib/tipos";
 
 const c = (k: keyof Regras | string, nome: string, tipo: CampoDef["tipo"], col: CampoDef["col"] = 2): CampoDef => ({
@@ -90,7 +92,7 @@ const GRUPOS: GrupoDef[] = [
 ];
 
 export default function Config() {
-  const { regras, perfil, dados, banco } = useSarto();
+  const { regras, perfil, dados, banco, sessao } = useSarto();
   const noBanco = banco === "ligado" || banco === "erro";
   const { setRegras, avisar, registrar, apagarTudo, importar } = acao();
   const [f, setF] = useState(regras);
@@ -99,9 +101,27 @@ export default function Config() {
   const mudou = JSON.stringify(f) !== JSON.stringify(regras);
   const backup = () => baixarArquivo(`backup-sarto-${hoje()}.json`, exportarTudo(), "application/json");
 
+  const minhaConta = sessao && (
+    <Cartao titulo="Minha senha" className="mb-6 max-w-md">
+      <p className="mb-4 text-[13px] text-cinza">
+        Entrou como {sessao.nome} ({sessao.email}). Trocar a senha encerra as outras sessões abertas.
+      </p>
+      <TrocarSenha />
+    </Cartao>
+  );
+
+  if (!gestor(perfil))
+    return (
+      <>
+        <Cabecalho area="GESTÃO CONFIGURAÇÕES" titulo="Configurações" texto="A sua conta no painel." />
+        {minhaConta ?? <p className="text-cinza">As regras do painel ficam com os gestores.</p>}
+      </>
+    );
+
   return (
     <>
-      <Cabecalho area="GESTÃO CONFIGURAÇÕES" titulo="Configurações" texto="Regras que o painel usa nos cálculos, e onde ficam os dados." />
+      <Cabecalho area="GESTÃO CONFIGURAÇÕES" titulo="Configurações" texto="A sua senha, as regras que o painel usa nos cálculos e onde ficam os dados." />
+      {minhaConta}
       <div className="grid gap-6 lg:grid-cols-[1.6fr_1fr]">
         <div className="min-w-0">
           <Formulario grupos={GRUPOS} valor={f} onMuda={setF} />
@@ -200,7 +220,11 @@ export default function Config() {
                 <li>O painel não envia cadastro para servidor. Saem daqui só as consultas que você aciona: CEP, índice, CNPJ, nome no DJEN, portais de certidão e WhatsApp.</li>
               )}
               <li>Guarde só o que o processo pede. Documento de cliente que não fechou negócio deve ser apagado.</li>
-              <li>Trocar de perfil no menu não é senha: serve para ver o painel de cada um e registrar quem fez.</li>
+              {sessao ? (
+                <li>Cada pessoa entra com o próprio e-mail. O perfil vem da conta e o servidor só entrega o que ele pode ver.</li>
+              ) : (
+                <li>Trocar de perfil no menu não é senha: serve para ver o painel de cada um e registrar quem fez.</li>
+              )}
             </ul>
           </Cartao>
 

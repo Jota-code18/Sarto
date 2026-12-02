@@ -19,9 +19,11 @@ Primeira abertura: dados de demonstração, todos inventados. Em Configurações
 
 **Nunca coloque neste repositório** dado de cliente, contrato, proposta ou material interno. O `.gitignore` já barra PDF, Word, planilha e backup.
 
-## Senha
+## Login
 
-Defina `PAINEL_SENHA` nas variáveis de ambiente da Vercel e publique de novo. Sem ela, o painel abre direto.
+Cada pessoa entra com o próprio e-mail e senha (Supabase Auth). Para ligar: um sócio abre Usuários e cria as contas da equipe de uma vez, com uma senha inicial digitada ali (nunca no chat ou no repositório). Cada um troca a senha no primeiro acesso, e depois em Configurações. "Esqueci minha senha" manda um link por e-mail.
+
+Antes da primeira conta, o painel abre direto, ou pede a senha única se `PAINEL_SENHA` estiver na Vercel.
 
 ## O que já funciona, de graça
 
@@ -49,7 +51,7 @@ Defina `PAINEL_SENHA` nas variáveis de ambiente da Vercel e publique de novo. S
 - Venda não muda de etapa com item aberto.
 - Repasse, multa, comissão e post precisam do sim de quem responde por eles.
 
-Trocar de perfil no menu não é segurança: identifica quem fez. Segurança de verdade vem com o login do Supabase, já preparado em `supabase/migrations` com políticas por perfil testadas.
+Com login, o perfil e o acesso ao financeiro vêm da conta, conferidos no servidor. Sem contas criadas, trocar de perfil no menu só identifica quem fez: não é segurança.
 
 ## Skill do Claude
 

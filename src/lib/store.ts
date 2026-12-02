@@ -7,7 +7,7 @@ import { dadosVazios, semExemplos } from "./base";
 import { novoId } from "./formato";
 import { PERFIS, REGRAS } from "./regras";
 import { type Atividade, aplicarMudancas, COLECOES_BANCO, type Mudancas, montarDados, type Op, type Registro, soNoNavegador, vaiProBanco } from "./sincronia";
-import type { Anuncio, Colecao, Dados, Feito, Perfil, Regras } from "./tipos";
+import type { Anuncio, Colecao, Dados, Feito, Perfil, Regras, Sessao } from "./tipos";
 
 /**
  * O único ponto de gravação do painel. As telas mudam o estado aqui; com o banco da Sarto ligado,
@@ -20,6 +20,10 @@ interface Estado {
   regras: Regras;
   perfil: Perfil;
   usuarioId: string | null;
+  /** com o login ligado: quem entrou, vindo do servidor. Manda no perfil e no nome. */
+  sessao: Sessao | null;
+  /** e-mail de quem entrou por último neste navegador: outra pessoa entrando não herda a cópia */
+  dono: string | null;
   aviso: { texto: string; tom: "ok" | "erro"; n: number } | null;
   banco: EstadoBanco;
   /** até quando esta cópia está em dia com o banco; a próxima leitura pede só o que veio depois */
@@ -32,6 +36,7 @@ interface Estado {
   setRegras: (p: Partial<Regras>) => void;
   setPerfil: (p: Perfil) => void;
   setUsuario: (id: string) => void;
+  setSessao: (s: Sessao | null) => void;
   avisar: (texto: string, tom?: "ok" | "erro") => void;
   registrar: (area: string, texto: string) => void;
   feito: () => Feito;
@@ -40,7 +45,8 @@ interface Estado {
 }
 
 /** Quem está usando: a pessoa cadastrada ou, sem cadastro, o nome do perfil */
-export const nomeAtual = (s: Pick<Estado, "dados" | "usuarioId" | "perfil">) => s.dados.usuarios.find((u) => u.id === s.usuarioId)?.nome ?? PERFIS[s.perfil].nome;
+export const nomeAtual = (s: Pick<Estado, "dados" | "usuarioId" | "perfil"> & { sessao?: Sessao | null }) =>
+  s.sessao?.nome ?? s.dados.usuarios.find((u) => u.id === s.usuarioId)?.nome ?? PERFIS[s.perfil].nome;
 
 type ComId = { id: string };
 const MAX_LOGS = 400;
@@ -150,6 +156,8 @@ export const useSarto = create<Estado>()(
       regras: REGRAS,
       perfil: "socios",
       usuarioId: null,
+      sessao: null,
+      dono: null,
       aviso: null,
       banco: "conectando",
       marca: null,
@@ -181,10 +189,24 @@ export const useSarto = create<Estado>()(
         set((s) => ({ regras: { ...s.regras, ...p } }));
         mandar([regrasOp(get().regras)]);
       },
-      setPerfil: (perfil) => set({ perfil, usuarioId: null }),
+      // com login, o perfil é o da conta: o menu não troca
+      setPerfil: (perfil) => set((s) => (s.sessao ? {} : { perfil, usuarioId: null })),
+      setSessao: (sessao) =>
+        set((s) => {
+          if (!sessao) return { sessao: null };
+          const base = { sessao, perfil: sessao.perfil, usuarioId: null, dono: sessao.email };
+          if (s.dono === sessao.email) return base;
+          // outra pessoa neste navegador, ou o primeiro login depois do painel aberto: some a cópia
+          // e a fila de antes, e o banco manda só o que esta pessoa pode ver. Leads do aparelho
+          // ficam no primeiro login (ainda não foram para o JetImob); de outra pessoa, não.
+          fila = [];
+          atividades = [];
+          relerColetas();
+          return { ...base, dados: { ...dadosVazios(), leads: s.dono ? [] : s.dados.leads }, marca: null };
+        }),
       setUsuario: (id) =>
         set((s) => {
-          const u = s.dados.usuarios.find((x) => x.id === id && x.ativo);
+          const u = s.sessao ? undefined : s.dados.usuarios.find((x) => x.id === id && x.ativo);
           return u ? { usuarioId: u.id, perfil: u.perfil } : {};
         }),
       avisar: (texto, tom = "ok") => set({ aviso: { texto, tom, n: Date.now() } }),
@@ -288,7 +310,7 @@ export const useSarto = create<Estado>()(
       },
       skipHydration: true,
       // a marca vai junto com a cópia: se a cópia se perde, a próxima leitura volta a ser completa
-      partialize: (s) => ({ dados: s.dados, regras: s.regras, perfil: s.perfil, usuarioId: s.usuarioId, marca: s.marca }),
+      partialize: (s) => ({ dados: s.dados, regras: s.regras, perfil: s.perfil, usuarioId: s.usuarioId, marca: s.marca, dono: s.dono }),
       merge: (salvo, atual) => {
         const g = (salvo ?? {}) as Partial<Estado>;
         return {
@@ -308,3 +330,16 @@ export function exportarTudo() {
 }
 
 export const acao = () => useSarto.getState();
+
+/** Leads que ainda não foram para o JetImob: moram só neste aparelho */
+export const leadsSoAqui = () => useSarto.getState().dados.leads.filter((l) => !l.noJetimob).length;
+
+/** Ao sair com login: sobe o que falta e apaga a cópia deste navegador, para a próxima pessoa não ver */
+export async function esquecerEsteAparelho() {
+  await enviar(true);
+  fila = [];
+  atividades = [];
+  relerColetas();
+  // a sessão fica até a página sair: zerá-la aqui desmontaria o botão Sair antes de ele enviar o pedido
+  useSarto.setState({ dados: dadosVazios(), marca: null, dono: null });
+}

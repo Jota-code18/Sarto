@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 import { beforeAll, describe, expect, it } from "vitest";
+import { PERMISSOES } from "./permissao";
 import { COLECOES_BANCO } from "./sincronia";
 import { podeVer } from "./telas";
 
@@ -39,7 +40,16 @@ beforeAll(async () => {
     alter table storage.objects enable row level security;
     grant select, insert, update, delete on storage.objects to authenticated;
   `);
-  for (const m of ["0001_base.sql", "0002_arquivos.sql", "0003_gravacao_pelo_servidor.sql", "0004_whatsapp_ia.sql", "0005_papel_do_servidor.sql", "0006_indices_da_leitura.sql"])
+  for (const m of [
+    "0001_base.sql",
+    "0002_arquivos.sql",
+    "0003_gravacao_pelo_servidor.sql",
+    "0004_whatsapp_ia.sql",
+    "0005_papel_do_servidor.sql",
+    "0006_indices_da_leitura.sql",
+    "0007_perfil_administrativo.sql",
+    "0008_login_por_pessoa.sql",
+  ])
     await db.exec(readFileSync(`supabase/migrations/${m}`, "utf8"));
   for (const id of [SOCIO, LOCACAO, CORRETOR, INATIVO, SEM_CONVITE]) await db.exec(`insert into auth.users values ('${id}')`);
   await db.exec(`insert into public.usuarios (id, nome, email, perfil, ativo) values
@@ -79,6 +89,25 @@ describe("políticas do banco", () => {
     const { rows } = await db.query<{ colecao: string }>("select distinct colecao from public.permissoes");
     const esperado = [...COLECOES_BANCO.filter((c) => c !== "usuarios"), "config", "ia", "whatsapp"].sort();
     expect(rows.map((r) => r.colecao).sort()).toEqual(esperado);
+  });
+  it("a tabela de permissões é a mesma regra que o servidor usa (src/lib/permissao.ts)", async () => {
+    const { rows } = await db.query<{ colecao: string; perfil: string }>(
+      "select colecao, perfil from public.permissoes where colecao not in ('config', 'ia', 'whatsapp') and perfil <> 'socios' order by 1, 2",
+    );
+    const doCodigo = Object.entries(PERMISSOES).flatMap(([colecao, perfis]) => perfis.map((perfil) => ({ colecao, perfil })));
+    const ordem = (x: { colecao: string; perfil: string }) => `${x.colecao}|${x.perfil}`;
+    expect(rows.map(ordem).sort()).toEqual(doCodigo.map(ordem).sort());
+  });
+  it("financeiro abre por pessoa, não pelo perfil", async () => {
+    const [COM, SEM] = ["00000000-0000-0000-0000-000000000006", "00000000-0000-0000-0000-000000000007"];
+    await db.exec(`insert into auth.users values ('${COM}'), ('${SEM}')`);
+    await db.exec(
+      `insert into public.usuarios (id, nome, email, perfil, acessos) values ('${COM}', 'Gestor', 'g@x', 'comercial', '{financeiro}'), ('${SEM}', 'Locação', 'l2@x', 'locacao', '{}')`,
+    );
+    await db.exec("insert into public.registros (colecao, id, dados) values ('lancamentos', 'la1', '{}')");
+    expect(await como(COM, "select id from public.registros where colecao = 'lancamentos'")).toEqual([{ id: "la1" }]);
+    expect(await como(SEM, "select id from public.registros where colecao = 'lancamentos'")).toEqual([]);
+    await expect(db.exec(`update public.usuarios set acessos = '{tudo}' where id = '${COM}'`)).rejects.toThrow(/check constraint/);
   });
   it("lead não entra no banco, nem pelo servidor", async () => {
     await expect(db.exec("insert into public.registros (colecao, id, dados) values ('leads', 'l9', '{}')")).rejects.toThrow(/registros_sem_leads/);

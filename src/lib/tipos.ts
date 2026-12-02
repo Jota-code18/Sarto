@@ -1,7 +1,7 @@
 import type { Dia } from "./datas";
 import type { Campo } from "./qualidade";
 
-export type Perfil = "socios" | "comercial" | "locacao" | "juridico" | "marketing" | "corretor";
+export type Perfil = "socios" | "comercial" | "locacao" | "juridico" | "marketing" | "corretor" | "administrativo";
 
 /** Marca de quem fez e quando. Todo processo precisa disso visível. */
 export interface Feito {
@@ -481,8 +481,17 @@ export interface Regras {
   metaVisitas: number;
 }
 
-/** Pessoa da equipe. O login por convite, no Supabase, parte desta lista. */
-export interface Usuario {
+/** Quem entrou no painel com login. Vem do servidor; o navegador só mostra. */
+export interface Sessao {
+  nome: string;
+  email: string;
+  perfil: Perfil;
+  acessos: string[];
+  trocarSenha: boolean;
+}
+
+/** Pessoa da equipe, só no navegador. Com o login ligado, as contas ficam no Supabase (tela Usuários). */
+interface Usuario {
   id: string;
   nome: string;
   email: string;
