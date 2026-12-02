@@ -26,6 +26,8 @@ const erro = (page: Page) => page.locator("p[role=alert]");
 const sessoesAbertas = async (page: Page, email: string) => (await (await page.request.get(`${SIMULADOR}/sessoes?email=${email}`)).json()).abertas;
 
 test.describe("login por pessoa", () => {
+  // um fluxo longo (cerca de 30 s aqui, mais no CI); repetir não adianta: as contas já existiriam
+  test.describe.configure({ timeout: 120_000, retries: 0 });
   // as contas criadas aqui ligam o login deste painel: uma rodada só
   test.beforeEach(() => test.skip(test.info().project.name !== "computador", "o banco simulado é um só"));
 
