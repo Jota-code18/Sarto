@@ -12,19 +12,34 @@ jobs:
     name: CodeQL
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # Repositório privado de conta pessoal não tem code scanning (é pago): o CodeQL roda, não sobe
+    # os alertas e o próprio job falha se achar algo, mostrando cada problema no PR.
     permissions:
       contents: read
-      security-events: write
+      actions: read
     steps:
       - uses: actions/checkout@v7
       - uses: github/codeql-action/init@v4
         with:
           languages: javascript-typescript, actions
       - uses: github/codeql-action/analyze@v4
+        with:
+          upload: never
+          output: resultados-codeql
+      - name: Problemas achados pelo CodeQL
+        run: |
+          jq -r -s '.[].runs[].results[] | "::error file=\(.locations[0].physicalLocation.artifactLocation.uri),line=\(.locations[0].physicalLocation.region.startLine // 1)::CodeQL \(.ruleId): \(.message.text | gsub("\n"; " "))"' resultados-codeql/*.sarif
+          total=$(jq -s '[.[].runs[].results[]] | length' resultados-codeql/*.sarif)
+          echo "CodeQL achou $total problema(s)."
+          test "$total" -eq 0
   segredos:
     name: Segredos no histórico
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # em repositório privado, o gitleaks precisa ler os commits do PR
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@v7
         with:
