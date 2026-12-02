@@ -22,10 +22,10 @@
     "canalpro:entrar": "node scripts/canalpro.mjs --entrar"
   },
   "dependencies": {
-    "@sentry/nextjs": "^11.17.0",
+    "@sentry/nextjs": "^11.20.0",
     "docxtemplater": "3.71.1",
     "idb-keyval": "6.3.0",
-    "lucide-react": "1.79.0",
+    "lucide-react": "1.83.0",
     "next": "16.4.6",
     "pdfjs-dist": "6.5.438",
     "pizzip": "3.3.0",
@@ -36,22 +36,22 @@
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
     "@biomejs/biome": "^2.6.9",
-    "@commitlint/cli": "^21.2.4",
+    "@commitlint/cli": "^21.3.0",
     "@commitlint/config-conventional": "^21.2.4",
-    "@electric-sql/pglite": "^0.6.0",
+    "@electric-sql/pglite": "^0.6.1",
     "@playwright/test": "^1.65.1",
     "@stryker-mutator/core": "^10.1.1",
     "@stryker-mutator/vitest-runner": "^10.1.1",
     "@tailwindcss/postcss": "4.3.5",
-    "@types/node": "26.6.6",
-    "@types/react": "19.3.1",
+    "@types/node": "26.6.11",
+    "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
-    "@vitest/coverage-v8": "^5.1.1",
+    "@vitest/coverage-v8": "^5.1.2",
     "dependency-cruiser": "^18.9.0",
-    "knip": "^6.48.0",
+    "knip": "^6.49.0",
     "tailwindcss": "4.3.5",
     "typescript": "^5.9.3",
-    "vitest": "5.1.1"
+    "vitest": "5.1.2"
   },
   "engines": {
     "node": ">=20"
