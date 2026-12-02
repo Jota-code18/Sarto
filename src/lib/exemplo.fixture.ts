@@ -591,7 +591,18 @@ export function dadosDemo(): Dados {
     { ...cp(8, "Comissão de venda a receber", "Comissão de venda", 18000, 20), tipo: "receber" as const, recorrente: false },
   ];
   d.pessoas = [
-    { id: "pe_0", nome: "Fornecedor de limpeza", tipos: ["fornecedor"], funcao: "Limpeza do escritório", doc: "", email: "", tel: "", endereco: "", obs: "", criadoEm: maisDias(h, -40) },
+    {
+      id: "pe_0",
+      nome: "Fornecedor de limpeza",
+      tipos: ["fornecedor"],
+      funcao: "Limpeza do escritório",
+      doc: "",
+      email: "",
+      tel: "",
+      endereco: "",
+      obs: "",
+      criadoEm: maisDias(h, -40),
+    },
     { id: "pe_1", nome: "Pessoa da equipe", tipos: ["interno"], funcao: "Recepção", doc: "", email: "", tel: "", endereco: "", obs: "", criadoEm: maisDias(h, -90) },
   ];
   for (let m = -5; m <= 0; m++) {
