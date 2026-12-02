@@ -243,17 +243,12 @@ test.describe("cadastro", () => {
     await page.reload();
     await expect(page.getByText("Pessoa de teste").first()).toBeVisible();
   });
-  test("usuário cadastrado vira opção e respeita o perfil", async ({ page, isMobile }) => {
-    await page.goto("/usuarios");
-    await page.getByRole("button", { name: "Novo usuário" }).click();
-    const g = page.getByRole("dialog");
-    await g.getByLabel(/^Nome/).fill("Corretora de teste");
-    await g.getByLabel(/^E-mail/).fill("teste@example.com");
-    await g.getByRole("button", { name: "Salvar usuário" }).click();
+  test("sem login por pessoa, o perfil escolhido respeita as telas", async ({ page, isMobile }) => {
+    await page.goto("/");
     if (isMobile) await page.getByRole("button", { name: "Menu" }).click();
-    await page.getByLabel("Usando como").filter({ visible: true }).selectOption({ label: "Corretora de teste (Corretores)" });
+    await page.getByLabel("Usando como").filter({ visible: true }).selectOption({ value: "p:corretor" });
     await page.goto("/financeiro");
-    await expect(page.getByText("Esta seção não faz parte do perfil de Corretora de teste.")).toBeVisible();
+    await expect(page.getByText(/^Esta seção não faz parte do perfil de/)).toBeVisible();
   });
   test("navegador que estava na demonstração perde só o inventado", async ({ page }) => {
     const { leads } = dadosDemo();

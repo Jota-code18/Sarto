@@ -1,6 +1,7 @@
 import { apagarArquivo, bancoLigado, guardarArquivo, lerArquivo } from "@/lib/banco";
 import { mesmaOrigem } from "@/lib/protecao";
 import { MIME, type Tipo, tipoReal } from "@/lib/tipoArquivo";
+import { naoEntrou, pode, quemPede, semPermissao } from "../quem";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
@@ -28,6 +29,9 @@ export async function POST(req: Request) {
     return recusa(400, "Pedido inválido");
   }
   if (!(f instanceof Blob) || typeof pasta !== "string" || !PASTAS[pasta]) return recusa(400, "Pedido inválido");
+  const quem = await quemPede();
+  if (!quem) return naoEntrou();
+  if (!pode(quem, PASTAS[pasta], true)) return semPermissao();
   if (f.size > LIMITE) return recusa(413, "Arquivo acima de 4 MB");
   const bytes = new Uint8Array(await f.arrayBuffer());
   const t = tipoReal(bytes);
@@ -47,6 +51,10 @@ export async function GET(req: Request) {
   if (!bancoLigado()) return recusa(503, "Banco desligado");
   const c = caminho(new URL(req.url).searchParams.get("k"));
   if (!c) return recusa(400, "Pedido inválido");
+  const quem = await quemPede();
+  if (!quem) return naoEntrou();
+  // a pasta é a coleção: quem não lê a coleção não baixa o arquivo
+  if (!pode(quem, c.split("/")[0], false)) return semPermissao();
   let bytes: Uint8Array;
   try {
     bytes = await lerArquivo(c);
@@ -70,6 +78,9 @@ export async function DELETE(req: Request) {
   if (!bancoLigado()) return recusa(503, "Banco desligado");
   const c = caminho(new URL(req.url).searchParams.get("k"));
   if (!c) return recusa(400, "Pedido inválido");
+  const quem = await quemPede();
+  if (!quem) return naoEntrou();
+  if (!pode(quem, c.split("/")[0], true)) return semPermissao();
   try {
     await apagarArquivo(c);
   } catch {

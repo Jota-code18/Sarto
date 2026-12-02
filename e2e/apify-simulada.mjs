@@ -3,7 +3,12 @@ import http from "node:http";
 
 // ---- Supabase: o mínimo do PostgREST e do Storage que o painel usa ----
 const CHAVE_BANCO = "chave-do-banco-simulada";
-const banco = { registros: new Map(), atividades: [], auditoria: [], arquivos: new Map(), seq: 0 };
+// cada prefixo do endereço é um banco separado: /contas testa o login sem mexer no banco dos outros testes
+const bancos = new Map();
+const bancoDe = (prefixo) => {
+  if (!bancos.has(prefixo)) bancos.set(prefixo, { registros: new Map(), atividades: [], auditoria: [], arquivos: new Map(), seq: 0, usuarios: [], contas: [], sessoes: new Map() });
+  return bancos.get(prefixo);
+};
 /** filtro "gt." do PostgREST para datas ISO: compara como texto, que é como as datas vêm */
 const depois = (filtro) => (filtro ? (x) => x > filtro.replace(/^gt\./, "") : () => true);
 const corpo = (q) =>
@@ -14,7 +19,8 @@ const corpo = (q) =>
   });
 const valores = (filtro) => [...(filtro ?? "").matchAll(/"([^"]*)"/g)].map((m) => m[1]);
 
-async function supabase(q, u, json, r) {
+async function supabase(q, u, json, r, banco) {
+  if (u.pathname === "/rest/v1/usuarios") return usuarios(q, u, json, r, banco);
   if (u.pathname === "/rest/v1/registros") {
     if (q.method === "GET") {
       const recente = depois(u.searchParams.get("atualizado_em"));
@@ -73,6 +79,99 @@ async function supabase(q, u, json, r) {
       banco.arquivos.delete(k);
       return json({ message: "Successfully deleted" });
     }
+  }
+  return json({ message: "rota não simulada" }, 404);
+}
+
+// ---- Supabase Auth: o mínimo do GoTrue que o login por pessoa usa ----
+const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
+// cada token aponta para { conta, sessao }: renovar mantém a sessão, como no Supabase
+function emitir(banco, conta, sessao = ++banco.seq) {
+  const n = ++banco.seq;
+  const acesso = `${b64({ alg: "HS256" })}.${b64({ sub: conta.id, exp: Math.floor(Date.now() / 1000) + 3600, n })}.assinatura`;
+  const renova = `renova-${n}-${conta.id}`;
+  banco.sessoes.set(acesso, { conta: conta.id, sessao });
+  banco.sessoes.set(renova, { conta: conta.id, sessao });
+  return { access_token: acesso, refresh_token: renova, expires_in: 3600 };
+}
+const portador = (q) => (q.headers.authorization ?? "").replace(/^Bearer /, "");
+const dono = (banco, q) => {
+  const s = banco.sessoes.get(portador(q));
+  return s && banco.contas.find((c) => c.id === s.conta);
+};
+const filtro = (u, campo) => (u.searchParams.get(campo) ?? "").replace(/^eq\./, "");
+
+async function autenticar(q, u, json, r, banco) {
+  const caminho = u.pathname.slice("/auth/v1".length);
+  const ler = async () => JSON.parse((await corpo(q)).toString() || "{}");
+  if (caminho === "/admin/users" && q.method === "POST") {
+    const { email, password } = await ler();
+    if (banco.contas.some((c) => c.email === email)) return json({ msg: "email_exists" }, 422);
+    const conta = { id: crypto.randomUUID(), email, senha: password, banida: false };
+    banco.contas.push(conta);
+    return json({ id: conta.id, email });
+  }
+  const admin = /^\/admin\/users\/([0-9a-f-]{36})$/.exec(caminho);
+  if (admin) {
+    const conta = banco.contas.find((c) => c.id === admin[1]);
+    if (!conta) return json({ msg: "not found" }, 404);
+    if (q.method === "DELETE") {
+      banco.contas = banco.contas.filter((c) => c !== conta);
+      return json({});
+    }
+    const m = await ler();
+    if (m.password) conta.senha = m.password;
+    if (m.ban_duration) conta.banida = m.ban_duration !== "none";
+    return json({ id: conta.id });
+  }
+  if (caminho === "/token") {
+    const b = await ler();
+    if (u.searchParams.get("grant_type") === "password") {
+      const conta = banco.contas.find((c) => c.email === b.email && c.senha === b.password && !c.banida);
+      return conta ? json(emitir(banco, conta)) : json({ error: "invalid_grant" }, 400);
+    }
+    const s = banco.sessoes.get(b.refresh_token);
+    const conta = s && banco.contas.find((c) => c.id === s.conta && !c.banida);
+    if (!conta) return json({ error: "invalid_grant" }, 400);
+    banco.sessoes.delete(b.refresh_token);
+    return json(emitir(banco, conta, s.sessao));
+  }
+  if (caminho === "/user") {
+    const conta = dono(banco, q);
+    if (!conta) return json({ msg: "invalid JWT" }, 401);
+    if (q.method === "PUT") conta.senha = (await ler()).password ?? conta.senha;
+    return json({ id: conta.id, email: conta.email });
+  }
+  if (caminho === "/logout") {
+    const eu = banco.sessoes.get(portador(q));
+    const escopo = u.searchParams.get("scope") ?? "global";
+    if (eu)
+      for (const [t, s] of banco.sessoes)
+        if (s.conta === eu.conta && (escopo === "global" || (escopo === "local" ? s.sessao === eu.sessao : s.sessao !== eu.sessao))) banco.sessoes.delete(t);
+    r.statusCode = 204;
+    return r.end();
+  }
+  if (caminho === "/recover") return json({});
+  return json({ msg: "rota não simulada" }, 404);
+}
+
+async function usuarios(q, u, json, r, banco) {
+  if (q.method === "GET") {
+    let l = banco.usuarios;
+    if (filtro(u, "id")) l = l.filter((x) => x.id === filtro(u, "id"));
+    if (filtro(u, "ativo") === "true") l = l.filter((x) => x.ativo);
+    return json(l.slice(0, Number(u.searchParams.get("limit") ?? 1000)));
+  }
+  if (q.method === "POST") {
+    banco.usuarios.push({ tel: "", acessos: [], ...JSON.parse((await corpo(q)).toString()) });
+    r.statusCode = 201;
+    return r.end();
+  }
+  if (q.method === "PATCH") {
+    const x = banco.usuarios.find((y) => y.id === filtro(u, "id"));
+    if (x) Object.assign(x, JSON.parse((await corpo(q)).toString()));
+    r.statusCode = 204;
+    return r.end();
   }
   return json({ message: "rota não simulada" }, 404);
 }
@@ -158,11 +257,22 @@ http
       r.end(JSON.stringify(o));
     };
     if (u.pathname === "/") return json({ ok: true });
+    const pref = /^\/(contas)(?=\/)/.exec(u.pathname)?.[1] ?? "";
+    if (pref) u.pathname = u.pathname.slice(pref.length + 1);
+    // quantas sessões a conta tem abertas: o teste confere que trocar a senha derruba as outras
+    if (pref && u.pathname === "/sessoes") {
+      const conta = bancoDe(pref).contas.find((c) => c.email === u.searchParams.get("email"));
+      return json({ abertas: new Set([...bancoDe(pref).sessoes.values()].filter((s) => s.conta === conta?.id).map((s) => s.sessao)).size });
+    }
+    if (u.pathname.startsWith("/auth/v1/")) {
+      if (q.headers.apikey !== CHAVE_BANCO) return json({ message: "Invalid API key" }, 401);
+      return autenticar(q, u, json, r, bancoDe(pref));
+    }
     if (u.pathname.startsWith("/rest/v1/") || u.pathname.startsWith("/storage/v1/")) {
       if (q.headers.apikey !== CHAVE_BANCO) return json({ message: "Invalid API key" }, 401);
       // chave nova do Supabase nunca vai no Authorization: lá ela é lida como JWT e recusada
       if (q.headers.authorization) return json({ message: "Invalid JWT" }, 401);
-      return supabase(q, u, json, r);
+      return supabase(q, u, json, r, bancoDe(pref));
     }
     if (u.pathname === "/zerar") {
       rodadas = [];

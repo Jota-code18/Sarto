@@ -1,7 +1,10 @@
+import type { Acesso } from "./permissao";
 import type { Perfil } from "./tipos";
 
-type Item = { href: string; nome: string; perfis?: Perfil[] };
-const TODOS_GESTORES: Perfil[] = ["socios", "comercial", "locacao", "marketing", "juridico"];
+/** perfis: quem vê a tela (sem a lista, todos). acesso: também vê quem tem este acesso, de qualquer perfil */
+type Item = { href: string; nome: string; perfis?: Perfil[]; acesso?: Acesso };
+const TODOS_GESTORES: Perfil[] = ["socios", "comercial", "locacao", "marketing", "juridico", "administrativo"];
+const LOCACAO: Perfil[] = ["socios", "locacao", "administrativo"];
 export const MENU: { grupo: string; itens: Item[] }[] = [
   {
     grupo: "",
@@ -18,18 +21,18 @@ export const MENU: { grupo: string; itens: Item[] }[] = [
       { href: "/captacao", nome: "Captação", perfis: ["socios", "comercial", "corretor", "locacao"] },
       { href: "/carteira", nome: "Carteira e nota dos anúncios", perfis: ["socios", "comercial", "corretor", "marketing"] },
       { href: "/varredura", nome: "Varredura dos portais", perfis: ["socios", "comercial"] },
-      { href: "/corretores", nome: "Corretores", perfis: ["socios", "comercial", "marketing"] },
+      { href: "/corretores", nome: "Corretores", perfis: ["socios", "comercial", "marketing", "administrativo"] },
     ],
   },
   {
     grupo: "Locação",
     itens: [
-      { href: "/locacao", nome: "Contratos", perfis: ["socios", "locacao"] },
-      { href: "/locacao/cobrancas", nome: "Cobranças e repasses", perfis: ["socios", "locacao"] },
-      { href: "/locacao/relatorios", nome: "Relatório da locação", perfis: ["socios", "locacao"] },
+      { href: "/locacao", nome: "Contratos", perfis: LOCACAO },
+      { href: "/locacao/cobrancas", nome: "Cobranças e repasses", perfis: LOCACAO },
+      { href: "/locacao/relatorios", nome: "Relatório da locação", perfis: LOCACAO },
       { href: "/locacao/funil", nome: "Funil de locação", perfis: ["socios", "locacao", "comercial"] },
-      { href: "/locacao/atendimento", nome: "Chamados e multas", perfis: ["socios", "locacao"] },
-      { href: "/locacao/obrigacoes", nome: "Informe e DIMOB", perfis: ["socios", "locacao"] },
+      { href: "/locacao/atendimento", nome: "Chamados e multas", perfis: LOCACAO },
+      { href: "/locacao/obrigacoes", nome: "Informe e DIMOB", perfis: LOCACAO },
     ],
   },
   {
@@ -44,22 +47,27 @@ export const MENU: { grupo: string; itens: Item[] }[] = [
   {
     grupo: "Gestão",
     itens: [
-      { href: "/financeiro", nome: "Financeiro", perfis: ["socios", "locacao"] },
+      { href: "/financeiro", nome: "Financeiro", perfis: ["socios", "administrativo"], acesso: "financeiro" },
       { href: "/marketing", nome: "Marketing", perfis: ["socios", "marketing", "comercial"] },
       { href: "/rotina", nome: "Rotina do escritório" },
       { href: "/registro", nome: "Registro de atividades" },
-      { href: "/custos", nome: "Custos e integrações", perfis: ["socios"] },
+      { href: "/custos", nome: "Custos e integrações", perfis: ["socios", "administrativo"], acesso: "financeiro" },
       { href: "/pendencias", nome: "O que falta da Sarto", perfis: TODOS_GESTORES },
-      { href: "/usuarios", nome: "Usuários", perfis: ["socios"] },
-      { href: "/config", nome: "Configurações", perfis: TODOS_GESTORES },
+      { href: "/usuarios", nome: "Usuários", perfis: ["socios", "administrativo"] },
+      { href: "/config", nome: "Configurações" },
     ],
   },
 ];
 
+export const vePagina = (perfil: Perfil, acessos: readonly string[], i: Item) => !i.perfis || i.perfis.includes(perfil) || (!!i.acesso && acessos.includes(i.acesso));
+
 /** A tela mais específica do endereço decide quem pode ver; sem regra, todos veem */
-export function podeVer(perfil: Perfil, caminho: string) {
+export function podeVer(perfil: Perfil, caminho: string, acessos: readonly string[] = []) {
   const tela = MENU.flatMap((g) => g.itens)
     .filter((i) => i.href === caminho || (i.href !== "/" && caminho.startsWith(`${i.href}/`)))
     .sort((x, y) => y.href.length - x.href.length)[0];
-  return !tela?.perfis || tela.perfis.includes(perfil);
+  return !tela || vePagina(perfil, acessos, tela);
 }
+
+/** Configurações abre para todos (trocar a senha); regras e backup, só para gestores */
+export const gestor = (perfil: Perfil) => TODOS_GESTORES.includes(perfil);
