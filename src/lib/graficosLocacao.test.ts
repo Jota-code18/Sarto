@@ -63,10 +63,10 @@ describe("fora do lugar por contrato", () => {
       indicadores: [],
       certo: [],
       fora: [
-        { gravidade: "atencao", contratoId: "b", imovel: "Imóvel b", texto: "Seguro vence em 20 dias" },
-        { gravidade: "fora", contratoId: "a", imovel: "Imóvel a", texto: "Aluguel atrasado" },
-        { gravidade: "atencao", contratoId: "a", imovel: "Imóvel a", texto: "Reajuste em 10 dias" },
-        { gravidade: "fora", imovel: "Sem contrato", texto: "Cobrança sem contrato" },
+        { grupo: "Proteção", gravidade: "atencao", contratoId: "b", imovel: "Imóvel b", texto: "Seguro vence em 20 dias" },
+        { grupo: "Dinheiro", gravidade: "fora", contratoId: "a", imovel: "Imóvel a", texto: "Aluguel atrasado" },
+        { grupo: "Proteção", gravidade: "atencao", contratoId: "a", imovel: "Imóvel a", texto: "Reajuste em 10 dias" },
+        { grupo: "Carteira", gravidade: "fora", imovel: "Sem contrato", texto: "Cobrança sem contrato" },
       ],
     };
     const r = porContrato(rel, [k("a"), k("b"), k("c"), k("d", { status: "encerrado" })]);

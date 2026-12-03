@@ -1,6 +1,6 @@
 import { competencia, type Dia, diasEntre, hoje, maisDias } from "./datas";
 import { alertasContrato, situacao, totalCobranca } from "./locacao";
-import type { Base, Relatorio } from "./relatorioLocacao";
+import type { Base, GrupoRelatorio, Relatorio } from "./relatorioLocacao";
 import type { Contrato, Regras } from "./tipos";
 
 /**
@@ -21,7 +21,7 @@ export interface Fatia {
 }
 export interface Grafico {
   id: string;
-  grupo: "Dinheiro" | "Repasse" | "Carteira";
+  grupo: GrupoRelatorio;
   titulo: string;
   /** a barra mede quantos contratos ou a soma de uma coluna em reais */
   medida: "qtd" | "dinheiro";
