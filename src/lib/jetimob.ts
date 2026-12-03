@@ -81,3 +81,37 @@ export function acharNoJetimob(c: { jetimobId?: string; email: string; nome: str
     (nome ? lista.find((x) => semAcento(x.nome).replace(/\s+/g, " ").trim() === nome) : undefined)
   );
 }
+
+/** Quem vende: corretor, corretora, gerente de vendas ou sem cargo no JetImob. Direção e equipe da locação ficam de fora. */
+export const ehCorretor = (cargo: string) => !cargo.trim() || /corretor|vend/.test(semAcento(cargo));
+
+/** Corretores do JetImob que ainda não estão no painel, para trazer de uma vez */
+export function corretoresParaTrazer(lista: CorretorJetimob[], noPainel: { jetimobId?: string; email: string; nome: string }[]): CorretorJetimob[] {
+  return lista.filter((j) => ehCorretor(j.cargo) && !noPainel.some((c) => c.jetimobId === j.id || acharNoJetimob(c, [j])));
+}
+
+/** Telefone só com os números, como o painel guarda */
+export const soNumeros = (t: string) => t.replace(/\D/g, "");
+
+/** Mesmo código escrito de outro jeito: sem espaço, hífen nem zero à esquerda depois das letras */
+export const mesmoCodigo = (c: string) =>
+  c
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, "")
+    .replace(/^([A-Z]*)0+(?=\d)/, "$1");
+
+/** O imóvel do JetImob pelo código que a equipe usa */
+export function imovelPorCodigo(lista: ImovelJetimob[], codigo: string): ImovelJetimob | undefined {
+  const c = mesmoCodigo(codigo);
+  return c ? lista.find((i) => mesmoCodigo(i.codigo) === c) : undefined;
+}
+
+/** O que o card do contrato ganha do JetImob: só preenche o que está vazio */
+export function completarComJetimob<T extends { imovel: string; bairro: string; aluguel: number }>(card: T, i: ImovelJetimob): T {
+  return {
+    ...card,
+    imovel: card.imovel.trim() || i.titulo || [i.tipo, i.bairro].filter(Boolean).join(", "),
+    bairro: card.bairro.trim() || i.bairro,
+    aluguel: card.aluguel > 0 ? card.aluguel : i.locacao,
+  };
+}

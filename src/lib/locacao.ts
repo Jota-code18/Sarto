@@ -1,6 +1,7 @@
 import { competencia, type Dia, diaNoMes, diasEntre, hoje, maisComp, maisMeses } from "./datas";
 import { arred, brl } from "./formato";
-import type { Checklist, Cobranca, ContaInquilino, Contrato, Regras, Repasse } from "./tipos";
+import { mesmoCodigo } from "./jetimob";
+import type { Checklist, Cobranca, ContaInquilino, Contrato, FunilLocacao, ImovelSite, Regras, Repasse } from "./tipos";
 
 /** 10%; cai para 8% acima de R$ 7.000 ou com 3 ou mais imóveis do mesmo dono */
 export function taxaAdm(c: Pick<Contrato, "aluguel" | "imoveisDoDono">, r: Regras) {
@@ -200,4 +201,13 @@ export function textoCobranca(c: Cobranca, k: Contrato, ref: Dia = hoje()) {
     return `${cab}\n\nO aluguel do imóvel ${k.imovel} vence hoje, no valor de ${brl(totalCobranca(c))}.\n\nAssim que pagar, pode enviar o comprovante por aqui.`;
   const a = acrescimos(c, k, ref);
   return `${cab}\n\nNão identificamos o pagamento do aluguel do imóvel ${k.imovel}, vencido em ${v} (${a.dias} ${a.dias === 1 ? "dia" : "dias"}).\n\nValor: ${brl(totalCobranca(c))}\nMulta: ${brl(a.multa)}\nJuros: ${brl(a.juros)}\nTotal hoje: ${brl(a.total)}\n\nSe já tiver pago, envie o comprovante por aqui. Se precisar conversar sobre o pagamento, estamos à disposição.`;
+}
+
+/**
+ * Cards da captação de locação que já estão publicados no site da Sarto: o código do card aparece
+ * entre os imóveis da carteira. Esses saem do quadro e vão para a aba No ar.
+ */
+export function publicadosNoSite(cards: Pick<FunilLocacao, "id" | "codigo" | "noAr">[], carteira: Pick<ImovelSite, "cod">[]): string[] {
+  const noSite = new Set(carteira.map((i) => mesmoCodigo(i.cod)).filter(Boolean));
+  return cards.filter((f) => !f.noAr && f.codigo && noSite.has(mesmoCodigo(f.codigo))).map((f) => f.id);
 }

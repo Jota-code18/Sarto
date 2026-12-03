@@ -24,7 +24,9 @@ async function buscar(chave: string, caminho: string): Promise<unknown> {
 export async function GET() {
   const p = await quemPede();
   if (!p) return naoEntrou();
-  if (!pode(p, "corretores", false)) return semPermissao();
+  // corretores para quem cuida deles; os imóveis também para quem monta o contrato de locação
+  const veCorretores = pode(p, "corretores", false);
+  if (!veCorretores && !pode(p, "contratacoes", false) && !pode(p, "funil", false)) return semPermissao();
   const chave = process.env.WEBSERVICE_JETIMOB_KEY;
   if (!chave) return Response.json({ erro: "A chave do JetImob não está configurada" }, { status: 503 });
   if (!memoria || memoria.ate < Date.now()) {
@@ -39,5 +41,6 @@ export async function GET() {
       return Response.json({ erro: "O JetImob não respondeu. Tente de novo em alguns minutos." }, { status: 502 });
     }
   }
-  return Response.json(memoria.dados, { headers: { "Cache-Control": "private, no-store" } });
+  const { corretores, ...resto } = memoria.dados;
+  return Response.json({ ...resto, corretores: veCorretores ? corretores : [] }, { headers: { "Cache-Control": "private, no-store" } });
 }

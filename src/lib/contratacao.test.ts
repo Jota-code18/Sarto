@@ -200,3 +200,22 @@ describe("funil de contrato de venda", () => {
     expect(atraso({ coluna: "minuta" }, 24, t0, ETAPAS_VENDA)).toBeNull();
   });
 });
+
+describe("captação de locação publicada no site", () => {
+  it("o card com o código entre os publicados sai do quadro; os outros ficam", async () => {
+    const { publicadosNoSite } = await import("./locacao");
+    const cards = [
+      { id: "a", codigo: "AP0123" },
+      { id: "b", codigo: "ap-123" },
+      { id: "c", codigo: "CA77" },
+      { id: "d", codigo: "" },
+      { id: "e" },
+      { id: "f", codigo: "AP0123", noAr: { em: "2026-12-01T10:00:00Z", por: "Ana" } },
+    ];
+    expect(publicadosNoSite(cards, [{ cod: "AP123" }, { cod: "" }])).toEqual(["a", "b"]);
+    expect(publicadosNoSite(cards, [])).toEqual([]);
+    expect(publicadosNoSite(cards, [{ cod: "CA077" }])).toEqual(["c"]);
+    expect(publicadosNoSite([{ id: "g", codigo: "1023" }], [{ cod: "1023" }, { cod: "123" }])).toEqual(["g"]);
+    expect(publicadosNoSite([{ id: "h", codigo: "1023" }], [{ cod: "123" }])).toEqual([]);
+  });
+});

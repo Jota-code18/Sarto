@@ -8,7 +8,7 @@ import { apagarAnexos } from "@/lib/arquivos";
 import { CHECK_CORRETOR, TOTAL_CHECK_CORRETOR } from "@/lib/comercial";
 import { br, diasEntre, hoje } from "@/lib/datas";
 import { brl, mascaraTel, novoId } from "@/lib/formato";
-import { acharNoJetimob, type CorretorJetimob, type ImovelJetimob } from "@/lib/jetimob";
+import { acharNoJetimob, type CorretorJetimob, corretoresParaTrazer, type ImovelJetimob, soNumeros } from "@/lib/jetimob";
 import { acao, useSarto } from "@/lib/store";
 import type { Corretor, Ficha } from "@/lib/tipos";
 
@@ -129,7 +129,7 @@ function DoJetimob({ ed, onMuda, jet, usados }: { ed: Corretor; onMuda: (c: Corr
 
 export default function Corretores() {
   const { dados } = useSarto();
-  const { salvar, remover, avisar, registrar } = acao();
+  const { salvar, remover, avisar, registrar, varios } = acao();
   const [ed, setEd] = useState<Corretor | null>(null);
   const [ficha, setFicha] = useState<Ficha | null>(null);
   const veRH = usePosso("fichas", true);
@@ -141,6 +141,16 @@ export default function Corretores() {
   };
   const imoveisDe = (c: Corretor) => (jet && "imoveis" in jet && c.jetimobId ? jet.imoveis.filter((i) => i.corretorId === c.jetimobId).length : null);
   const semPainel = jet && "corretores" in jet ? jet.corretores.filter((j) => !dados.corretores.some((c) => c.jetimobId === j.id || acharNoJetimob(c, [j]))) : [];
+  const paraTrazer = jet && "corretores" in jet ? corretoresParaTrazer(jet.corretores, dados.corretores) : [];
+  const trazerTodos = () => {
+    varios(
+      "corretores",
+      paraTrazer.map((j) => ({ ...novo(), nome: j.nome, email: j.email, tel: soNumeros(j.tel), creci: j.creci, jetimobId: j.id, status: "ativo" as const })),
+    );
+    registrar("Corretores", `trouxe ${paraTrazer.length} corretores do JetImob`);
+    avisar(`${paraTrazer.length === 1 ? "1 corretor trazido" : `${paraTrazer.length} corretores trazidos`} do JetImob`);
+    setAba("ativo");
+  };
   const [aba, setAba] = useState<"entrando" | "ativo" | "inativo">("entrando");
   const [apaga, setApaga] = useState(false);
   const por = (s: Corretor["status"]) => dados.corretores.filter((c) => c.status === s);
@@ -171,6 +181,13 @@ export default function Corretores() {
             </span>
           ))}
           .
+          {paraTrazer.length > 0 && (
+            <span className="mt-2 block">
+              <Botao pequeno onClick={trazerTodos}>
+                Trazer {paraTrazer.length === 1 ? "o corretor" : `os ${paraTrazer.length} corretores`} do JetImob
+              </Botao>
+            </span>
+          )}
         </Nota>
       )}
       <Numeros>
