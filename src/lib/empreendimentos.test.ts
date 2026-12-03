@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { acharEmpreendimento as achar, EMPREENDIMENTOS, mediana, precoEstranho } from "./empreendimentos";
+import { acharEmpreendimento as achar, empreendimentoDaBusca, EMPREENDIMENTOS, mediana, ordemDasBuscas, precoEstranho } from "./empreendimentos";
 
 describe("empreendimento escrito de qualquer jeito", () => {
   it("aceita erro de digitação, acento, espaço e letra dobrada", () => {
@@ -44,5 +44,26 @@ describe("preço estranho", () => {
     expect(precoEstranho(2_100_000, m)).toBe(false);
     expect(precoEstranho(1_500_000, 0)).toBe(false);
     expect(mediana([1, 2])).toBe(0);
+  });
+});
+
+describe("busca por empreendimento na OLX", () => {
+  it("os prédios vêm antes dos condomínios grandes, que gastariam o limite da rodada", () => {
+    const ordem = ordemDasBuscas().map((e) => e.nome);
+    expect(ordem).toHaveLength(EMPREENDIMENTOS.length);
+    const primeiroGrande = ordem.findIndex((n) => EMPREENDIMENTOS.find((e) => e.nome === n)?.grande);
+    expect(primeiroGrande).toBeGreaterThan(0);
+    expect(ordem.slice(primeiroGrande).every((n) => EMPREENDIMENTOS.find((e) => e.nome === n)?.grande)).toBe(true);
+    expect(ordem.indexOf("Rio Pison")).toBeLessThan(ordem.indexOf("Alphaville"));
+    expect(ordem.indexOf("Viena")).toBeLessThan(ordem.indexOf("Grand Trianon"));
+  });
+  it("o anúncio achado pela busca do prédio fica com o prédio", () => {
+    expect(empreendimentoDaBusca("https://www.olx.com.br/imoveis/venda/estado-go/anapolis?q=rio%20pison")).toBe("Rio Pison");
+    expect(empreendimentoDaBusca("https://www.olx.com.br/imoveis/venda/estado-go/anapolis?q=Trianon&sf=1")).toBe("Grand Trianon");
+    expect(empreendimentoDaBusca("https://www.olx.com.br/imoveis/venda/estado-go/anapolis?sf=1")).toBe("");
+    expect(empreendimentoDaBusca("https://www.olx.com.br/imoveis/venda/estado-go/anapolis?q=casa")).toBe("");
+    expect(empreendimentoDaBusca("nao e endereco")).toBe("");
+    expect(empreendimentoDaBusca(undefined)).toBe("");
+    expect(empreendimentoDaBusca(42)).toBe("");
   });
 });
