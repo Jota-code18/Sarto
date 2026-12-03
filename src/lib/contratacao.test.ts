@@ -1,0 +1,150 @@
+import { describe, expect, it } from "vitest";
+import {
+  atraso,
+  chavesLiberadas,
+  checklistDoCard,
+  checklistDoContrato,
+  darParecer,
+  driveValido,
+  ETAPAS_CONTRATO,
+  faltaParaContrato,
+  parecerAtual,
+  podeFinalizar,
+} from "./contratacao";
+import { chavesTravadasNoContrato } from "./locacao";
+import { COLUNAS_PADRAO } from "./quadro";
+import type { Checklist, ContratacaoLocacao } from "./tipos";
+
+const f = { por: "Verônica", em: "2026-12-01T10:00:00.000Z" };
+const gabi = { por: "Gabi", em: "2026-12-02T10:00:00.000Z" };
+const pessoa = (nome: string) => ({ nome, doc: "", tel: "", email: "" });
+const card = (x: Partial<ContratacaoLocacao> = {}): ContratacaoLocacao => ({
+  id: "c1",
+  imovel: "Casa teste",
+  bairro: "",
+  codigo: "",
+  proprietario: pessoa("Dono"),
+  inquilino: pessoa("Inquilino"),
+  aluguel: 2000,
+  garantia: "Caução",
+  coluna: "proposta",
+  entrouEm: "2026-12-01T10:00:00.000Z",
+  checklist: {},
+  drive: "",
+  pareceres: [],
+  obs: "",
+  criadoEm: "2026-12-01",
+  ...x,
+});
+const ate = (id: string): Checklist => {
+  const n: Checklist = {};
+  for (const e of ETAPAS_CONTRATO.slice(0, ETAPAS_CONTRATO.findIndex((x) => x.id === id) + 1)) for (const i of e.itens) n[i.id] = f;
+  return n;
+};
+const vistoria = Object.fromEntries(
+  ETAPAS_CONTRATO.filter((e) => e.id === "vistoria" || e.id === "vistoria_assinatura")
+    .flatMap((e) => e.itens)
+    .map((i) => [i.id, f]),
+);
+
+describe("funil de contrato de locação", () => {
+  it("tem as colunas pedidas pela Sarto, na ordem", () => {
+    expect(COLUNAS_PADRAO.contratoLocacao.map((c) => c.nome)).toEqual([
+      "Proposta fechada",
+      "Solicitando documentação",
+      "Documentação completa",
+      "Documentação no Drive para análise jurídica",
+      "Análise jurídica (24h)",
+      "Contrato em confecção jurídica (24h)",
+      "Contrato em conferência final",
+      "Contrato enviado para assinatura",
+      "Em processo de vistoria",
+      "Vistoria enviada para assinatura",
+      "Garantia formalizada",
+      "Termo de entrega de chaves",
+    ]);
+    const assinantes = ETAPAS_CONTRATO.find((e) => e.id === "vistoria_assinatura")?.itens.map((i) => i.nome);
+    expect(assinantes).toEqual(["Sarto", "Igor", "Verônica", "Inquilino", "Vistoriador", "Proprietário"].map((n) => `Vistoria assinada: ${n}`));
+  });
+
+  it("drive só com https e parecer aceito marcam os itens sozinhos; marcar à mão não vale", () => {
+    expect(driveValido("https://drive.google.com/x")).toBe(true);
+    expect(driveValido("http://drive.google.com/x")).toBe(false);
+    expect(driveValido("javascript:alert(1)")).toBe(false);
+    expect(driveValido("https://a b")).toBe(false);
+    const manual = checklistDoCard(card({ checklist: { drive: f, parecer: f } }));
+    expect(manual.drive).toBeUndefined();
+    expect(manual.parecer).toBeUndefined();
+    const c = checklistDoCard(card({ drive: "https://drive.google.com/x", driveEm: f, pareceres: [{ ...gabi, aceita: true, obs: "" }] }));
+    expect(c.drive).toEqual(f);
+    expect(c.parecer).toEqual(gabi);
+    expect(checklistDoCard(card({ drive: "http://x", driveEm: f })).drive).toBeUndefined();
+  });
+
+  it("recusar exige observação; vale o último parecer", () => {
+    expect(darParecer(card(), false, "  ", gabi)).toBeNull();
+    const r = darParecer(card(), false, " falta renda ", gabi);
+    expect(r && parecerAtual(r)).toEqual({ ...gabi, aceita: false, obs: "falta renda" });
+    const a = darParecer(r as ContratacaoLocacao, true, "", { ...gabi, em: "2026-12-03T10:00:00.000Z" });
+    expect(a?.pareceres).toHaveLength(2);
+    expect(a && parecerAtual(a)?.aceita).toBe(true);
+    expect(checklistDoCard(r as ContratacaoLocacao).parecer).toBeUndefined();
+    expect(parecerAtual(card())).toBeUndefined();
+  });
+
+  it("para virar contrato precisa das partes, do valor e de tudo até a assinatura", () => {
+    const vazio = faltaParaContrato(card({ inquilino: pessoa(" "), proprietario: pessoa(""), aluguel: 0 }));
+    expect(vazio.slice(0, 3)).toEqual(["Nome do inquilino", "Nome do proprietário", "Valor do aluguel"]);
+    expect(vazio).toContain("Contrato assinado por todos");
+    const quase = card({ checklist: ate("assinatura"), drive: "https://d/x", driveEm: f });
+    expect(faltaParaContrato(quase)).toEqual(["Documentação aceita pelo jurídico"]);
+    // a tela passa o checklist com as certidões cobradas pelo dossiê
+    expect(faltaParaContrato(quase, { ...checklistDoCard(quase), certidoes: undefined } as unknown as Checklist)).toContain("Certidões e consultas em dia");
+    const pronto = { ...quase, pareceres: [{ ...gabi, aceita: true, obs: "" }] };
+    expect(faltaParaContrato(pronto)).toEqual([]);
+  });
+
+  it("ativar aparece da coluna de assinatura em diante, e só com nada faltando", () => {
+    const cols = COLUNAS_PADRAO.contratoLocacao;
+    expect(podeFinalizar(cols, "conferencia", [])).toEqual({ mostra: false, pode: false });
+    expect(podeFinalizar(cols, "assinatura", ["x"])).toEqual({ mostra: true, pode: false });
+    expect(podeFinalizar(cols, "assinatura", [])).toEqual({ mostra: true, pode: true });
+    expect(podeFinalizar(cols, "chaves", [])).toEqual({ mostra: true, pode: true });
+    expect(podeFinalizar(cols, "sumiu", [])).toEqual({ mostra: false, pode: false });
+    // sem a coluna de assinatura, vale a última
+    const sem = cols.filter((c) => c.id !== "assinatura");
+    expect(podeFinalizar(sem, "garantia", []).mostra).toBe(false);
+    expect(podeFinalizar(sem, "chaves", []).mostra).toBe(true);
+  });
+
+  it("chaves só com contrato e vistoria assinados por todos", () => {
+    expect(chavesLiberadas({ assinado: f })).toBe(false);
+    expect(chavesLiberadas(vistoria)).toBe(false);
+    expect(chavesLiberadas({ assinado: f, ...vistoria })).toBe(true);
+    const { vist_igor: _i, ...semIgor } = vistoria;
+    expect(chavesLiberadas({ assinado: f, ...semIgor })).toBe(false);
+    expect(chavesTravadasNoContrato({})).toBe(true);
+    expect(chavesTravadasNoContrato({ vistoria: f })).toBe(false);
+    expect(chavesTravadasNoContrato({ chaves: f })).toBe(false);
+  });
+
+  it("o contrato herda a documentação e só o que foi feito de vistoria, garantia e chaves", () => {
+    const base = ate("assinatura");
+    expect(checklistDoContrato(card({ checklist: base }), gabi)).toEqual({ documentos: f });
+    expect(checklistDoContrato(card({ checklist: {} }), gabi)).toEqual({ documentos: gabi });
+    const tudo = checklistDoContrato(card({ checklist: { ...base, ...vistoria, garantia: f, chaves: f } }), gabi);
+    expect(tudo).toEqual({ documentos: f, vistoria: f, garantia: f, chaves: f });
+    // chaves marcadas sem a vistoria assinada não passam
+    expect(checklistDoContrato(card({ checklist: { ...base, chaves: f } }), gabi).chaves).toBeUndefined();
+  });
+
+  it("análise e confecção têm prazo; as outras colunas não", () => {
+    const t0 = new Date("2026-12-01T10:00:00.000Z").getTime();
+    const c = card({ coluna: "analise", entrouEm: "2026-12-01T10:00:00.000Z" });
+    expect(atraso(c, 24, t0 + 23 * 36e5)).toBeNull();
+    expect(atraso(c, 24, t0 + 24 * 36e5)).toBe(0);
+    expect(atraso({ ...c, coluna: "confeccao" }, 24, t0 + 30 * 36e5)).toBe(6);
+    expect(atraso({ ...c, coluna: "conferencia" }, 24, t0 + 99 * 36e5)).toBeNull();
+    expect(atraso({ ...c, entrouEm: "" }, 24, t0)).toBeNull();
+  });
+});

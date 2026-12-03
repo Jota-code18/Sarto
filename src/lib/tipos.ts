@@ -267,6 +267,39 @@ export interface FunilLocacao {
   desde: Dia;
   obs: string;
   criadoEm: Dia;
+  /** captação concluída: o imóvel está no ar esperando proposta */
+  noAr?: Feito;
+}
+
+/** Parecer do jurídico sobre a documentação; recusa traz o que precisa ser feito */
+export interface Parecer extends Feito {
+  aceita: boolean;
+  obs: string;
+}
+/** Card do funil de contrato de locação: da proposta fechada à entrega das chaves */
+export interface ContratacaoLocacao {
+  id: string;
+  imovel: string;
+  bairro: string;
+  /** código do imóvel no JetImob */
+  codigo: string;
+  proprietario: Pessoa;
+  inquilino: Pessoa;
+  aluguel: number;
+  garantia: string;
+  coluna: string;
+  /** quando o card entrou na coluna, para o prazo de 24h */
+  entrouEm: string;
+  checklist: Checklist;
+  /** pasta do Drive com a documentação, só https */
+  drive: string;
+  driveEm?: Feito;
+  pareceres: Parecer[];
+  corretorId?: string;
+  /** captação de onde veio o imóvel */
+  captacaoId?: string;
+  obs: string;
+  criadoEm: Dia;
 }
 
 export interface Chamado {
@@ -624,7 +657,7 @@ interface Usuario {
   criadoEm: Dia;
 }
 
-export type QuadroId = "captacao" | "locacao" | "vendas";
+export type QuadroId = "captacao" | "captacaoLocacao" | "contratoLocacao" | "vendas";
 export interface ColunaQuadro {
   id: string;
   nome: string;
@@ -649,6 +682,7 @@ export interface Dados {
   contasInquilino: ContaInquilino[];
   repasses: Repasse[];
   funil: FunilLocacao[];
+  contratacoes: ContratacaoLocacao[];
   quadros: ColunasDoQuadro[];
   chamados: Chamado[];
   multas: MultaProposta[];

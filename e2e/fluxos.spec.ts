@@ -179,7 +179,7 @@ test.describe("nota do Canal Pro", () => {
 test.describe("certidões no checklist", () => {
   test("o painel cobra as certidões e ninguém marca o item à mão", async ({ page }) => {
     await comExemplos(page);
-    await page.goto("/locacao/funil");
+    await page.goto("/locacao/contratacao");
     await page.getByRole("button", { name: /Ap\. 703 Ed\. Horizonte/ }).click();
     const item = page.getByRole("checkbox", { name: "Certidões e consultas em dia" });
     await expect(item).toBeDisabled();
@@ -188,7 +188,7 @@ test.describe("certidões no checklist", () => {
     // abrir o dossiê cria as certidões a emitir; de volta ao funil, o item mostra o que falta
     await page.getByRole("button", { name: "Consultas e certidões" }).click();
     await expect(page).toHaveURL(/\/certidoes\?d=/);
-    await page.goto("/locacao/funil");
+    await page.goto("/locacao/contratacao");
     await page.getByRole("button", { name: /Ap\. 703 Ed\. Horizonte/ }).click();
     await expect(page.getByText(/^0 de \d+ em dia$/)).toBeVisible();
     await expect(page.getByText(/: a emitir$/).first()).toBeVisible();
@@ -466,6 +466,118 @@ test.describe("financeiro no jeito do ERP", () => {
   });
 });
 
+test.describe("funil de contrato de locação", () => {
+  test("captação no ar abre o contrato, jurídico dá parecer, chaves travadas e contrato ativo na assinatura", async ({ page }, info) => {
+    test.skip(info.project.name !== "computador", "uma rodada basta; o celular passa em todas as telas");
+    test.setTimeout(90_000);
+    const f = { por: "Verônica", em: new Date().toISOString() };
+    await comExemplos(page, "locacao", (d) => {
+      const pes = (nome: string) => ({ nome, doc: "", tel: "", email: "" });
+      d.funil.push({
+        id: "fun_9",
+        imovel: "Casa da proposta",
+        bairro: "Centro",
+        proprietario: pes("Dona da casa"),
+        interessado: pes(""),
+        aluguel: 2500,
+        etapa: "jetimob",
+        checklist: {},
+        desde: "2026-11-01",
+        obs: "",
+        criadoEm: "2026-11-01",
+        noAr: f,
+      });
+      // card já assinado, com a documentação aceita e as certidões dispensadas
+      const itens = ["proposta", "pedido", "docs_inquilino", "docs_garantia", "docs_imovel", "minuta", "conferido", "enviado", "assinado", "vistoria_agendada"];
+      d.contratacoes.push({
+        id: "ctl_9",
+        imovel: "Casa assinada",
+        bairro: "Centro",
+        codigo: "",
+        proprietario: pes("Dono assinado"),
+        inquilino: pes("Inquilino assinado"),
+        aluguel: 3000,
+        garantia: "Caução",
+        coluna: "assinatura",
+        entrouEm: new Date().toISOString(),
+        checklist: Object.fromEntries(itens.map((i) => [i, f])),
+        drive: "https://drive.google.com/drive/folders/teste",
+        driveEm: f,
+        pareceres: [{ ...f, por: "Gabi", aceita: true, obs: "" }],
+        obs: "",
+        criadoEm: "2026-11-20",
+      });
+      d.dossies.push({
+        id: "ds_9",
+        titulo: "Locação: Inquilino assinado",
+        origem: "locacao",
+        origemId: "ctl_9",
+        partes: [],
+        certidoes: [{ id: "ce_9", parteId: "", tipo: "cndt", status: "dispensada" }],
+        parecer: "",
+        risco: "liberado",
+        criadoEm: "2026-11-20",
+      });
+    });
+
+    // captação no ar: a proposta fechada abre o card do contrato com o imóvel e o dono
+    await page.goto("/locacao/funil");
+    await page.getByRole("tab", { name: /No ar/ }).click();
+    await page.getByRole("row").filter({ hasText: "Casa da proposta" }).getByRole("button", { name: "Proposta fechada" }).click();
+    await expect(page).toHaveURL(/\/locacao\/contratacao\?c=/);
+    let g = page.getByRole("dialog");
+    await expect(g.getByRole("heading", { name: "Casa da proposta" })).toBeVisible();
+    await expect(g.getByRole("textbox", { name: /^Nome/ }).last()).toHaveValue("Dona da casa");
+    // link do Drive só https
+    await g.getByLabel("Link da pasta no Drive").fill("http://drive.google.com/x");
+    await g.getByRole("button", { name: "Ligar pasta" }).click();
+    await expect(page.getByText("Use o link da pasta, começando com https://")).toBeVisible();
+    await g.getByLabel("Link da pasta no Drive").fill("https://drive.google.com/drive/folders/proposta");
+    await g.getByRole("button", { name: "Ligar pasta" }).click();
+    await expect(g.getByRole("checkbox", { name: "Pasta do Drive ligada ao card" })).toBeChecked();
+    await expect(g.getByRole("link", { name: "Abrir a pasta da documentação" })).toHaveAttribute("href", "https://drive.google.com/drive/folders/proposta");
+    // locação não dá parecer
+    await expect(g.getByRole("button", { name: "Aceitar documentação" })).toHaveCount(0);
+    await g.getByRole("button", { name: "Salvar", exact: true }).click();
+
+    // jurídico: recusar pede o que falta; o card mostra a recusa e depois o aceite
+    await page.getByLabel("Usando como").filter({ visible: true }).selectOption({ value: "p:juridico" });
+    await page.goto("/locacao/contratacao");
+    await page.getByRole("button", { name: /Casa da proposta/ }).click();
+    g = page.getByRole("dialog");
+    await g.getByRole("button", { name: "Recusar documentação" }).click();
+    await expect(page.getByText("Para recusar, escreva o que precisa ser feito.")).toBeVisible();
+    await g.getByLabel(/^Observações do jurídico/).fill("Falta o comprovante de renda do fiador");
+    await g.getByRole("button", { name: "Recusar documentação" }).click();
+    await expect(g.getByText("Falta o comprovante de renda do fiador")).toBeVisible();
+    await g.getByRole("button", { name: "Fechar" }).click();
+    await expect(page.getByRole("button", { name: /Casa da proposta/ })).toContainText("Recusada pelo jurídico");
+    await page.getByRole("button", { name: /Casa da proposta/ }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Aceitar documentação" }).click();
+    await expect(page.getByRole("dialog").getByRole("checkbox", { name: "Documentação aceita pelo jurídico" })).toBeChecked();
+    await page.getByRole("dialog").getByRole("button", { name: "Fechar" }).click();
+
+    // contrato assinado: chaves travadas sem a vistoria assinada, mas o contrato já pode ser ativado
+    await page.getByLabel("Usando como").filter({ visible: true }).selectOption({ value: "p:locacao" });
+    await page.goto("/locacao/contratacao?c=ctl_9");
+    g = page.getByRole("dialog");
+    await expect(g.getByRole("checkbox", { name: "Termo de entrega de chaves assinado na entrega" })).toBeDisabled();
+    await expect(g.getByText(/^Travado: as chaves só saem/)).toBeVisible();
+    await g.getByRole("button", { name: "Ativar contrato" }).click();
+    await expect(page.getByRole("button", { name: /Casa assinada/ })).toHaveCount(0);
+
+    // no contrato, o que faltou fica no checklist e as chaves seguem travadas até a vistoria
+    await page.goto("/locacao");
+    await page.getByRole("button", { name: "Casa assinada" }).click();
+    g = page.getByRole("dialog");
+    await expect(g.getByRole("checkbox", { name: "Documentação completa" })).toBeChecked();
+    await expect(g.getByRole("checkbox", { name: "Garantia formalizada" })).not.toBeChecked();
+    await expect(g.getByRole("checkbox", { name: "Chaves entregues" })).toBeDisabled();
+    await g.getByRole("checkbox", { name: "Vistoria de entrada com laudo" }).check();
+    await expect(g.getByRole("checkbox", { name: "Chaves entregues" })).toBeEnabled();
+  });
+});
+
 test.describe("relatório e resultado da locação", () => {
   test("clicar na barra mostra os contratos, baixa o Excel e imprime só a tabela", async ({ page }, info) => {
     test.skip(info.project.name !== "computador", "uma rodada basta; o celular passa em todas as telas");
@@ -556,11 +668,11 @@ test.describe("quadros", () => {
     const fechar = () => page.getByRole("dialog").getByRole("button", { name: "Fechar" }).click();
 
     // a equipe cria e exclui coluna
-    await page.goto("/locacao/funil");
+    await page.goto("/locacao/contratacao");
     await page.getByRole("button", { name: "Editar colunas" }).click();
     await page.getByRole("dialog").getByLabel("Nova coluna").fill("Assinatura digital");
     await page.getByRole("button", { name: "Incluir coluna" }).click();
-    await expect(page.getByRole("dialog").getByLabel("Nome da coluna 9")).toHaveValue("Assinatura digital");
+    await expect(page.getByRole("dialog").getByLabel("Nome da coluna 13")).toHaveValue("Assinatura digital");
     await fechar();
     await expect(coluna("Assinatura digital")).toBeVisible();
     await page.getByRole("button", { name: "Editar colunas" }).click();
@@ -571,23 +683,22 @@ test.describe("quadros", () => {
 
     // o card vai para qualquer coluna pelo seletor, mesmo com o checklist aberto
     await page.getByRole("button", { name: /Ap\. 703 Ed\. Horizonte/ }).click();
-    await expect(page.getByText(/^Ativar contrato fica na coluna Vistoria/)).toBeVisible();
-    await page.getByRole("dialog").getByLabel("Coluna").selectOption({ label: "Vistoria" });
-    await expect(page.getByText("Para finalizar falta:")).toBeVisible();
+    await expect(page.getByText(/^Ativar contrato aparece a partir da coluna Contrato enviado para assinatura/)).toBeVisible();
+    await page.getByRole("dialog").getByLabel("Coluna").selectOption({ label: "Contrato enviado para assinatura" });
+    await expect(page.getByText("Para ativar o contrato falta:")).toBeVisible();
     await expect(page.getByRole("dialog").getByRole("button", { name: "Ativar contrato" })).toBeDisabled();
     await fechar();
-    await expect(coluna("Vistoria").getByRole("button", { name: /Ap\. 703/ })).toBeVisible();
+    const assinatura = coluna("Contrato enviado para assinatura");
+    await expect(assinatura.getByRole("button", { name: /Ap\. 703/ })).toBeVisible();
     // e pelo teclado
-    await coluna("Vistoria")
-      .getByRole("button", { name: /Ap\. 703/ })
-      .focus();
+    await assinatura.getByRole("button", { name: /Ap\. 703/ }).focus();
     await page.keyboard.press("Alt+ArrowLeft");
-    await expect(coluna("Contrato").getByRole("button", { name: /Ap\. 703/ })).toBeFocused();
+    await expect(coluna("Contrato em conferência final").getByRole("button", { name: /Ap\. 703/ })).toBeFocused();
     if (!isMobile) {
-      await coluna("Contrato")
+      await coluna("Contrato em conferência final")
         .getByRole("button", { name: /Ap\. 703/ })
-        .dragTo(coluna("Proposta"));
-      await expect(coluna("Proposta").getByRole("button", { name: /Ap\. 703/ })).toBeVisible();
+        .dragTo(coluna("Contrato em confecção jurídica (24h)"));
+      await expect(coluna("Contrato em confecção jurídica (24h)").getByRole("button", { name: /Ap\. 703/ })).toBeVisible();
     }
 
     // captação completa na última coluna: registra e abre o card de pós-captação
