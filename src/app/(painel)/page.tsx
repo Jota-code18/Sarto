@@ -7,7 +7,7 @@ import { useMemo } from "react";
 import { Barras, Cabecalho, Cartao, Colunas, Costura, Numero, Numeros, Selo, Vazio } from "@/componentes/ui";
 import { doDia } from "@/lib/agenda";
 import { brComp, brHora, competencia, diaSemana, hoje, maisComp, porExtenso } from "@/lib/datas";
-import { brl, brlCurto, num } from "@/lib/formato";
+import { brl, brlInteiro, num } from "@/lib/formato";
 import { indicadores, pendenciasDe } from "@/lib/hoje";
 import { PERFIS } from "@/lib/regras";
 import { nomeAtual, useSarto } from "@/lib/store";
@@ -43,7 +43,7 @@ export default function Inicio() {
         <Numeros>
           {perfil !== "locacao" && (
             <Numero
-              valor={brlCurto(i.vgv)}
+              valor={brlInteiro(i.vgv)}
               nome="VGV do mês"
               nota={regras.metaVgv ? `${num((i.vgv / regras.metaVgv) * 100)}% da meta` : `${i.vendas} ${i.vendas === 1 ? "venda" : "vendas"}`}
               href="/pos-venda"
@@ -59,7 +59,7 @@ export default function Inicio() {
             />
           )}
           {perfil !== "comercial" && (
-            <Numero valor={brlCurto(i.recebidoLocacao)} nome="Aluguéis recebidos" nota={`de ${brl(i.faturamentoLocacao, false)} no mês`} href="/locacao/cobrancas" />
+            <Numero valor={brlInteiro(i.recebidoLocacao)} nome="Aluguéis recebidos" nota={`de ${brl(i.faturamentoLocacao, false)} no mês`} href="/locacao/cobrancas" />
           )}
           {perfil === "comercial" && <Numero valor={i.visitas} nome="Visitas no mês" nota={meta(i.visitas, regras.metaVisitas)} href="/agenda" />}
           {perfil === "locacao" && (
@@ -73,8 +73,8 @@ export default function Inicio() {
                 )}
                 href="/locacao/cobrancas"
               />
-              <Numero valor={brlCurto(i.repassesAbertos)} nome="Repasses em aberto" href="/aprovacoes" />
-              <Numero valor={brlCurto(i.aPagar)} nome="Contas a pagar" href="/financeiro" />
+              <Numero valor={brlInteiro(i.repassesAbertos)} nome="Repasses em aberto" href="/aprovacoes" />
+              <Numero valor={brlInteiro(i.aPagar)} nome="Contas a pagar" href="/financeiro" />
             </>
           )}
         </Numeros>
@@ -169,7 +169,7 @@ export default function Inicio() {
 
           {gestor && perfil !== "comercial" && (
             <Cartao titulo="Aluguéis recebidos por mês">
-              <Colunas dados={serie} formato={brlCurto} />
+              <Colunas dados={serie} formato={brlInteiro} />
             </Cartao>
           )}
           {(perfil === "socios" || perfil === "comercial" || perfil === "marketing") && (
@@ -194,7 +194,7 @@ export default function Inicio() {
                 ].map(([n, v]) => (
                   <div key={n as string}>
                     <dt className="text-cinza">{n}</dt>
-                    <dd className="text-[17px] font-medium tabular-nums">{brlCurto(v as number)}</dd>
+                    <dd className="text-[17px] font-medium tabular-nums">{brlInteiro(v as number)}</dd>
                   </div>
                 ))}
               </dl>

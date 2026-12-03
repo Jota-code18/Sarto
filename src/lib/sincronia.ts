@@ -115,6 +115,12 @@ export function lerDesde(x: string | null, agora = Date.now()): string | null {
 }
 
 type Log = Dados["logs"][number];
+/** Grava vários de uma vez: o que já existe (mesmo id) é trocado, o novo entra no topo. Nunca duplica. */
+export function juntarPorId<T extends { id: string }>(lista: T[], itens: T[]): T[] {
+  const ids = new Set(itens.map((x) => x.id));
+  return [...itens, ...lista.filter((x) => !ids.has(x.id))];
+}
+
 /**
  * Aplica sobre a cópia do navegador só o que mudou no banco: o que chegou entra no lugar (ou no
  * topo, se é novo) e o que foi apagado sai. Apagado e recriado na mesma janela fica.

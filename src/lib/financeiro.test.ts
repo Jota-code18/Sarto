@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
+  adiantamentosEmAberto,
   aplicarPar,
   categoriaDaVenda,
   categoriasSugeridas,
   centroDe,
   competenciaDe,
   conferirExtrato,
+  corrigirPagamento,
+  descontarAdiantamentos,
   ehTransitoria,
   grupoDe,
   nomeConta,
@@ -16,9 +19,11 @@ import {
   quitar,
   repeteDe,
   resumoContas,
+  resumoPorVinculo,
   situacaoConta,
   totalDaBaixa,
 } from "./financeiro";
+import { brlInteiro } from "./formato";
 import type { ContaPagar, Lancamento } from "./tipos";
 
 const conta = (x: Partial<ContaPagar> = {}): ContaPagar => ({
@@ -222,5 +227,91 @@ describe("financeiro", () => {
     const anual = quitar(conta({ repete: "anual", competencia: "2026-10", baixa: { juros: 1, multa: 0, desconto: 0, total: 251 } }), "2026-11-12");
     expect(anual.proxima).toMatchObject({ vencimento: "2027-11-10", competencia: "2027-10", baixa: undefined });
     expect(quitar(conta({ repete: "parcelada", recorrente: true }), "2026-11-12").proxima).toBeUndefined();
+  });
+
+  it("conta de novembro paga em dezembro: o caixa fica em dezembro e a competência em novembro", () => {
+    const agua = conta({ id: "agua", categoria: "Água", vencimento: "2026-11-20", aprovada: feito });
+    const r = quitar(agua, "2026-12-03", feito);
+    expect(r.conta.pagoEm).toBe("2026-12-03");
+    expect(r.lancamento.data).toBe("2026-12-03");
+    expect(competenciaDe(r.conta)).toBe("2026-11");
+    // corrigir a data do pagamento leva o lançamento do caixa junto; vencimento e competência ficam
+    const manual = { ...r.lancamento, id: "m1" };
+    const c = corrigirPagamento(r.conta, [ext(), { ...manual, id: "m0", contaId: "outra" }, manual], "2026-12-05");
+    expect(c?.conta).toMatchObject({ pagoEm: "2026-12-05", vencimento: "2026-11-20" });
+    expect(c?.lancamento).toMatchObject({ id: "m1", data: "2026-12-05", valor: -250 });
+    // sem lançamento manual, só a conta muda
+    expect(corrigirPagamento(r.conta, [ext({ contaId: "agua" })], "2026-12-05")).toEqual({ conta: { ...r.conta, pagoEm: "2026-12-05" } });
+    // não muda: conta aberta, conferida no extrato, mesma data ou data inválida
+    expect(corrigirPagamento(agua, [], "2026-12-05")).toBeNull();
+    expect(corrigirPagamento({ ...r.conta, conferidaCom: "e1" }, [manual], "2026-12-05")).toBeNull();
+    expect(corrigirPagamento(r.conta, [manual], "2026-12-03")).toBeNull();
+    expect(corrigirPagamento(r.conta, [manual], "")).toBeNull();
+    expect(corrigirPagamento(r.conta, [manual], "2026-12")).toBeNull();
+    expect(corrigirPagamento(r.conta, [manual], "x2026-12-05")).toBeNull();
+    expect(corrigirPagamento(r.conta, [manual], "2026-12-05x")).toBeNull();
+  });
+
+  it("conferência sem seção olha a Sarto inteira", () => {
+    const contas = [conta({ id: "g", pagoEm: "2026-11-10" }), conta({ id: "l", secao: "locacao", pagoEm: "2026-11-10", valor: 100 })];
+    const lan = [ext({ id: "e1" }), ext({ id: "e2", secao: "locacao", valor: -100 })];
+    expect(conferirExtrato(contas, lan).pares.map((p) => p.conta.id)).toEqual(["g", "l"]);
+    expect(conferirExtrato(contas, lan, "geral").pares.map((p) => p.conta.id)).toEqual(["g"]);
+  });
+
+  it("adiantamento ao corretor é lembrado e descontado inteiro, do mais antigo, até o valor", () => {
+    const ad = (id: string, valor: number, pagoEm: string, x: Partial<ContaPagar> = {}) => conta({ id, valor, pagoEm, adiantamento: true, corretorId: "k1", ...x });
+    const contas = [
+      ad("a2", 300, "2026-10-10"),
+      ad("a1", 200, "2026-09-10"),
+      ad("a3", 900, "2026-11-01"),
+      ad("aberto", 50, ""),
+      ad("descontado", 70, "2026-08-01", { descontadoEm: "x" }),
+      ad("outro", 80, "2026-08-01", { corretorId: "k2" }),
+      ad("recebe", 80, "2026-08-01", { tipo: "receber" }),
+      conta({ id: "normal", corretorId: "k1", pagoEm: "2026-08-01" }),
+      conta({ id: "sem", adiantamento: true, pagoEm: "2026-08-01" }),
+    ];
+    const abertos = adiantamentosEmAberto(contas, "k1");
+    expect(abertos.map((c) => c.id)).toEqual(["a1", "a2", "a3"]);
+    expect(adiantamentosEmAberto(contas, undefined)).toEqual([]);
+    const comissao = conta({ id: "com", valor: 600, corretorId: "k1" });
+    const r = descontarAdiantamentos(comissao, abertos);
+    // 200 + 300 cabem em 600; os 900 ficam para depois
+    expect(r.desconto).toBe(500);
+    expect(r.marcados.map((c) => [c.id, c.descontadoEm])).toEqual([
+      ["a1", "com"],
+      ["a2", "com"],
+    ]);
+    expect(descontarAdiantamentos(conta({ valor: 100 }), abertos)).toEqual({ desconto: 0, marcados: [] });
+    // um adiantamento não desconta outro, nem a si mesmo
+    expect(descontarAdiantamentos({ ...abertos[0], descontadoEm: undefined }, abertos).desconto).toBe(0);
+    expect(descontarAdiantamentos(conta({ id: "a1", valor: 1000 }), abertos).marcados.map((c) => c.id)).toEqual(["a2"]);
+    // vale o que saiu de fato, com juros
+    expect(descontarAdiantamentos(conta({ valor: 210 }), [ad("j", 200, "2026-09-01", { baixa: { juros: 10, multa: 0, desconto: 0, total: 210 } })]).desconto).toBe(210);
+    expect(descontarAdiantamentos(conta({ valor: 100 }), [ad("zero", 0, "2026-09-01")])).toEqual({ desconto: 0, marcados: [] });
+  });
+
+  it("resume o que entrou, saiu e está em aberto por corretor e por venda", () => {
+    const contas = [
+      conta({ id: "1", corretorId: "k", valor: 100 }),
+      conta({ id: "2", corretorId: "k", valor: 40.1, tipo: "receber" }),
+      conta({ id: "3", corretorId: "k", valor: 30, pagoEm: "2026-11-01", baixa: { juros: 5, multa: 0, desconto: 0, total: 35 } }),
+      conta({ id: "4", corretorId: "k", valor: 20.2, tipo: "receber", pagoEm: "2026-11-01" }),
+      conta({ id: "5", corretorId: "k", valor: 15, pagoEm: "2026-11-01", adiantamento: true }),
+      conta({ id: "6", corretorId: "k", valor: 10, pagoEm: "2026-11-01", adiantamento: true, descontadoEm: "x" }),
+      conta({ id: "7", corretorId: "z", valor: 1000 }),
+      conta({ id: "8", vendaId: "v", valor: 5 }),
+    ];
+    const r = resumoPorVinculo(contas, "corretorId");
+    expect(r.map((v) => v.id)).toEqual(["z", "k"]);
+    expect(r[1]).toEqual({ id: "k", receberAberto: 40.1, pagarAberto: 100, recebido: 20.2, pago: 60, adiantado: 15, contas: 6 });
+    expect(resumoPorVinculo(contas, "vendaId")).toEqual([{ id: "v", receberAberto: 0, pagarAberto: 5, recebido: 0, pago: 0, adiantado: 0, contas: 1 }]);
+    expect(resumoPorVinculo(contas, "contratoId")).toEqual([]);
+  });
+
+  it("valor nunca é abreviado", () => {
+    expect(brlInteiro(1234567.89)).toMatch(/^R\$\s1\.234\.568$/);
+    expect(brlInteiro(15000)).toMatch(/^R\$\s15\.000$/);
   });
 });

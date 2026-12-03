@@ -5,7 +5,7 @@ import { Botao, Cartao, Colunas, cx, Nota, Tabela, Vazio } from "@/componentes/u
 import { type Dre, dre, fluxoDeCaixa, type LinhaDre, type Regime, saldosPorConta, transferir } from "@/lib/caixa";
 import { brComp, brCompLongo, hoje, maisComp } from "@/lib/datas";
 import { CENTROS, CONTAS_BANCARIAS, SECOES, secaoDe } from "@/lib/financeiro";
-import { baixarArquivo, brl, brlCurto, csv } from "@/lib/formato";
+import { baixarArquivo, brl, brlInteiro, csv } from "@/lib/formato";
 import { acao, useSarto } from "@/lib/store";
 import type { Secao } from "@/lib/tipos";
 
@@ -245,7 +245,7 @@ export function AbaDre({ comp }: { comp: string }) {
       ) : (
         <>
           <Cartao titulo={`Resultado por mês em ${ano}`}>
-            <Colunas dados={d.resultado.map((v, i) => ({ nome: brComp(`${ano}-${String(i + 1).padStart(2, "0")}`), valor: Math.max(0, v) }))} formato={brlCurto} />
+            <Colunas dados={d.resultado.map((v, i) => ({ nome: brComp(`${ano}-${String(i + 1).padStart(2, "0")}`), valor: Math.max(0, v) }))} formato={brlInteiro} />
             <p className="mt-2 text-[12px] text-cinza">Meses com prejuízo aparecem zerados no gráfico; o valor está na tabela.</p>
           </Cartao>
           <Tabela className="md:min-w-[560px]">

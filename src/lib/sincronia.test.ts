@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { dadosVazios } from "./base";
-import { aplicarMudancas, COLECOES_BANCO, lerDesde, montarDados, type Op, soNoNavegador, ultimaVersao, validarPacote, vaiProBanco } from "./sincronia";
+import { aplicarMudancas, COLECOES_BANCO, juntarPorId, lerDesde, montarDados, type Op, soNoNavegador, ultimaVersao, validarPacote, vaiProBanco } from "./sincronia";
 import type { Dados } from "./tipos";
 
 const salvar = (colecao: string, id: string, extra: Record<string, unknown> = {}): Op => ({ colecao, op: "salvar", id, dados: { id, ...extra } });
@@ -149,5 +149,25 @@ describe("depois da primeira carga, só o que mudou", () => {
     const at = (id: number, texto: string) => ({ id, em: "2026-11-30T18:00:00Z", origem: "painel", quem: "Igor", area: "Captação", texto });
     const { dados } = aplicarMudancas(local, { registros: [], removidos: [], atividades: [at(2, "captou"), at(1, "respondeu")] });
     expect(dados.logs.map((l) => l.id)).toEqual(["at_2", "at_1"]);
+  });
+});
+
+describe("gravar vários", () => {
+  it("troca o que já existe pelo id e põe o novo no topo, sem duplicar", () => {
+    const lista = [
+      { id: "a", v: 1 },
+      { id: "b", v: 1 },
+    ];
+    expect(
+      juntarPorId(lista, [
+        { id: "b", v: 2 },
+        { id: "c", v: 1 },
+      ]),
+    ).toEqual([
+      { id: "b", v: 2 },
+      { id: "c", v: 1 },
+      { id: "a", v: 1 },
+    ]);
+    expect(juntarPorId(lista, [])).toEqual(lista);
   });
 });

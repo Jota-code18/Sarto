@@ -482,8 +482,14 @@ export interface ContaPagar {
   corretorId?: string;
   /** corretor captador, no 1º aluguel da locação */
   captadorId?: string;
-  /** venda de onde a conta nasceu */
+  /** venda de onde a conta nasceu ou a que se refere */
   vendaId?: string;
+  /** contrato de locação a que a conta se refere */
+  contratoId?: string;
+  /** adiantamento pago ao corretor: é lembrado e pode ser descontado quando ele for pago */
+  adiantamento?: boolean;
+  /** conta em que o adiantamento foi descontado */
+  descontadoEm?: string;
   /** conta a receber que gerou este repasse (comissão da venda, 1º aluguel) */
   repasseDe?: string;
   /** a receber: comissão de venda, entrada de venda, parcela em cheque... */
