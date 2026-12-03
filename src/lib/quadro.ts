@@ -1,5 +1,6 @@
 import { ETAPAS_CAPTACAO } from "./comercial";
 import { ETAPAS_VENDA } from "./juridico";
+import { ETAPAS_CONTRATO } from "./contratacao";
 import { ETAPAS_FUNIL } from "./locacao";
 import type { Checklist, ColunaQuadro, ColunasDoQuadro, QuadroId } from "./tipos";
 
@@ -10,7 +11,8 @@ import type { Checklist, ColunaQuadro, ColunasDoQuadro, QuadroId } from "./tipos
  */
 export const QUADROS: Record<QuadroId, { nome: string; finalizar: string }> = {
   captacao: { nome: "Captação", finalizar: "Registrar captação" },
-  locacao: { nome: "Funil de locação", finalizar: "Ativar contrato" },
+  captacaoLocacao: { nome: "Captação de locação", finalizar: "Imóvel no ar" },
+  contratoLocacao: { nome: "Funil de contrato de locação", finalizar: "Ativar contrato" },
   vendas: { nome: "Pós-captação", finalizar: "Finalizar venda" },
 };
 
@@ -23,7 +25,8 @@ const ANTES_DA_VENDA: ColunaQuadro[] = [
 
 export const COLUNAS_PADRAO: Record<QuadroId, ColunaQuadro[]> = {
   captacao: ETAPAS_CAPTACAO.map((e) => ({ id: e.id, nome: e.nome })),
-  locacao: ETAPAS_FUNIL.map((e) => ({ id: e.id, nome: e.nome })),
+  captacaoLocacao: ETAPAS_FUNIL.map((e) => ({ id: e.id, nome: e.nome })),
+  contratoLocacao: ETAPAS_CONTRATO.map((e) => ({ id: e.id, nome: e.nome })),
   // as etapas antigas da venda viram colunas com o número como id: a venda já gravada cai na dela
   vendas: [...ANTES_DA_VENDA, ...ETAPAS_VENDA.map((e) => ({ id: String(e.n), nome: e.nome }))],
 };

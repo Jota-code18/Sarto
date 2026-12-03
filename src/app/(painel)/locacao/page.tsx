@@ -29,7 +29,7 @@ import { useParam } from "@/componentes/uso";
 import { br, brComp, hoje, lerData, maisMeses, prazo } from "@/lib/datas";
 import { lerCsv } from "@/lib/extrato";
 import { baixarArquivo, brl, csv, lerValor, mascaraDoc, mascaraTel, novoId, num, semAcento } from "@/lib/formato";
-import { alertasContrato, CHECK_CONTRATO, CHECK_SAIDA, corContrato, proximoReajuste, situacao, taxaAdm } from "@/lib/locacao";
+import { alertasContrato, CHECK_CONTRATO, chavesTravadasNoContrato, CHECK_SAIDA, corContrato, proximoReajuste, situacao, taxaAdm } from "@/lib/locacao";
 import { acumulado12, buscarIndice, novoAluguel } from "@/lib/reajuste";
 import { pode } from "@/lib/regras";
 import { acao, useSarto } from "@/lib/store";
@@ -585,6 +585,11 @@ export default function Locacao() {
                   <Itens
                     itens={CHECK_CONTRATO}
                     check={atual.checklist}
+                    auto={
+                      chavesTravadasNoContrato(atual.checklist)
+                        ? { chaves: { texto: "Travado: a entrega das chaves exige o contrato assinado e a vistoria de entrada assinada." } }
+                        : undefined
+                    }
                     onMuda={(checklist) => {
                       const n = { ...atual, checklist };
                       setEd(n);

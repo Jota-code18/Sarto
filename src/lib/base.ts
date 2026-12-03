@@ -19,6 +19,7 @@ export function dadosVazios(): Dados {
     contasInquilino: [],
     repasses: [],
     funil: [],
+    contratacoes: [],
     quadros: [],
     chamados: [],
     multas: [],

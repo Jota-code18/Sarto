@@ -1,6 +1,7 @@
 import { faltaAniversario, doDia } from "./agenda";
 import { resumoDossie } from "./certidoes";
 import { CHECK_CORRETOR } from "./comercial";
+import { atraso, ETAPAS_CONTRATO } from "./contratacao";
 import { competencia, diasEntre, hoje, prazo } from "./datas";
 import { nomeConta } from "./financeiro";
 import { brl } from "./formato";
@@ -132,17 +133,17 @@ function pendencias(d: Dados, r: Regras): Pend[] {
       grave: false,
       perfis: ["locacao"],
     });
-  for (const f of d.funil.filter((f) => f.etapa === "analise" || f.etapa === "contrato")) {
-    const dias = diasEntre(f.desde, h);
-    if (dias >= 1)
+  for (const c of d.contratacoes ?? []) {
+    const h = atraso(c, r.prazoAnaliseHoras);
+    if (h !== null)
       add({
-        id: `fun${f.id}`,
+        id: `ctl${c.id}`,
         area: "Locação",
-        texto: `${f.etapa === "analise" ? "Pré-análise" : "Contrato"} passou de ${r.prazoAnaliseHoras}h: ${f.imovel}`,
-        detalhe: f.interessado.nome,
-        href: "/locacao/funil",
+        texto: `${ETAPAS_CONTRATO.find((e) => e.id === c.coluna)?.nome ?? "Contrato"} passou de ${r.prazoAnaliseHoras}h: ${c.imovel}`,
+        detalhe: c.inquilino.nome,
+        href: `/locacao/contratacao?c=${encodeURIComponent(c.id)}`,
         grave: true,
-        perfis: ["locacao", "socios"],
+        perfis: ["locacao", "juridico", "socios"],
       });
   }
   for (const c of d.chamados.filter((c) => c.status === "aberto"))

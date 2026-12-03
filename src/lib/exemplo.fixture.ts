@@ -4,7 +4,7 @@ import { TOTAL_CHECK_CORRETOR, CHECK_CORRETOR } from "./comercial";
 import { competencia, diaNoMes, hoje, maisComp, maisDias, maisMeses, segundaDe } from "./datas";
 import { calcularRepasse, CHECK_CONTRATO } from "./locacao";
 import { REGRAS } from "./regras";
-import type { Captacao, Certidao, Checklist, Cobranca, Contrato, Corretor, Dados, Lead, Parte, Pessoa, Venda } from "./tipos";
+import type { Captacao, Certidao, Checklist, Cobranca, Contrato, ContratacaoLocacao, Corretor, Dados, Lead, Parte, Pessoa, Venda } from "./tipos";
 
 const pessoa = (nome: string, n: number, doc = ""): Pessoa => ({
   nome,
@@ -375,19 +375,6 @@ export function dadosDemo(): Dados {
   }));
   d.funil = [
     {
-      id: "fun_0",
-      imovel: "Ap. 703 Ed. Horizonte",
-      bairro: "Jundiaí",
-      proprietario: pessoa("Nelson Araújo", 601),
-      interessado: pessoa("Priscila Gomes", 602),
-      aluguel: 4300,
-      etapa: "analise",
-      checklist: { doc_inquilino: feito(1, "Verônica") },
-      desde: maisDias(h, -1),
-      obs: "",
-      criadoEm: maisDias(h, -20),
-    },
-    {
       id: "fun_1",
       imovel: "Casa 15 Cond. Exemplo",
       bairro: "Jardim Exemplo",
@@ -420,12 +407,63 @@ export function dadosDemo(): Dados {
       proprietario: pessoa("Quitéria Leão", 605),
       interessado: pessoa("Saulo Mendes", 606),
       aluguel: 3100,
-      etapa: "contrato",
-      checklist: { minuta: feito(0, "Verônica") },
-      desde: h,
+      etapa: "jetimob",
+      checklist: {},
+      desde: maisDias(h, -40),
       obs: "",
-      criadoEm: maisDias(h, -30),
+      criadoEm: maisDias(h, -60),
+      noAr: feito(40, "Verônica"),
     },
+  ];
+  const card = (x: Partial<ContratacaoLocacao> & Pick<ContratacaoLocacao, "id" | "imovel" | "coluna">): ContratacaoLocacao => ({
+    bairro: "",
+    codigo: "",
+    proprietario: pessoa("", 0),
+    inquilino: pessoa("", 0),
+    aluguel: 0,
+    garantia: "",
+    entrouEm: new Date(Date.now() - 36e5).toISOString(),
+    checklist: {},
+    drive: "",
+    pareceres: [],
+    obs: "",
+    criadoEm: maisDias(h, -5),
+    ...x,
+  });
+  d.contratacoes = [
+    card({
+      id: "ctl_0",
+      imovel: "Ap. 703 Ed. Horizonte",
+      bairro: "Jundiaí",
+      proprietario: pessoa("Nelson Araújo", 601),
+      inquilino: pessoa("Priscila Gomes", 602),
+      aluguel: 4300,
+      garantia: "Seguro fiança",
+      coluna: "analise",
+      // passou das 24h da análise jurídica
+      entrouEm: new Date(Date.now() - 30 * 36e5).toISOString(),
+      checklist: {
+        proposta: feito(4, "Verônica"),
+        pedido: feito(4, "Verônica"),
+        docs_inquilino: feito(2, "Verônica"),
+        docs_garantia: feito(2, "Verônica"),
+        docs_imovel: feito(2, "Verônica"),
+      },
+      drive: "https://drive.google.com/drive/folders/exemplo",
+      driveEm: feito(2, "Verônica"),
+    }),
+    card({
+      id: "ctl_1",
+      imovel: "Ap. 102 Ed. Lago",
+      bairro: "Anápolis City",
+      proprietario: pessoa("Quitéria Leão", 605),
+      inquilino: pessoa("Saulo Mendes", 606),
+      aluguel: 3100,
+      garantia: "Caução",
+      coluna: "documentacao",
+      checklist: { proposta: feito(1, "Verônica") },
+      captacaoId: "fun_3",
+    }),
   ];
   d.chamados = [
     {

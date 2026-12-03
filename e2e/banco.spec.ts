@@ -73,7 +73,7 @@ test.describe("banco da Sarto", () => {
     await page.goto(`${BANCO}/locacao/funil`);
     await page.getByRole("button", { name: /Casa no banco de teste/ }).click();
     await page.getByRole("button", { name: "Excluir" }).click();
-    await page.getByRole("button", { name: "Tirar do funil" }).click();
+    await page.getByRole("button", { name: "Tirar da captação" }).click();
     await expect.poll(() => lerBanco(page)).not.toContain("Casa no banco de teste");
     const [leitura] = await Promise.all([p2.waitForResponse((r) => r.url().includes("/api/dados") && r.request().method() === "GET"), p2.reload()]);
     expect(leitura.url()).toContain("/api/dados?desde=");

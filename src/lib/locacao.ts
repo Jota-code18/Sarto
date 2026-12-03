@@ -1,6 +1,6 @@
 import { competencia, type Dia, diaNoMes, diasEntre, hoje, maisComp, maisMeses } from "./datas";
 import { arred, brl } from "./formato";
-import type { Cobranca, ContaInquilino, Contrato, Regras, Repasse } from "./tipos";
+import type { Checklist, Cobranca, ContaInquilino, Contrato, Regras, Repasse } from "./tipos";
 
 /** 10%; cai para 8% acima de R$ 7.000 ou com 3 ou mais imóveis do mesmo dono */
 export function taxaAdm(c: Pick<Contrato, "aluguel" | "imoveisDoDono">, r: Regras) {
@@ -79,6 +79,9 @@ export const CHECK_CONTRATO: { id: string; nome: string; curto: string; doc?: bo
   { id: "agua", nome: "Água no nome do inquilino (Saneago)", curto: "Água" },
   { id: "chaves", nome: "Chaves entregues", curto: "Chaves" },
 ];
+
+/** No contrato já assinado, as chaves só saem depois da vistoria de entrada com laudo */
+export const chavesTravadasNoContrato = (check: Checklist) => !check.vistoria && !check.chaves;
 
 export const CHECK_SAIDA: { id: string; nome: string; doc?: boolean }[] = [
   { id: "aviso", nome: "Aviso de saída recebido por escrito", doc: true },
@@ -183,36 +186,6 @@ export const ETAPAS_FUNIL: { id: string; nome: string; itens: { id: string; nome
     ],
   },
   { id: "jetimob", nome: "No JetImob", itens: [{ id: "publicado", nome: "Imóvel publicado" }] },
-  { id: "proposta", nome: "Proposta", itens: [{ id: "proposta", nome: "Proposta do interessado registrada" }] },
-  {
-    id: "analise",
-    nome: "Pré-análise",
-    itens: [
-      { id: "doc_inquilino", nome: "Documentos do inquilino" },
-      { id: "renda", nome: "Comprovação de renda conferida" },
-      { id: "certidoes", nome: "Certidões e consultas em dia" },
-      { id: "garantia", nome: "Garantia definida" },
-    ],
-  },
-  {
-    id: "contrato",
-    nome: "Contrato",
-    itens: [
-      { id: "minuta", nome: "Contrato confeccionado" },
-      { id: "revisao", nome: "Revisão jurídica" },
-      { id: "assinado", nome: "Assinado por todos" },
-      { id: "titularidade", nome: "Autorização para Equatorial e Saneago" },
-    ],
-  },
-  {
-    id: "vistoria",
-    nome: "Vistoria",
-    itens: [
-      { id: "agendada", nome: "Vistoria agendada" },
-      { id: "laudo", nome: "Laudo anexado" },
-      { id: "seguro", nome: "Seguro incêndio contratado" },
-    ],
-  },
 ];
 
 /** Texto de cobrança conforme a situação, para abrir direto no WhatsApp */
