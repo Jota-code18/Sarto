@@ -499,6 +499,26 @@ test.describe("financeiro: pago x vencimento, Geral com tudo e adiantamentos", (
   });
 });
 
+test.describe("anexo dentro da gaveta", () => {
+  test("cancelar a escolha não fecha a gaveta e o erro aparece por cima dela", async ({ page }) => {
+    await page.goto("/financeiro");
+    await page.getByRole("button", { name: "Novo lançamento" }).first().click();
+    const g = page.getByRole("dialog");
+    await g.getByLabel(/^Valor/).fill("123");
+    const campo = g.getByLabel("Anexar Boleto ou nota fiscal");
+    // escolha cancelada: o navegador manda "cancel", que sobe até a gaveta
+    await campo.dispatchEvent("cancel", { bubbles: true });
+    await expect(g.getByLabel(/^Valor/)).toHaveValue(/123/);
+    await campo.setInputFiles({ name: "falso.pdf", mimeType: "application/pdf", buffer: Buffer.from("<html></html>") });
+    const aviso = page.getByText(/O conteúdo não é PDF/);
+    await expect(aviso).toBeVisible();
+    // na camada de cima, depois da gaveta: quem anexa vê o motivo
+    expect(await aviso.evaluate((el) => el.closest("[popover]")?.matches(":popover-open"))).toBe(true);
+    await campo.setInputFiles({ name: "boleto.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4 teste %%EOF") });
+    await expect(g.getByRole("button", { name: "boleto.pdf" })).toBeVisible();
+  });
+});
+
 test.describe("financeiro no jeito do ERP", () => {
   test("1º aluguel dividido, baixa com multa, transferência, DRE e parcelas em cheque nas vendas", async ({ page }, info) => {
     test.skip(info.project.name !== "computador", "uma rodada basta; o celular passa em todas as telas");
