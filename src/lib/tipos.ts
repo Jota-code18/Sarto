@@ -544,7 +544,7 @@ export interface MetricaMkt {
   leadsPagos: number;
 }
 
-export interface Evento {
+interface Evento {
   id: string;
   agenda: string;
   titulo: string;
