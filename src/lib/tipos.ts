@@ -349,7 +349,17 @@ export interface Venda {
   etapa: number;
   /** coluna do quadro de pós-captação; sem ela, a coluna é a da etapa */
   coluna?: string;
-  /** finalizada na última coluna: sai do quadro e vai para Imóveis vendidos */
+  /** venda fechada na pós-captação: o card passou para o funil de contrato de venda */
+  contrato?: Feito;
+  /** coluna do funil de contrato de venda */
+  colunaContrato?: string;
+  /** quando o card entrou na coluna do funil de contrato, para o prazo de 24h */
+  entrouEm?: string;
+  /** pasta do Drive com a documentação, só https */
+  drive?: string;
+  driveEm?: Feito;
+  pareceres?: Parecer[];
+  /** finalizada na assinatura do contrato: sai do quadro e vai para Imóveis vendidos */
   finalizada?: Feito;
   desde: string;
   checklist: Checklist;
@@ -657,7 +667,7 @@ interface Usuario {
   criadoEm: Dia;
 }
 
-export type QuadroId = "captacao" | "captacaoLocacao" | "contratoLocacao" | "vendas";
+export type QuadroId = "captacao" | "captacaoLocacao" | "contratoLocacao" | "vendas" | "contratoVenda";
 export interface ColunaQuadro {
   id: string;
   nome: string;

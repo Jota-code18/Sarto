@@ -1,7 +1,8 @@
 "use client";
 import { Plus } from "lucide-react";
 import Link from "next/link";
-import { useId, useState } from "react";
+import { useState } from "react";
+import { FimDoContrato, Pareceres, PastaDrive } from "@/componentes/contrato";
 import { CAMPOS_PESSOA, Formulario, type GrupoDef } from "@/componentes/formulario";
 import { Kanban, SeletorColuna, useColunas } from "@/componentes/quadro";
 import { autoCertidoes, Botao, Cabecalho, Confirmar, Copiar, Fita, Gaveta, type ItemAuto, Itens, Nota, Selo, Vazio } from "@/componentes/ui";
@@ -17,14 +18,15 @@ import {
   driveValido,
   ETAPAS_CONTRATO,
   faltaParaContrato,
+  ITENS_AUTOMATICOS,
   parecerAtual,
+  pedidoDeDocumentos,
   podeFinalizar,
 } from "@/lib/contratacao";
 import { agora, brHora, hoje, maisMeses } from "@/lib/datas";
 import { brl, novoId } from "@/lib/formato";
-import { linkSeguro } from "@/lib/protecao";
 import { colunaDoCard } from "@/lib/quadro";
-import { pode, quemPode } from "@/lib/regras";
+import { quemPode } from "@/lib/regras";
 import { acao, useSarto } from "@/lib/store";
 import type { ContratacaoLocacao, Parte } from "@/lib/tipos";
 
@@ -65,18 +67,13 @@ const novo = (coluna: string): ContratacaoLocacao => ({
 
 /** Funil de contrato de locação: da proposta fechada à entrega das chaves */
 export default function FunilContrato() {
-  const { dados, regras, perfil } = useSarto();
+  const { dados, regras } = useSarto();
   const { salvar, remover, avisar, registrar, feito } = acao();
   const pc = useParam("c");
   const colunas = useColunas("contratoLocacao");
   const cards = dados.contratacoes.map((c) => ({ ...novo(""), ...c }));
   const [ed, setEd] = useState<ContratacaoLocacao | null>(() => cards.find((c) => c.id === pc) ?? null);
   const [apaga, setApaga] = useState(false);
-  const [obs, setObs] = useState("");
-  const [drive, setDrive] = useState("");
-  const idObs = useId();
-  const idDrive = useId();
-  const juridico = pode(perfil, "parecer");
   const existe = !!ed && dados.contratacoes.some((c) => c.id === ed.id);
   const nomeColuna = (id: string) => colunas.find((c) => c.id === colunaDoCard(colunas, id))?.nome ?? "";
 
@@ -117,22 +114,21 @@ export default function FunilContrato() {
     registrar("Locação", `${c.imovel} foi para ${nomeColuna(coluna).toLowerCase()}`);
   };
 
-  const parecerDo = (aceita: boolean) => {
-    if (!ed) return;
+  const parecerDo = (aceita: boolean, obs: string) => {
+    if (!ed) return false;
     const n = darParecer(ed, aceita, obs, feito());
-    if (!n) return avisar("Para recusar, escreva o que precisa ser feito.", "erro");
+    if (!n) {
+      avisar("Para recusar, escreva o que precisa ser feito.", "erro");
+      return false;
+    }
     gravar(n);
-    setObs("");
     registrar("Jurídico", `${aceita ? "aceitou" : "recusou"} a documentação de ${ed.imovel}${aceita ? "" : `: ${n.pareceres[n.pareceres.length - 1].obs}`}`);
     avisar(aceita ? "Documentação aceita" : "Documentação recusada. O card mostra o que precisa ser feito.");
+    return true;
   };
 
-  const ligarDrive = () => {
-    if (!ed) return;
-    if (!driveValido(drive)) return avisar("Use o link da pasta, começando com https://", "erro");
-    gravar({ ...ed, drive: drive.trim(), driveEm: feito() });
-    setDrive("");
-    avisar("Pasta do Drive ligada");
+  const ligarDrive = (drive: string) => {
+    if (ed) gravar({ ...ed, drive, driveEm: feito() });
   };
 
   const ativar = () => {
@@ -282,31 +278,17 @@ export default function FunilContrato() {
                 {nomeColuna(ed.coluna)} passou do prazo de {regras.prazoAnaliseHoras}h (entrou em {brHora(ed.entrouEm)}).
               </Nota>
             )}
-            {existe &&
-              (fim.mostra ? (
-                <div className="space-y-3 rounded-[var(--radius-cartao)] bg-linho p-4">
-                  {fim.pode ? (
-                    <p className="text-[13px]">Contrato assinado. Ao ativar, garantia, vistoria e chaves que faltarem vão para o checklist do contrato.</p>
-                  ) : (
-                    <div className="text-[13px]">
-                      <p className="font-medium">Para ativar o contrato falta:</p>
-                      <ul className="mt-1 list-disc pl-5">
-                        {falta.map((x) => (
-                          <li key={x}>{x}</li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
-                  <Botao tom="cheio" disabled={!fim.pode} onClick={ativar}>
-                    Ativar contrato
-                  </Botao>
-                </div>
-              ) : (
-                <p className="text-[13px] text-cinza">
-                  Ativar contrato aparece a partir da coluna {nomeColuna(COLUNA_ASSINATURA) || "de assinatura"}, com o contrato assinado.
-                  {falta.length > 0 && ` Até lá falta ${falta.length === 1 ? "1 item" : `${falta.length} itens`}.`}
-                </p>
-              ))}
+            {existe && (
+              <FimDoContrato
+                {...fim}
+                falta={falta}
+                acao="Ativar contrato"
+                para="ativar o contrato"
+                coluna={nomeColuna(COLUNA_ASSINATURA)}
+                pronto="Contrato assinado. Ao ativar, garantia, vistoria e chaves que faltarem vão para o checklist do contrato."
+                onFinalizar={ativar}
+              />
+            )}
             <Fita parte={feitos} total={total} rotulo="Checklist" />
             {ETAPAS_CONTRATO.map((e) => (
               <div key={e.id}>
@@ -314,11 +296,8 @@ export default function FunilContrato() {
                   <h3 className="text-[13px] font-semibold uppercase tracking-wide">{e.nome}</h3>
                   {e.id === "documentacao" && (
                     <span className="flex flex-wrap gap-2">
-                      <Copiar
-                        texto={`Olá, ${ed.inquilino.nome.split(" ")[0] || "tudo bem"}. Para o contrato do imóvel ${ed.imovel}, preciso de: RG ou CNH, CPF, comprovante de endereço, comprovante de renda dos últimos 3 meses e certidão de estado civil${ed.garantia === "Fiador" ? ", e os mesmos documentos do fiador com a matrícula de um imóvel dele" : ""}.`}
-                      >
-                        Copiar pedido
-                      </Copiar>
+                      <Copiar texto={pedidoDeDocumentos("inquilino", ed.inquilino.nome, ed.imovel, ed.garantia)}>Copiar pedido ao inquilino</Copiar>
+                      <Copiar texto={pedidoDeDocumentos("proprietario", ed.proprietario.nome, ed.imovel)}>Copiar pedido ao proprietário</Copiar>
                       <Botao pequeno disabled={!ed.inquilino.nome} onClick={dossie}>
                         Consultas e certidões
                       </Botao>
@@ -330,73 +309,11 @@ export default function FunilContrato() {
                   check={check}
                   auto={auto}
                   onMuda={(n) => {
-                    const { drive: _d, parecer: _p, certidoes: _c, ...resto } = n;
-                    setEd({ ...ed, checklist: resto });
+                    setEd({ ...ed, checklist: Object.fromEntries(Object.entries(n).filter(([k]) => !ITENS_AUTOMATICOS.includes(k))) });
                   }}
                 />
-                {e.id === "drive" && (
-                  <div className="mt-2 space-y-2">
-                    {linkSeguro(ed.drive) && (
-                      <a
-                        href={linkSeguro(ed.drive)}
-                        target="_blank"
-                        rel="noreferrer noopener"
-                        className="inline-flex min-h-11 items-center text-[13px] underline underline-offset-4"
-                      >
-                        Abrir a pasta da documentação
-                      </a>
-                    )}
-                    <label htmlFor={idDrive} className="block text-[12px] font-medium">
-                      {ed.drive ? "Trocar o link da pasta" : "Link da pasta no Drive"}
-                    </label>
-                    <div className="flex flex-wrap gap-2">
-                      <input
-                        id={idDrive}
-                        className="campo min-w-0 flex-1"
-                        inputMode="url"
-                        placeholder="https://drive.google.com/..."
-                        value={drive}
-                        onChange={(x) => setDrive(x.target.value)}
-                      />
-                      <Botao pequeno disabled={!drive.trim()} onClick={ligarDrive}>
-                        Ligar pasta
-                      </Botao>
-                    </div>
-                  </div>
-                )}
-                {e.id === "analise" && (
-                  <div className="mt-2 space-y-3">
-                    {ed.pareceres.length > 0 && (
-                      <ul className="space-y-2 text-[13px]">
-                        {[...ed.pareceres].reverse().map((p) => (
-                          <li key={`${p.em}${p.por}${p.aceita}`} className="rounded-xl border border-linha px-3 py-2">
-                            <Selo tom={p.aceita ? "ok" : "erro"}>{p.aceita ? "Aceita" : "Recusada"}</Selo>{" "}
-                            <span className="text-cinza">
-                              {p.por}, {brHora(p.em)}
-                            </span>
-                            {p.obs && <p className="mt-1">{p.obs}</p>}
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                    {juridico ? (
-                      <div className="space-y-2">
-                        <label htmlFor={idObs} className="block text-[12px] font-medium">
-                          Observações do jurídico (obrigatório para recusar)
-                        </label>
-                        <textarea id={idObs} className="campo" rows={3} value={obs} onChange={(x) => setObs(x.target.value)} />
-                        <div className="flex flex-wrap gap-2">
-                          <Botao tom="cheio" onClick={() => parecerDo(true)}>
-                            Aceitar documentação
-                          </Botao>
-                          <Botao onClick={() => parecerDo(false)}>Recusar documentação</Botao>
-                        </div>
-                      </div>
-                    ) : (
-                      <p className="text-[12px] text-cinza">Quem dá o parecer: {quemPode("parecer")}.</p>
-                    )}
-                  </div>
-                )}
+                {e.id === "drive" && <PastaDrive link={ed.drive} onLigar={ligarDrive} />}
+                {e.id === "analise" && <Pareceres pareceres={ed.pareceres} onParecer={parecerDo} />}
               </div>
             ))}
             <Formulario grupos={GRUPOS} valor={ed} onMuda={setEd} />

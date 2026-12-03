@@ -13,10 +13,11 @@ export const QUADROS: Record<QuadroId, { nome: string; finalizar: string }> = {
   captacao: { nome: "Captação", finalizar: "Registrar captação" },
   captacaoLocacao: { nome: "Captação de locação", finalizar: "Imóvel no ar" },
   contratoLocacao: { nome: "Funil de contrato de locação", finalizar: "Ativar contrato" },
-  vendas: { nome: "Pós-captação", finalizar: "Finalizar venda" },
+  vendas: { nome: "Pós-captação", finalizar: "Venda fechada" },
+  contratoVenda: { nome: "Funil de contrato de venda", finalizar: "Finalizar venda" },
 };
 
-/** Colunas antes da venda fechada, no quadro de pós-captação */
+/** Pós-captação: do anúncio à proposta. A venda fechada segue no funil de contrato de venda. */
 const ANTES_DA_VENDA: ColunaQuadro[] = [
   { id: "anunciado", nome: "Anunciado" },
   { id: "visitas", nome: "Visitas" },
@@ -27,8 +28,8 @@ export const COLUNAS_PADRAO: Record<QuadroId, ColunaQuadro[]> = {
   captacao: ETAPAS_CAPTACAO.map((e) => ({ id: e.id, nome: e.nome })),
   captacaoLocacao: ETAPAS_FUNIL.map((e) => ({ id: e.id, nome: e.nome })),
   contratoLocacao: ETAPAS_CONTRATO.map((e) => ({ id: e.id, nome: e.nome })),
-  // as etapas antigas da venda viram colunas com o número como id: a venda já gravada cai na dela
-  vendas: [...ANTES_DA_VENDA, ...ETAPAS_VENDA.map((e) => ({ id: String(e.n), nome: e.nome }))],
+  vendas: ANTES_DA_VENDA,
+  contratoVenda: ETAPAS_VENDA.map((e) => ({ id: e.id, nome: e.nome })),
 };
 
 export function colunasDe(quadros: ColunasDoQuadro[], id: QuadroId): ColunaQuadro[] {

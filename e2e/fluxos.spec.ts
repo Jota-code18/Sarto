@@ -488,7 +488,23 @@ test.describe("funil de contrato de locação", () => {
         noAr: f,
       });
       // card já assinado, com a documentação aceita e as certidões dispensadas
-      const itens = ["proposta", "pedido", "docs_inquilino", "docs_garantia", "docs_imovel", "minuta", "conferido", "enviado", "assinado", "vistoria_agendada"];
+      const itens = [
+        "proposta",
+        "pedido",
+        "pedido_proprietario",
+        "docs_inquilino",
+        "renda_inquilino",
+        "docs_garantia",
+        "docs_proprietario",
+        "banco_proprietario",
+        "docs_imovel",
+        "regras_imovel",
+        "minuta",
+        "conferido",
+        "enviado",
+        "assinado",
+        "vistoria_agendada",
+      ];
       d.contratacoes.push({
         id: "ctl_9",
         imovel: "Casa assinada",
@@ -575,6 +591,71 @@ test.describe("funil de contrato de locação", () => {
     await expect(g.getByRole("checkbox", { name: "Chaves entregues" })).toBeDisabled();
     await g.getByRole("checkbox", { name: "Vistoria de entrada com laudo" }).check();
     await expect(g.getByRole("checkbox", { name: "Chaves entregues" })).toBeEnabled();
+  });
+});
+
+test.describe("funil de contrato de venda", () => {
+  test("proposta aceita na pós-captação abre o contrato; jurídico dá parecer; finaliza na assinatura", async ({ page }, info) => {
+    test.skip(info.project.name !== "computador", "uma rodada basta; o celular passa em todas as telas");
+    test.setTimeout(90_000);
+    await comExemplos(page);
+    const coluna = (nome: string) => page.getByRole("region", { name: nome, exact: true });
+
+    // pós-captação: fechar pede comprador, valor e corretor
+    await page.goto("/pos-venda");
+    await expect(coluna("Venda fechada")).toHaveCount(0);
+    await coluna("Visitas")
+      .getByRole("button", { name: /Ap\. 304 Ed\. Modelo/ })
+      .click();
+    let g = page.getByRole("dialog");
+    await g.getByLabel("Coluna").selectOption({ label: "Proposta" });
+    await expect(g.getByText("Para finalizar falta:")).toBeVisible();
+    await expect(g.getByRole("button", { name: "Venda fechada" })).toBeDisabled();
+    await g.getByRole("tab", { name: "Negociação" }).click();
+    await g.getByRole("group", { name: "Comprador" }).getByRole("textbox", { name: /^Nome/ }).fill("Gilda Compradora");
+    await g.getByLabel("Valor da venda").fill("650000");
+    await g.getByLabel("Corretor").selectOption({ index: 1 });
+    await g.getByRole("button", { name: "Salvar", exact: true }).click();
+    await g.getByRole("button", { name: "Venda fechada" }).click();
+    await expect(page).toHaveURL(/\/pos-venda\/contrato\?v=vd_5/);
+    await expect(coluna("Venda fechada").getByRole("button", { name: /Ap\. 304 Ed\. Modelo/ })).toBeVisible();
+
+    // o card abre direto no funil de contrato: pedido de documentos e a pasta do Drive só com https
+    g = page.getByRole("dialog");
+    await expect(g.getByRole("heading", { name: "Ap. 304 Ed. Modelo" })).toBeVisible();
+    await expect(g.getByRole("button", { name: "Copiar pedido ao vendedor" })).toBeVisible();
+    await expect(g.getByRole("button", { name: "Copiar pedido ao comprador" })).toBeVisible();
+    await g.getByLabel("Link da pasta no Drive").fill("javascript:alert(1)");
+    await g.getByRole("button", { name: "Ligar pasta" }).click();
+    await expect(page.getByText("Use o link da pasta, começando com https://")).toBeVisible();
+    await g.getByLabel("Link da pasta no Drive").fill("https://drive.google.com/drive/folders/venda");
+    await g.getByRole("button", { name: "Ligar pasta" }).click();
+    await expect(g.getByRole("checkbox", { name: "Pasta do Drive ligada ao card" })).toBeChecked();
+    await expect(g.getByRole("button", { name: "Aceitar documentação" })).toHaveCount(0);
+    await g.getByRole("button", { name: "Fechar" }).click();
+
+    // jurídico recusa com observação e depois aceita
+    await page.getByLabel("Usando como").filter({ visible: true }).selectOption({ value: "p:juridico" });
+    await page.goto("/pos-venda/contrato?v=vd_5");
+    g = page.getByRole("dialog");
+    await g.getByRole("button", { name: "Recusar documentação" }).click();
+    await expect(page.getByText("Para recusar, escreva o que precisa ser feito.")).toBeVisible();
+    await g.getByLabel(/^Observações do jurídico/).fill("Falta a matrícula atualizada");
+    await g.getByRole("button", { name: "Recusar documentação" }).click();
+    await expect(g.getByText("Falta a matrícula atualizada")).toBeVisible();
+    await g.getByRole("button", { name: "Aceitar documentação" }).click();
+    await expect(g.getByRole("checkbox", { name: "Documentação aceita pelo jurídico" })).toBeChecked();
+    await g.getByRole("button", { name: "Fechar" }).click();
+
+    // a venda assinada finaliza e vai para Imóveis vendidos
+    await page.getByLabel("Usando como").filter({ visible: true }).selectOption({ value: "p:socios" });
+    await page.goto("/pos-venda/contrato");
+    await coluna("Contrato enviado para assinatura")
+      .getByRole("button", { name: /Ap\. 1101 Ed\. Horizonte/ })
+      .click();
+    g = page.getByRole("dialog");
+    await expect(g.getByRole("button", { name: "Finalizar venda" })).toBeVisible();
+    await expect(g.getByText("Pix na conta da Sarto")).toBeVisible();
   });
 });
 
@@ -711,10 +792,11 @@ test.describe("quadros", () => {
     await page.goto("/pos-venda");
     await expect(coluna("Anunciado").getByRole("button", { name: /Casa pronta para registrar/ })).toBeVisible();
 
-    // venda fora da última coluna não finaliza; a finalizada está em Imóveis vendidos
+    // venda antes da assinatura não finaliza; a finalizada está em Imóveis vendidos
+    await page.goto("/pos-venda/contrato");
     await page.getByRole("button", { name: /Casa Residencial Exemplo/ }).click();
-    await expect(page.getByText(/^Finalizar venda fica na coluna Banco e cartório/)).toBeVisible();
-    await page.getByRole("dialog").getByLabel("Coluna").selectOption({ label: "Banco e cartório" });
+    await expect(page.getByText(/^Finalizar venda aparece a partir da coluna Contrato enviado para assinatura/)).toBeVisible();
+    await page.getByRole("dialog").getByLabel("Coluna").selectOption({ label: "Contrato enviado para assinatura" });
     await expect(page.getByRole("dialog").getByRole("button", { name: "Finalizar venda" })).toBeDisabled();
     await expect(page.getByRole("dialog").getByText("Comprador", { exact: true })).toHaveCount(0);
     await expect(page.getByRole("dialog").getByText("Nenhuma minuta liberada pela Gabi")).toBeVisible();

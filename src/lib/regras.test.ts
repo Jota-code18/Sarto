@@ -296,14 +296,16 @@ describe("pós-venda", () => {
     expect(d.linhas.at(-1)).toMatchObject({ nome: "Ana", pct: 65 });
     expect(dividirComissao(venda({ participantes: [{ nome: "X", papel: "", pct: 90 }] }), REGRAS, "").valido).toBe(false);
   });
-  it("só finaliza com as partes, o checklist inteiro, o parecer, a minuta e a comissão", () => {
+  it("finaliza na assinatura: as partes, o checklist até a assinatura, Drive, parecer, dossiê e minuta", () => {
     const tudo = Object.fromEntries(itensDaVenda(venda()).map((i) => [i.id, ok]));
     const pronta = venda({
       corretorId: "c1",
       vendedor: { nome: "Dono", doc: "", tel: "", email: "" },
       comprador: { nome: "Quem compra", doc: "", tel: "", email: "" },
       checklist: tudo,
-      comissaoStatus: "lancada",
+      drive: "https://drive.google.com/x",
+      driveEm: ok,
+      pareceres: [{ ...ok, aceita: true, obs: "" }],
     });
     const emDia: Certidao = { id: "c1", parteId: "p1", tipo: "cndt", status: "emitida", validade: "2099-01-01", arquivo: "pdf-1" };
     const ds = { id: "", titulo: "", origem: "venda" as const, partes: [], certidoes: [emDia], parecer: "", risco: "liberado" as const, criadoEm: "" };
@@ -314,16 +316,23 @@ describe("pós-venda", () => {
     // certidão sem o PDF guardado não vale, mesmo com o item marcado à mão
     expect(pendenciasVenda(pronta, { ...ds, certidoes: [{ ...emDia, arquivo: undefined }] }, true)).toEqual(["Certidões em dia: 0 de 1 em dia"]);
     expect(pendenciasVenda(pronta, ds, false)).toEqual(["Nenhuma minuta liberada pela Gabi"]);
-    expect(pendenciasVenda({ ...pronta, comissaoStatus: "aprovada" }, ds, true)).toEqual(["Comissão ainda não foi aprovada e lançada"]);
+    // pagamento, comissão e cartório ficam para depois da assinatura
+    const semPosAssinatura = { ...pronta, checklist: { ...tudo, pix: undefined, lancada: undefined, escritura: undefined } } as Venda;
+    expect(pendenciasVenda({ ...semPosAssinatura, comissaoStatus: "calcular" }, ds, true)).toEqual([]);
+    // Drive e parecer marcados à mão não valem: quem marca é o painel
+    expect(pendenciasVenda({ ...pronta, drive: "", pareceres: [{ ...ok, aceita: false, obs: "falta" }] }, ds, true)).toEqual([
+      "Pasta do Drive ligada ao card",
+      "Documentação aceita pelo jurídico",
+    ]);
   });
   it("crédito só é exigido no financiado; a etapa é o primeiro grupo aberto", () => {
     expect(itensDaVenda(venda()).some((i) => i.id === "credito")).toBe(false);
     expect(itensDaVenda(venda({ forma: "financiado" })).some((i) => i.id === "credito")).toBe(true);
     expect(etapaDaVenda(venda(), {})).toBe(1);
     const tudo = Object.fromEntries(itensDaVenda(venda()).map((i) => [i.id, ok]));
-    expect(etapaDaVenda(venda(), tudo)).toBe(7);
-    expect(etapaDaVenda(venda(), { ...tudo, clicksign: undefined })).toBe(5);
-    expect(etapaDaVenda(venda({ forma: "financiado" }), tudo)).toBe(7);
+    expect(etapaDaVenda(venda(), tudo)).toBe(10);
+    expect(etapaDaVenda(venda(), { ...tudo, clicksign: undefined })).toBe(8);
+    expect(etapaDaVenda(venda({ forma: "financiado" }), tudo)).toBe(10);
   });
   it("prazo do Pix de 24h", () => {
     const t = Date.parse("2026-11-24T12:00:00Z");

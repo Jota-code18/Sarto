@@ -7,7 +7,7 @@ import { br } from "@/lib/datas";
 import { baixarArquivo, brl, brlCurto, csv, semAcento } from "@/lib/formato";
 import { useSarto } from "@/lib/store";
 
-/** Vendas finalizadas no quadro de pós-captação */
+/** Vendas finalizadas na assinatura, no funil de contrato de venda */
 export default function Vendidos() {
   const { dados } = useSarto();
   const [busca, setBusca] = useState("");
@@ -30,8 +30,12 @@ export default function Vendidos() {
 
   return (
     <>
-      <Cabecalho area="JURÍDICO VENDIDOS" titulo="Imóveis vendidos" texto="Vendas finalizadas na última coluna do quadro de pós-captação.">
-        <Link className="inline-flex min-h-10 items-center underline underline-offset-4" href="/pos-venda">
+      <Cabecalho
+        area="JURÍDICO VENDIDOS"
+        titulo="Imóveis vendidos"
+        texto="Vendas finalizadas na assinatura, no funil de contrato de venda. Pagamento, comissão e cartório seguem no card."
+      >
+        <Link className="inline-flex min-h-10 items-center underline underline-offset-4" href="/pos-venda/contrato">
           Abrir o quadro
         </Link>
         <Botao disabled={!lista.length} onClick={exportar}>
@@ -50,7 +54,9 @@ export default function Vendidos() {
         </div>
       )}
       {lista.length === 0 ? (
-        <Vazio>{busca ? "Nenhuma venda com essa busca." : "Nenhum imóvel vendido ainda. A venda entra aqui quando é finalizada na última coluna do quadro de pós-captação."}</Vazio>
+        <Vazio>
+          {busca ? "Nenhuma venda com essa busca." : "Nenhum imóvel vendido ainda. A venda entra aqui quando é finalizada na assinatura, no funil de contrato de venda."}
+        </Vazio>
       ) : (
         <Tabela>
           <thead>
@@ -68,7 +74,7 @@ export default function Vendidos() {
             {lista.map((v) => (
               <tr key={v.id}>
                 <td>
-                  <Link href={`/pos-venda?v=${v.id}`} className="inline-flex min-h-11 items-center font-medium underline-offset-4 hover:underline">
+                  <Link href={`/pos-venda/contrato?v=${v.id}`} className="inline-flex min-h-11 items-center font-medium underline-offset-4 hover:underline">
                     {v.imovel}
                   </Link>
                 </td>

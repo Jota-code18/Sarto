@@ -1,66 +1,86 @@
 import { cobrarCertidoes } from "./certidoes";
 import { br, diasEntre, hoje, porExtenso } from "./datas";
 import { arred, brl, mascaraDoc, valorExtenso } from "./formato";
+import { COLUNA_ASSINATURA, checklistDoCard, type EtapaContrato } from "./contratacao";
 import type { Checklist, Contrato, Dossie, Participante, Regras, Venda } from "./tipos";
 
-export const ETAPAS_VENDA: {
-  n: number;
-  nome: string;
-  quem: string;
-  /** doc: true pede o arquivo (anexo na venda) */
-  itens: { id: string; nome: string; doc?: boolean }[];
-}[] = [
+/**
+ * Funil de contrato de venda (issue #79): da venda fechada ao cartório, no mesmo desenho do
+ * funil de contrato de locação. A venda finaliza na assinatura; pagamento, comissão e cartório
+ * continuam no card depois, em Imóveis vendidos.
+ */
+export const ETAPAS_VENDA: (EtapaContrato & { n: number; quem: string })[] = [
   {
     n: 1,
+    id: "fechada",
     nome: "Venda fechada",
     quem: "Corretor",
     itens: [
       { id: "dados", nome: "Dados da negociação preenchidos" },
-      { id: "docs_vendedor", nome: "Documentos do vendedor", doc: true },
-      { id: "docs_comprador", nome: "Documentos do comprador", doc: true },
-    ],
-  },
-  { n: 2, nome: "Resumo", quem: "Igor", itens: [{ id: "resumo", nome: "Resumo da negociação enviado à Gabi" }] },
-  {
-    n: 3,
-    nome: "Certidões",
-    quem: "Jurídico",
-    itens: [
-      { id: "certidoes", nome: "Certidões em dia" },
-      { id: "parecer", nome: "Dossiê com parecer da Gabi" },
+      { id: "resumo", nome: "Resumo da negociação enviado ao jurídico" },
     ],
   },
   {
-    n: 4,
-    nome: "Minuta",
-    quem: "Gabi",
-    itens: [
-      { id: "minuta", nome: "Minuta redigida" },
-      { id: "revisada", nome: "Minuta revisada e liberada pela Gabi" },
-    ],
-  },
-  {
-    n: 5,
-    nome: "Assinatura",
+    n: 2,
+    id: "documentacao",
+    nome: "Solicitando documentação",
     quem: "Igor",
     itens: [
-      { id: "clicksign", nome: "Contrato no ClickSign" },
-      { id: "assinado", nome: "Assinado por todos", doc: true },
-      { id: "pix", nome: "Pix na conta da Sarto" },
+      { id: "pedido_vendedor", nome: "Pedido de documentos enviado ao vendedor" },
+      { id: "pedido_comprador", nome: "Pedido de documentos enviado ao comprador" },
     ],
   },
   {
+    n: 3,
+    id: "completa",
+    nome: "Documentação completa",
+    quem: "Igor",
+    itens: [
+      { id: "docs_vendedor", nome: "Documentos do vendedor", doc: true },
+      { id: "docs_comprador", nome: "Documentos do comprador", doc: true },
+      { id: "docs_imovel", nome: "Matrícula atualizada, IPTU e débitos do imóvel", doc: true },
+      { id: "certidoes", nome: "Certidões em dia" },
+    ],
+  },
+  { n: 4, id: "drive", nome: "Documentação no Drive para análise jurídica", quem: "Igor", itens: [{ id: "drive", nome: "Pasta do Drive ligada ao card" }] },
+  { n: 5, id: "analise", nome: "Análise jurídica (24h)", quem: "Jurídico", prazo: "analise", itens: [{ id: "parecer", nome: "Documentação aceita pelo jurídico" }] },
+  {
     n: 6,
-    nome: "Comissão",
+    id: "minuta",
+    nome: "Minuta em confecção jurídica (24h)",
+    quem: "Jurídico",
+    prazo: "analise",
+    itens: [
+      { id: "minuta", nome: "Minuta redigida" },
+      { id: "revisada", nome: "Minuta revisada e liberada pelo jurídico" },
+    ],
+  },
+  { n: 7, id: "conferencia", nome: "Contrato em conferência final", quem: "Igor", itens: [{ id: "conferido", nome: "Valores, prazos, partes e condições conferidos" }] },
+  {
+    n: 8,
+    id: COLUNA_ASSINATURA,
+    nome: "Contrato enviado para assinatura",
+    quem: "Igor",
+    itens: [
+      { id: "clicksign", nome: "Contrato enviado pelo ClickSign" },
+      { id: "assinado", nome: "Assinado por todos", doc: true },
+    ],
+  },
+  {
+    n: 9,
+    id: "pagamento",
+    nome: "Pagamento e comissão",
     quem: "Igor e Pedro",
     itens: [
+      { id: "pix", nome: "Pix na conta da Sarto" },
       { id: "relatorio", nome: "Relatório de comissão" },
       { id: "ok", nome: "OK do Pedro" },
       { id: "lancada", nome: "Lançada pela Verônica" },
     ],
   },
   {
-    n: 7,
+    n: 10,
+    id: "cartorio",
     nome: "Banco e cartório",
     quem: "Operacional",
     itens: [
@@ -71,6 +91,20 @@ export const ETAPAS_VENDA: {
     ],
   },
 ];
+/** Até a assinatura tudo precisa estar pronto para finalizar a venda */
+const ATE_ASSINATURA = ETAPAS_VENDA.filter((e) => e.n <= (ETAPAS_VENDA.find((x) => x.id === COLUNA_ASSINATURA)?.n ?? 0));
+
+/** A venda está no funil de contrato (e não mais na pós-captação) */
+export const emContrato = (v: Pick<Venda, "contrato" | "coluna">) => !!v.contrato || !v.coluna || /^\d+$/.test(v.coluna);
+
+/** Para fechar a venda na pós-captação: o imóvel, o comprador, o valor e o corretor */
+export function faltaParaFechar(v: Venda): string[] {
+  const p: string[] = [];
+  if (!v.comprador.nome.trim()) p.push("Comprador");
+  if (!v.valor) p.push("Valor da venda");
+  if (!v.corretorId) p.push("Corretor");
+  return p;
+}
 
 type Grupo = (typeof ETAPAS_VENDA)[number];
 /** Itens de um grupo do checklist; crédito aprovado só vale no financiado */
@@ -83,8 +117,9 @@ export function etapaDaVenda(v: Pick<Venda, "forma">, check: Checklist): number 
 }
 
 /**
- * Tudo o que falta para finalizar a venda: as partes, o checklist inteiro, o parecer da Gabi,
- * a minuta liberada e a comissão lançada. Não trava a coluna do quadro, só o fim.
+ * Tudo o que falta para finalizar a venda na assinatura: as partes, o checklist até a assinatura
+ * (com Drive e parecer marcados pelo painel), o dossiê e a minuta liberada. Pagamento, comissão
+ * e cartório continuam no card depois. Não trava a coluna do quadro, só o fim.
  */
 export function pendenciasVenda(v: Venda, dossie: Dossie | undefined, minutaLiberada: boolean): string[] {
   const p: string[] = [];
@@ -93,17 +128,17 @@ export function pendenciasVenda(v: Venda, dossie: Dossie | undefined, minutaLibe
   if (!v.comprador.nome.trim()) p.push("Comprador");
   if (!v.valor) p.push("Valor da venda");
   const cert = cobrarCertidoes(dossie);
-  for (const i of itensDaVenda(v)) {
+  const check = checklistDoCard(v);
+  for (const i of ATE_ASSINATURA.flatMap((e) => itensDoGrupo(v, e))) {
     // o item de certidões é do painel: cada certidão com o PDF guardado e dentro da validade
     if (i.id === "certidoes") {
       if (dossie && !cert.pronto) p.push(`${i.nome}: ${cert.texto}`);
-    } else if (!v.checklist[i.id]) p.push(i.nome);
+    } else if (!check[i.id]) p.push(i.nome);
   }
   if (!dossie) p.push("Dossiê de certidões não foi aberto");
   else if (dossie.risco === "a_analisar") p.push("A Gabi ainda não deu parecer no dossiê");
   else if (dossie.risco === "travado") p.push("Dossiê travado pela Gabi");
   if (!minutaLiberada) p.push("Nenhuma minuta liberada pela Gabi");
-  if (v.comissaoStatus !== "lancada") p.push("Comissão ainda não foi aprovada e lançada");
   return p;
 }
 
