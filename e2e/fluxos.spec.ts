@@ -545,6 +545,18 @@ test.describe("financeiro: editar tudo e quem é quem (issue #97)", () => {
     await expect(page.getByRole("row").filter({ hasText: "Recebedor da comissão" })).toHaveCount(0);
     await page.getByLabel("O que Dono do imóvel de teste é").selectOption({ label: "Não: proprietário" });
     await expect(page.getByRole("row").filter({ hasText: "Dono do imóvel de teste" })).toHaveCount(0);
+    // corretor com outro nome no cadastro: escolhido na lista, as contas passam para ele
+    await page.getByRole("button", { name: "Novo lançamento" }).first().click();
+    g = page.getByRole("dialog");
+    await g.getByLabel(/^Valor/).fill("70");
+    await g.getByRole("button", { name: "Manutenção", exact: true }).click();
+    await g.getByRole("combobox", { name: /^Pagar a/ }).fill("Apelido do corretor");
+    await g.getByRole("button", { name: "Lançar", exact: true }).click();
+    await page.getByRole("tab", { name: /Fornecedores/ }).click();
+    await page.getByLabel("O que Apelido do corretor é").selectOption({ label: corretor });
+    await expect(page.getByRole("row").filter({ hasText: "Apelido do corretor" })).toHaveCount(0);
+    await page.getByRole("tab", { name: /Corretores e vendas/ }).click();
+    await expect(page.getByRole("row").filter({ hasText: corretor })).toContainText("70,00");
     await page.goto("/pessoas");
     await page.getByRole("tab", { name: /Proprietários/ }).click();
     await expect(page.getByRole("button", { name: /Dono do imóvel de teste/ })).toBeVisible();

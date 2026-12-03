@@ -762,10 +762,11 @@ export default function Financeiro() {
   };
 
   /** Quem entrou como fornecedor por engano: corretor liga as contas ao corretor; o resto troca de tipo */
-  const corrigirTipo = (p: PessoaSarto, para: QuemE) => {
+  /** para: um tipo de pessoa ou "corretor:<id>", o corretor escolhido na lista */
+  const corrigirTipo = (p: PessoaSarto, para: string) => {
     if (para === "fornecedor") return;
-    if (para === "corretor") {
-      const k = corretorPeloNome(p.nome, dados.corretores);
+    if (para.startsWith("corretor")) {
+      const k = dados.corretores.find((x) => `corretor:${x.id}` === para) ?? corretorPeloNome(p.nome, dados.corretores);
       if (!k) return avisar(`Nenhum corretor com o nome ${p.nome}. Abra a conta e escolha o corretor no campo Corretor.`, "erro");
       const ligadas = dados.contasPagar.filter((c) => c.pessoaId === p.id).map((c) => ({ ...c, pessoaId: undefined, corretorId: c.corretorId ?? k.id }));
       if (ligadas.length) varios("contasPagar", ligadas);
@@ -775,7 +776,9 @@ export default function Financeiro() {
       registrar("Financeiro", `ligou ${ligadas.length} contas de ${p.nome} ao corretor ${k.nome}`);
       return avisar(`${p.nome} agora é o corretor ${k.nome}: ${ligadas.length === 1 ? "1 conta ligada" : `${ligadas.length} contas ligadas`}.`);
     }
-    salvar("pessoas", trocarTipo(p, "fornecedor", para));
+    const tipo = QUEM_E.find((q) => q.id === para && q.id !== "corretor")?.id;
+    if (!tipo || tipo === "corretor") return;
+    salvar("pessoas", trocarTipo(p, "fornecedor", tipo));
     registrar("Pessoas", `mudou ${p.nome} de fornecedor para ${QUEM_E.find((q) => q.id === para)?.nome.toLowerCase()}`);
     avisar(`${p.nome} saiu dos fornecedores`);
   };
@@ -1251,12 +1254,23 @@ export default function Financeiro() {
                       <td className="n">{brl(pagoPorPessoa(dados.contasPagar, p, maisDias(hoje(), -365)))}</td>
                       {gravaPessoas && (
                         <td>
-                          <select className="campo w-auto" aria-label={`O que ${p.nome} é`} value="fornecedor" onChange={(e) => corrigirTipo(p, e.target.value as QuemE)}>
-                            {QUEM_E.map((q) => (
+                          <select className="campo w-auto" aria-label={`O que ${p.nome} é`} value="fornecedor" onChange={(e) => corrigirTipo(p, e.target.value)}>
+                            {QUEM_E.filter((q) => q.id !== "corretor").map((q) => (
                               <option key={q.id} value={q.id}>
                                 {q.id === "fornecedor" ? "Fornecedor" : `Não: ${q.nome.toLowerCase()}`}
                               </option>
                             ))}
+                            {dados.corretores.length > 0 && (
+                              <optgroup label="Não: é o corretor">
+                                {[...dados.corretores]
+                                  .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"))
+                                  .map((k) => (
+                                    <option key={k.id} value={`corretor:${k.id}`}>
+                                      {k.nome}
+                                    </option>
+                                  ))}
+                              </optgroup>
+                            )}
                           </select>
                         </td>
                       )}
