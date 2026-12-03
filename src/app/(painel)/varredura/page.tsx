@@ -32,7 +32,8 @@ import { baixarArquivo, brl, csv, linkWhats, mascaraTel, num, semAcento } from "
 import { linkSeguro } from "@/lib/protecao";
 import { acao, useSarto } from "@/lib/store";
 import type { Anuncio, Captacao } from "@/lib/tipos";
-import { type Grupo, melhorContato, montarGrupos, precoM2 } from "@/lib/varredura";
+import { EMPREENDIMENTOS } from "@/lib/empreendimentos";
+import { type Grupo, MODELOS, melhorContato, montarGrupos, type PedidoBusca, precoM2 } from "@/lib/varredura";
 
 const PORTAIS = ["ZAP Imóveis", "Viva Real", "OLX", "62imóveis"];
 const STATUS: Record<Anuncio["status"], string> = { abordar: "Abordar", contatado: "Contatado", captado: "Captado", descartado: "Descartado" };
@@ -70,6 +71,10 @@ export default function Varredura() {
   const [tipo, setTipo] = useState("");
   const [emp, setEmp] = useState("");
   const [negocio, setNegocio] = useState<"" | "venda" | "aluguel">("");
+  const [min, setMin] = useState("");
+  const [max, setMax] = useState("");
+  const [quartos, setQuartos] = useState("");
+  const [areaMin, setAreaMin] = useState("");
   const [ver, setVer] = useState<string | null>(null);
   const [ed, setEd] = useState<Anuncio | null>(null);
   const [limpa, setLimpa] = useState(false);
@@ -77,14 +82,11 @@ export default function Varredura() {
 
   const grupos = useMemo(() => montarGrupos(dados.anuncios, carteira, regras), [dados.anuncios, carteira, regras]);
   const st = (g: Grupo) => [g.principal, ...g.outros].find((a) => a.status !== "abordar")?.status ?? "abordar";
-  // uma lista só: primeiro o que está no padrão da Sarto, depois o restante; o que já é da Sarto fica à parte
+  // varredura aberta: tudo o que veio, ordenado pela chance de captar; quem usa filtra. O que já é da Sarto fica à parte
   const daVarredura = grupos.filter((g) => !g.sarto);
-  const noPadrao = daVarredura.filter((g) => g.noPadrao);
-  const por: Record<Aba, Grupo[]> = {
-    varredura: [...noPadrao, ...daVarredura.filter((g) => !g.noPadrao)],
-    sarto: grupos.filter((g) => g.sarto),
-  };
-  const abordar = noPadrao.filter((g) => st(g) === "abordar");
+  const por: Record<Aba, Grupo[]> = { varredura: daVarredura, sarto: grupos.filter((g) => g.sarto) };
+  const numero = (x: string) => Number(x.replace(/\D/g, "")) || 0;
+  const [vMin, vMax, qMin, aMin] = [numero(min), numero(max), numero(quartos), numero(areaMin)];
   const t = semAcento(q);
   const lista = por[aba]
     .filter((g) =>
@@ -103,11 +105,23 @@ export default function Varredura() {
     .filter((g) => !tipo || g.principal.tipo === tipo)
     .filter((g) => !emp || g.empreendimento === emp)
     .filter((g) => !negocio || (g.principal.negocio ?? "venda") === negocio)
+    .filter((g) => (!vMin || g.principal.preco >= vMin) && (!vMax || g.principal.preco <= vMax))
+    .filter((g) => (!qMin || g.principal.quartos >= qMin) && (!aMin || g.principal.area >= aMin))
     .filter((g) => !t || semAcento([g.principal, ...g.outros].map((a) => `${a.titulo} ${a.bairro} ${a.anunciante}`).join(" ")).includes(t));
-  const tipos = [...new Set(dados.anuncios.map((a) => a.tipo).filter(Boolean))].sort();
+  const tipos = [...new Set([...MODELOS, ...dados.anuncios.map((a) => a.tipo).filter(Boolean)])].sort();
+  const abordar = lista.filter((g) => st(g) === "abordar");
+  /** os mesmos filtros viram uma busca nos portais */
+  const pedido: PedidoBusca = {
+    negocio: negocio || "venda",
+    ...(tipo ? { modelo: tipo } : {}),
+    ...(emp ? { empreendimento: emp } : {}),
+    ...(vMin ? { min: vMin } : {}),
+    ...(vMax ? { max: vMax } : {}),
+  };
   const contar = (l: Grupo[], chave: (g: Grupo) => string) =>
     [...l.reduce((m, g) => m.set(chave(g), (m.get(chave(g)) ?? 0) + 1), new Map<string, number>())].map(([nome, valor]) => ({ nome, valor })).sort((a, b) => b.valor - a.valor);
-  const bairros = contar(noPadrao, (g) => g.empreendimento || "Outros");
+  const bairros = contar(lista, (g) => g.principal.bairro || "Sem bairro");
+  const contagemEmp = new Map(contar(grupos, (g) => g.empreendimento).map((x) => [x.nome, x.valor]));
   const ultima = dados.anuncios
     .map((a) => a.vistoEm)
     .sort()
@@ -129,7 +143,7 @@ export default function Varredura() {
     return `${i + 1}. ${a.titulo}${a.bairro ? `, ${a.bairro}` : ""}, ${brl(a.preco, false)}${x.motivos.length ? ` (${x.motivos.join(", ")})` : ""}${a.url ? `\n${a.url}` : ""}`;
   };
   const resumo = [
-    `Varredura de ${br(segundaDe(hoje()))}: ${abordar.length} imóveis no padrão e fora da carteira, ${abordar.filter((x) => x.novo).length} novos na semana.`,
+    `Varredura de ${br(segundaDe(hoje()))}: ${abordar.length} imóveis fora da carteira, ${abordar.filter((x) => x.novo).length} novos na semana.`,
     "",
     ...abordar.slice(0, 15).map(linha),
   ].join("\n");
@@ -139,7 +153,7 @@ export default function Varredura() {
       <Cabecalho
         area="COMERCIAL VARREDURA"
         titulo="Varredura dos portais"
-        texto="Tudo o que a varredura pegou, uma linha por imóvel. Primeiro o que está no padrão da Sarto, depois o restante. O que já é da Sarto fica à parte."
+        texto="Tudo o que a varredura pegou na cidade, uma linha por imóvel, primeiro o que tem mais chance de captar. Use os filtros para achar o que procura ou para buscar nos portais. O que já é da Sarto fica à parte."
       >
         <Copiar texto={resumo} pequeno={false}>
           Copiar lista do Igor
@@ -147,13 +161,17 @@ export default function Varredura() {
       </Cabecalho>
 
       <Numeros>
-        <Numero valor={noPadrao.length} nome="No padrão da Sarto" nota={ultima ? `última coleta ${prazo(ultima)}` : "nenhuma coleta"} />
-        <Numero valor={noPadrao.filter((x) => x.novo).length} nome="Novos na semana" />
-        <Numero valor={noPadrao.filter((x) => x.particular).length} nome="Do próprio dono" />
-        <Numero valor={noPadrao.filter((x) => x.baixou > 0).length} nome="Baixaram de preço" />
+        <Numero
+          valor={num(lista.length)}
+          nome={lista.length === por[aba].length ? "Imóveis" : "Com esses filtros"}
+          nota={ultima ? `última coleta ${prazo(ultima)}` : "nenhuma coleta"}
+        />
+        <Numero valor={lista.filter((x) => x.novo).length} nome="Novos na semana" />
+        <Numero valor={lista.filter((x) => x.particular).length} nome="Do próprio dono" />
+        <Numero valor={lista.filter((x) => x.baixou > 0).length} nome="Baixaram de preço" />
       </Numeros>
 
-      <Coleta />
+      <Coleta pedido={pedido} />
 
       <Abas
         atual={aba}
@@ -197,12 +215,43 @@ export default function Varredura() {
           onMuda={setEmp}
           opcoes={[
             { id: "", nome: "Todos os empreendimentos" },
-            ...contar(grupos, (g) => g.empreendimento)
-              .filter((x) => x.nome)
-              .map((x) => ({ id: x.nome, nome: `${x.nome} (${x.valor})` })),
+            ...[...new Set([...EMPREENDIMENTOS.map((e) => e.nome), ...contagemEmp.keys()])]
+              .filter(Boolean)
+              .sort((a, b) => a.localeCompare(b, "pt-BR"))
+              .map((x) => ({ id: x, nome: contagemEmp.get(x) ? `${x} (${contagemEmp.get(x)})` : x })),
           ]}
         />
-        <Escolha rotulo="Tipo" valor={tipo} onMuda={setTipo} opcoes={[{ id: "", nome: "Todos os tipos" }, ...tipos.map((x) => ({ id: x, nome: x }))]} />
+        <Escolha rotulo="Modelo de imóvel" valor={tipo} onMuda={setTipo} opcoes={[{ id: "", nome: "Todos os modelos" }, ...tipos.map((x) => ({ id: x, nome: x }))]} />
+        <input
+          className="campo max-sm:min-w-[44%] max-sm:flex-1 sm:w-36"
+          inputMode="numeric"
+          aria-label="Valor mínimo"
+          placeholder="Valor mín."
+          value={min}
+          onChange={(e) => setMin(e.target.value)}
+        />
+        <input
+          className="campo max-sm:min-w-[44%] max-sm:flex-1 sm:w-36"
+          inputMode="numeric"
+          aria-label="Valor máximo"
+          placeholder="Valor máx."
+          value={max}
+          onChange={(e) => setMax(e.target.value)}
+        />
+        <Escolha
+          rotulo="Quartos"
+          valor={quartos}
+          onMuda={setQuartos}
+          opcoes={[{ id: "", nome: "Quartos" }, ...["1", "2", "3", "4"].map((x) => ({ id: x, nome: `${x}+ quartos` }))]}
+        />
+        <input
+          className="campo max-sm:min-w-[44%] max-sm:flex-1 sm:w-32"
+          inputMode="numeric"
+          aria-label="Área mínima em m²"
+          placeholder="Área mín. m²"
+          value={areaMin}
+          onChange={(e) => setAreaMin(e.target.value)}
+        />
         {lista.length > 0 && (
           <Botao
             onClick={() =>
@@ -258,16 +307,8 @@ export default function Varredura() {
               <tbody>
                 {lista.slice(0, lim).map((x, i) => {
                   const a = x.principal;
-                  const comecaFora = aba === "varredura" && !x.noPadrao && (i === 0 || lista[i - 1].noPadrao);
                   return (
                     <Fragment key={x.id}>
-                      {comecaFora && (
-                        <tr>
-                          <td colSpan={6} className="bg-linho text-[13px] font-medium">
-                            Fora do padrão da Sarto ({lista.filter((y) => !y.noPadrao).length})
-                          </td>
-                        </tr>
-                      )}
                       <tr className="clica">
                         <td className="max-w-[380px]">
                           <span className="flex gap-3">
@@ -311,7 +352,7 @@ export default function Varredura() {
                                   {m}
                                 </Selo>
                               ))}
-                              {!x.novo && !x.motivos.length && <span className="text-cinza">no padrão</span>}
+                              {!x.novo && !x.motivos.length && <span className="text-cinza">—</span>}
                             </span>
                           )}
                         </td>
@@ -338,7 +379,7 @@ export default function Varredura() {
           )}
         </div>
         {aba === "varredura" && bairros.length > 2 && (
-          <Cartao titulo="Por empreendimento" className="self-start">
+          <Cartao titulo="Por bairro" className="self-start">
             <Barras dados={bairros.slice(0, 16)} />
           </Cartao>
         )}

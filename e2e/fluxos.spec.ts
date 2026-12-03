@@ -114,12 +114,16 @@ test.describe("varredura completa", () => {
     await expect(page.getByRole("tab")).toHaveText([/Da varredura/, /Já é da Sarto/]);
     await expect(page.getByRole("row").filter({ hasText: "Sobrado de teste no Anavile" }).getByLabel("Situação")).toHaveValue("captado");
     await expect(page.getByRole("button", { name: /Incluir/ })).toHaveCount(0);
-    // o que está no padrão vem antes; o restante fica abaixo
-    const linhas = await page.getByRole("row").allInnerTexts();
-    const fora = linhas.findIndex((t) => t.startsWith("Fora do padrão da Sarto"));
-    const anavile = linhas.findIndex((t) => t.includes("Sobrado de teste no Anavile"));
-    expect(anavile).toBeGreaterThan(0);
-    if (fora > 0) expect(anavile).toBeLessThan(fora);
+    // varredura aberta: quem usa filtra por valor, modelo e empreendimento
+    await expect(page.getByText(/Fora do padrão/)).toHaveCount(0);
+    await page.getByLabel("Valor mínimo").fill("999999999");
+    await expect(page.getByText("Nada com esse filtro.")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Buscar com esses filtros" })).toBeVisible();
+    await page.getByLabel("Valor mínimo").fill("");
+    await page.getByLabel("Valor máximo").fill("1.800.000");
+    await expect(page.getByRole("button", { name: "Sobrado de teste no Anavile" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Casa de teste em condomínio" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Lote no Alphavile, só o ágio" })).toBeVisible();
   });
   test("a API não devolve texto do anúncio nem dado a mais", async ({ page }, info) => {
     test.skip(info.project.name !== "computador", "uma rodada basta");
@@ -403,8 +407,6 @@ test.describe("financeiro", () => {
     await expect(page.getByRole("button", { name: "Fornecedor de energia" })).toHaveCount(0);
     await expect(page.getByText(/saiu R\$\s411/)).toBeVisible();
 
-    await page.getByRole("tab", { name: /Fornecedores/ }).click();
-    await expect(page.getByRole("row").filter({ hasText: "Fornecedor de energia" })).toContainText("R$ 321,45");
     await page.goto("/pessoas");
     await page.getByRole("tab", { name: /Fornecedores/ }).click();
     await expect(page.getByRole("button", { name: /Fornecedor de energia/ })).toBeVisible();
@@ -500,7 +502,7 @@ test.describe("financeiro: pago x vencimento, Geral com tudo e adiantamentos", (
 });
 
 test.describe("financeiro: editar tudo e quem é quem (issue #97)", () => {
-  test("lançamento pago abre inteiro, liga ao corretor e o caixa acompanha; fornecedor errado sai da aba", async ({ page }, info) => {
+  test("lançamento pago abre inteiro, liga ao corretor e o caixa acompanha", async ({ page }, info) => {
     test.skip(info.project.name !== "computador", "uma rodada basta");
     test.setTimeout(90_000);
     let corretor = "";
@@ -534,32 +536,10 @@ test.describe("financeiro: editar tudo e quem é quem (issue #97)", () => {
     await page.getByRole("tab", { name: /Corretores e vendas/ }).click();
     await expect(page.getByRole("row").filter({ hasText: corretor })).toContainText("650,00");
 
-    // quem entrou como fornecedor por engano troca de tipo e sai da aba
-    await page.getByRole("button", { name: "Novo lançamento" }).first().click();
-    g = page.getByRole("dialog");
-    await g.getByLabel(/^Valor/).fill("90");
-    await g.getByRole("button", { name: "Manutenção", exact: true }).click();
-    await g.getByRole("combobox", { name: /^Pagar a/ }).fill("Dono do imóvel de teste");
-    await g.getByRole("button", { name: "Lançar", exact: true }).click();
-    await page.getByRole("tab", { name: /Fornecedores/ }).click();
-    await expect(page.getByRole("row").filter({ hasText: "Recebedor da comissão" })).toHaveCount(0);
-    await page.getByLabel("O que Dono do imóvel de teste é").selectOption({ label: "Não: proprietário" });
-    await expect(page.getByRole("row").filter({ hasText: "Dono do imóvel de teste" })).toHaveCount(0);
-    // corretor com outro nome no cadastro: escolhido na lista, as contas passam para ele
-    await page.getByRole("button", { name: "Novo lançamento" }).first().click();
-    g = page.getByRole("dialog");
-    await g.getByLabel(/^Valor/).fill("70");
-    await g.getByRole("button", { name: "Manutenção", exact: true }).click();
-    await g.getByRole("combobox", { name: /^Pagar a/ }).fill("Apelido do corretor");
-    await g.getByRole("button", { name: "Lançar", exact: true }).click();
-    await page.getByRole("tab", { name: /Fornecedores/ }).click();
-    await page.getByLabel("O que Apelido do corretor é").selectOption({ label: corretor });
-    await expect(page.getByRole("row").filter({ hasText: "Apelido do corretor" })).toHaveCount(0);
-    await page.getByRole("tab", { name: /Corretores e vendas/ }).click();
-    await expect(page.getByRole("row").filter({ hasText: corretor })).toContainText("70,00");
+    // comissão de corretor não entra no cadastro como fornecedor
     await page.goto("/pessoas");
-    await page.getByRole("tab", { name: /Proprietários/ }).click();
-    await expect(page.getByRole("button", { name: /Dono do imóvel de teste/ })).toBeVisible();
+    await page.getByRole("tab", { name: /Fornecedores/ }).click();
+    await expect(page.getByRole("button", { name: /Recebedor da comissão/ })).toHaveCount(0);
   });
 });
 
@@ -579,6 +559,24 @@ test.describe("anexo dentro da gaveta", () => {
     // na camada de cima, depois da gaveta: quem anexa vê o motivo
     expect(await aviso.evaluate((el) => el.closest("[popover]")?.matches(":popover-open"))).toBe(true);
     await campo.setInputFiles({ name: "boleto.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4 teste %%EOF") });
+    await expect(g.getByRole("button", { name: "boleto.pdf" })).toBeVisible();
+  });
+
+  test("abrir a escolha de arquivo com o formulário rolado não deixa a gaveta branca", async ({ page }) => {
+    await page.goto("/financeiro");
+    await page.getByRole("button", { name: "Novo lançamento" }).first().click();
+    const g = page.getByRole("dialog");
+    await expect(g.getByRole("heading").first()).toBeVisible();
+    // rola o miolo até o fim, onde fica o anexo
+    await g
+      .locator(".overflow-y-auto")
+      .first()
+      .evaluate((el) => el.scrollTo(0, el.scrollHeight));
+    const escolha = page.waitForEvent("filechooser");
+    await g.getByText("Anexar arquivo").first().click();
+    await (await escolha).setFiles({ name: "boleto.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4 teste %%EOF") });
+    expect(await g.evaluate((el) => el.scrollTop)).toBe(0);
+    await expect(g.getByRole("heading").first()).toBeInViewport();
     await expect(g.getByRole("button", { name: "boleto.pdf" })).toBeVisible();
   });
 });

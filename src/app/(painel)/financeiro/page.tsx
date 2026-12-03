@@ -49,7 +49,7 @@ import {
   FORMAS_RECEBER,
   nomeConta,
   nomeParaDescontar,
-  pagoPorPessoa,
+  pagaComAtraso,
   parcelar,
   podeQuitar,
   type QuemE,
@@ -59,6 +59,7 @@ import {
   REPETE,
   repeteDe,
   resumoContas,
+  resultadoDoMes,
   resumoPorVinculo,
   SECOES,
   type Situacao,
@@ -68,15 +69,15 @@ import {
   totalDaBaixa,
 } from "@/lib/financeiro";
 import { baixarArquivo, brl, brlInteiro, csv, novoId, num, semAcento } from "@/lib/formato";
-import { corretorPeloNome, soNome, trocarTipo } from "@/lib/pessoas";
+import { corretorPeloNome, trocarTipo } from "@/lib/pessoas";
 import { pode } from "@/lib/regras";
 import { dividirPrimeiroAluguel, PRIMEIRO_ALUGUEL, repassesDoPrimeiro } from "@/lib/repasses";
 import { acao, useSarto } from "@/lib/store";
-import type { ContaPagar, Lancamento, PessoaSarto, Secao } from "@/lib/tipos";
+import type { ContaPagar, Lancamento, Secao } from "@/lib/tipos";
 import { AbaCaixa, AbaDre } from "./caixa";
 
-type Aba = "contas" | "lancamentos" | "conferencia" | "resumo" | "caixa" | "dre" | "vinculos" | "fornecedores";
-type Filtro = "abertas" | "pagar" | "receber" | "vencidas" | "pagas" | "descontar";
+type Aba = "contas" | "lancamentos" | "conferencia" | "resumo" | "caixa" | "dre" | "vinculos";
+type Filtro = "abertas" | "pagar" | "receber" | "vencidas" | "pagas" | "mes" | "descontar";
 /**
  * a conta em edição; jaPago, pagoNoDia e parcelas só existem na tela: viram baixa (ou correção
  * da data do pagamento) e parcelas ao salvar
@@ -187,12 +188,14 @@ export default function Financeiro() {
 
   const abertas = contas.filter((c) => !c.pagoEm);
   const pagasNoMes = contas.filter((c) => c.pagoEm?.startsWith(comp));
+  const doMes = resultadoDoMes(contas, comp);
   const FILTROS: { id: Filtro; nome: string; xs: ContaPagar[] }[] = [
     { id: "abertas", nome: "Em aberto", xs: abertas },
     { id: "pagar", nome: "A pagar", xs: abertas.filter((c) => tipoDe(c) === "pagar") },
     { id: "receber", nome: "A receber", xs: abertas.filter((c) => tipoDe(c) === "receber") },
     { id: "vencidas", nome: "Vencidas", xs: abertas.filter((c) => c.vencimento < h) },
     { id: "pagas", nome: `Quitadas em ${brComp(comp)}`, xs: pagasNoMes },
+    { id: "mes", nome: `Contas de ${brComp(comp)}`, xs: doMes.contas },
     { id: "descontar", nome: "A descontar", xs: aDescontar(contas) },
   ];
   const termo = semAcento(busca.trim());
@@ -761,28 +764,6 @@ export default function Financeiro() {
     );
   };
 
-  /** Quem entrou como fornecedor por engano: corretor liga as contas ao corretor; o resto troca de tipo */
-  /** para: um tipo de pessoa ou "corretor:<id>", o corretor escolhido na lista */
-  const corrigirTipo = (p: PessoaSarto, para: string) => {
-    if (para === "fornecedor") return;
-    if (para.startsWith("corretor")) {
-      const k = dados.corretores.find((x) => `corretor:${x.id}` === para) ?? corretorPeloNome(p.nome, dados.corretores);
-      if (!k) return avisar(`Nenhum corretor com o nome ${p.nome}. Abra a conta e escolha o corretor no campo Corretor.`, "erro");
-      const ligadas = dados.contasPagar.filter((c) => c.pessoaId === p.id).map((c) => ({ ...c, pessoaId: undefined, corretorId: c.corretorId ?? k.id }));
-      if (ligadas.length) varios("contasPagar", ligadas);
-      // nasceu de um lançamento e só tem o nome: sai do cadastro; com dados, só deixa de ser fornecedor
-      if (soNome(p)) remover("pessoas", p.id);
-      else salvar("pessoas", { ...p, tipos: p.tipos.filter((t) => t !== "fornecedor") });
-      registrar("Financeiro", `ligou ${ligadas.length} contas de ${p.nome} ao corretor ${k.nome}`);
-      return avisar(`${p.nome} agora é o corretor ${k.nome}: ${ligadas.length === 1 ? "1 conta ligada" : `${ligadas.length} contas ligadas`}.`);
-    }
-    const tipo = QUEM_E.find((q) => q.id === para && q.id !== "corretor")?.id;
-    if (!tipo || tipo === "corretor") return;
-    salvar("pessoas", trocarTipo(p, "fornecedor", tipo));
-    registrar("Pessoas", `mudou ${p.nome} de fornecedor para ${QUEM_E.find((q) => q.id === para)?.nome.toLowerCase()}`);
-    avisar(`${p.nome} saiu dos fornecedores`);
-  };
-
   const exportarContas = () =>
     baixarArquivo(
       `contas-${secao}-${filtro}.csv`,
@@ -898,6 +879,7 @@ export default function Financeiro() {
                       <span className="text-cinza">
                         {pagar ? "pago" : "recebido"} {br(c.pagoEm)}
                         {c.forma ? ` · ${c.forma}` : ""}
+                        {pagaComAtraso(c) && <span className="block text-[12px] text-alerta">venceu {br(c.vencimento)}, com atraso</span>}
                       </span>
                     ) : (
                       <>
@@ -1019,12 +1001,12 @@ export default function Financeiro() {
       )}
       <Numeros>
         <Numero
-          valor={brlInteiro(resumo.receber.total)}
+          valor={<span className="text-ok">{brlInteiro(resumo.receber.total)}</span>}
           nome="A receber"
           nota={resumo.receber.nVencido ? `vencido ${brl(resumo.receber.vencido, false)} (${resumo.receber.nVencido})` : "nada vencido"}
         />
         <Numero
-          valor={brlInteiro(resumo.pagar.total)}
+          valor={<span className="text-erro">{brlInteiro(resumo.pagar.total)}</span>}
           nome="A pagar"
           nota={resumo.pagar.nVencido ? `vencido ${brl(resumo.pagar.vencido, false)} (${resumo.pagar.nVencido})` : "nada vencido"}
         />
@@ -1033,10 +1015,22 @@ export default function Financeiro() {
           nome="Próximos 7 dias"
           nota={`entra ${brl(resumo.semana.entra, false)} · sai ${brl(resumo.semana.sai, false)}`}
         />
-        <Numero valor={brlInteiro(ent - sai)} nome={`Resultado de ${brComp(comp)}`} nota={`entrou ${brl(ent, false)} · saiu ${brl(sai, false)}`} />
+        <Numero
+          valor={<span className={ent - sai < 0 ? "text-erro" : "text-ok"}>{brlInteiro(ent - sai)}</span>}
+          nome={`Caixa de ${brComp(comp)}`}
+          nota={
+            <>
+              entrou {brl(ent, false)} · saiu {brl(sai, false)}
+              <span className="block">
+                contas do mês {brl(doMes.resultado, false)}
+                {doMes.emAberto ? ` (${doMes.emAberto} em aberto)` : ""}
+              </span>
+            </>
+          }
+        />
       </Numeros>
       <p className="-mt-4 mb-6 text-[13px] text-cinza">
-        Hoje: receber <b className="text-carvao">{brl(resumo.hoje.receber)}</b> · pagar <b className="text-carvao">{brl(resumo.hoje.pagar)}</b>
+        Hoje: receber <b className="text-ok">{brl(resumo.hoje.receber)}</b> · pagar <b className="text-erro">{brl(resumo.hoje.pagar)}</b>
       </p>
       <Abas
         atual={aba}
@@ -1049,7 +1043,6 @@ export default function Financeiro() {
           { id: "caixa", nome: "Caixa" },
           { id: "dre", nome: "DRE" },
           { id: "vinculos", nome: "Corretores e vendas" },
-          { id: "fornecedores", nome: "Fornecedores", n: fornecedores.length },
         ]}
       />
       {aba === "contas" && tabelaContas()}
@@ -1122,7 +1115,7 @@ export default function Financeiro() {
                       <span className="block text-[12px] text-cinza">{l.origem === "extrato" ? (l.contaId ? "extrato, conferido com conta" : "extrato") : l.origem}</span>
                     </td>
                     <td>{l.categoria || "Sem categoria"}</td>
-                    <td className="n font-medium">{brl(l.valor)}</td>
+                    <td className={cx("n font-medium", l.valor < 0 ? "text-erro" : "text-ok")}>{brl(l.valor)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -1203,7 +1196,7 @@ export default function Financeiro() {
                             {br(l.data)} · {l.descricao} <span className="text-cinza">({l.categoria || "sem categoria"})</span>
                           </span>
                           <span className="flex items-center gap-2">
-                            <b>{brl(l.valor)}</b>
+                            <b className={l.valor < 0 ? "text-erro" : "text-ok"}>{brl(l.valor)}</b>
                             <Botao pequeno onClick={() => setLa({ ...l, valor: Math.abs(l.valor), sai: l.valor < 0 })}>
                               Categoria
                             </Botao>
@@ -1221,67 +1214,6 @@ export default function Financeiro() {
         </div>
       )}
       {aba === "vinculos" && <Vinculos contas={contas} nomeCorretor={nomeCorretor} nomeVenda={nomeVenda} nomeContrato={nomeContrato} />}
-      {aba === "fornecedores" &&
-        (fornecedores.length === 0 ? (
-          <Vazio>Nenhum fornecedor. Eles entram ao lançar uma despesa com "Pagar a" preenchido ou pelo Cadastro de pessoas.</Vazio>
-        ) : (
-          <>
-            <p className="mb-3 text-[13px] text-cinza">
-              Dados bancários e documentos ficam na ficha de cada um, no{" "}
-              <Link href="/pessoas" className="underline underline-offset-4">
-                Cadastro de pessoas
-              </Link>
-              .
-            </p>
-            <Tabela className="md:min-w-[640px]">
-              <thead>
-                <tr>
-                  <th>Fornecedor</th>
-                  <th>O que fornece</th>
-                  <th className="n">Em aberto</th>
-                  <th className="n">Pago em 12 meses</th>
-                  {gravaPessoas && <th>É mesmo fornecedor?</th>}
-                </tr>
-              </thead>
-              <tbody>
-                {fornecedores.map((p) => {
-                  const ab = dados.contasPagar.filter((c) => !c.pagoEm && tipoDe(c) === "pagar" && c.pessoaId === p.id);
-                  return (
-                    <tr key={p.id}>
-                      <td className="font-medium">{p.nome}</td>
-                      <td>{p.funcao || "—"}</td>
-                      <td className="n">{ab.length ? brl(ab.reduce((a, c) => a + c.valor, 0)) : "—"}</td>
-                      <td className="n">{brl(pagoPorPessoa(dados.contasPagar, p, maisDias(hoje(), -365)))}</td>
-                      {gravaPessoas && (
-                        <td>
-                          <select className="campo w-auto" aria-label={`O que ${p.nome} é`} value="fornecedor" onChange={(e) => corrigirTipo(p, e.target.value)}>
-                            {QUEM_E.filter((q) => q.id !== "corretor").map((q) => (
-                              <option key={q.id} value={q.id}>
-                                {q.id === "fornecedor" ? "Fornecedor" : `Não: ${q.nome.toLowerCase()}`}
-                              </option>
-                            ))}
-                            {dados.corretores.length > 0 && (
-                              <optgroup label="Não: é o corretor">
-                                {[...dados.corretores]
-                                  .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"))
-                                  .map((k) => (
-                                    <option key={k.id} value={`corretor:${k.id}`}>
-                                      {k.nome}
-                                    </option>
-                                  ))}
-                              </optgroup>
-                            )}
-                          </select>
-                        </td>
-                      )}
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </Tabela>
-          </>
-        ))}
-
       <Gaveta
         aberta={!!cp}
         titulo={cp ? (salva ? nomeConta(cp) : "Novo lançamento") : ""}
@@ -1504,10 +1436,10 @@ function Vinculos({
                 {g.linhas.map((l) => (
                   <tr key={l.id}>
                     <td className="font-medium">{g.nome(l.id) || "Removido"}</td>
-                    <td className="n">{brl(l.receberAberto)}</td>
-                    <td className="n">{brl(l.pagarAberto)}</td>
-                    <td className="n">{brl(l.recebido)}</td>
-                    <td className="n">{brl(l.pago)}</td>
+                    <td className={cx("n", l.receberAberto > 0 && "text-ok")}>{brl(l.receberAberto)}</td>
+                    <td className={cx("n", l.pagarAberto > 0 && "text-erro")}>{brl(l.pagarAberto)}</td>
+                    <td className={cx("n", l.recebido > 0 && "text-ok")}>{brl(l.recebido)}</td>
+                    <td className={cx("n", l.pago > 0 && "text-erro")}>{brl(l.pago)}</td>
                     {g.adiantado && <td className={cx("n", l.adiantado > 0 && "font-medium text-alerta")}>{brl(l.adiantado)}</td>}
                     {g.descontar && <td className={cx("n", l.aDescontar > 0 && "font-medium text-alerta")}>{brl(l.aDescontar)}</td>}
                   </tr>

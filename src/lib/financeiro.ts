@@ -111,6 +111,19 @@ export const repeteDe = (c: Pick<ContaPagar, "repete" | "recorrente">): Repete =
 /** Mês a que a conta pertence: o informado ou o do vencimento */
 export const competenciaDe = (c: Pick<ContaPagar, "competencia" | "vencimento">) => c.competencia || c.vencimento.slice(0, 7);
 
+/** Paga (ou recebida) depois do vencimento: o mês da conta e o do pagamento ficam registrados */
+export const pagaComAtraso = (c: Pick<ContaPagar, "pagoEm" | "vencimento">) => !!c.pagoEm && c.pagoEm > c.vencimento;
+
+/** Resultado do mês por competência: tudo que pertence ao mês, pago ou não (o caixa conta pelo dia do pagamento) */
+export function resultadoDoMes(contas: ContaPagar[], mes: string) {
+  const doMes = contas.filter((c) => competenciaDe(c) === mes && !ehTransitoria(c.categoria, tipoDe(c), secaoDe(c)));
+  const soma = (xs: ContaPagar[]) => xs.reduce((a, c) => a + (c.baixa?.total ?? Math.abs(c.valor)), 0);
+  const receitas = soma(doMes.filter((c) => tipoDe(c) === "receber"));
+  const despesas = soma(doMes.filter((c) => tipoDe(c) === "pagar"));
+  const emAberto = doMes.filter((c) => !c.pagoEm).length;
+  return { receitas, despesas, resultado: receitas - despesas, emAberto, contas: doMes };
+}
+
 /** Nem toda conta tem fornecedor: imposto, tarifa e salário se chamam pela descrição ou categoria */
 export const nomeConta = (c: Pick<ContaPagar, "fornecedor" | "descricao" | "categoria">) => c.fornecedor?.trim() || c.descricao?.trim() || c.categoria?.trim() || "Sem nome";
 

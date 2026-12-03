@@ -4,12 +4,11 @@ Vale para qualquer pessoa, agente ou modelo que mexa neste repositório. Se uma 
 
 ## Fluxo obrigatório
 
-1. **Issue primeiro.** Toda correção, melhoria ou nova função tem uma issue no GitHub antes do código, com objetivo e critérios de "pronto quando". Use uma etiqueta: `correção`, `melhoria` ou `nova função`. Some `depende da Sarto` se faltar acesso, conta ou decisão.
-2. **Branch a partir da `main`**: `tipo/numero-resumo`, por exemplo `fix/9-tempo-do-zap`. Nunca envie direto para a `main`.
+1. **Branch a partir da `main`**: `tipo/resumo`, por exemplo `fix/tempo-do-zap`. Nunca envie direto para a `main`.
+2. **Um PR por rodada de pedidos**, com o que mudou e como foi conferido. Issue não é obrigatória: abra só para o que fica para depois ou depende da Sarto (etiqueta `depende da Sarto`).
 3. **Commits** no padrão Conventional Commits, em português: `feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `ci:`, `build:`, `chore:`, `perf:`, `style:`. O Commitlint confere.
-4. **PR com a issue na descrição.** Escreva `Closes #N`, ou `Refs #N` se não encerra. PR sem número de issue não passa no CI.
-5. **Deploy só pelo PR.** A Vercel publica uma prévia por PR; a produção sai da mesclagem na `main`. Quem mescla é o dono do projeto, ou um agente quando ele autorizar. PR empilhado aponta para a branch anterior e é mesclado na ordem, com commit de merge.
-6. Um assunto por PR. O que aparecer fora do escopo vira issue nova.
+4. **Deploy só pelo PR.** A Vercel publica uma prévia por PR; a produção sai da mesclagem na `main`, com o CI verde. Quem mescla é o dono do projeto, ou um agente quando ele autorizar.
+5. Gaste pouco: rode localmente só o que a mudança toca e deixe o resto para o CI.
 
 ## Antes de abrir o PR
 

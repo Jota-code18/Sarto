@@ -1,5 +1,3 @@
-Closes #
-
 ## O que muda
 
 ## Como conferi

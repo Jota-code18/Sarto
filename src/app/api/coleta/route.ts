@@ -1,5 +1,6 @@
 import { mesmaOrigem } from "@/lib/protecao";
-import { entregou, gastoDoMes, tetoDoMes, iniciar, itens, rodadas, rodando } from "@/lib/apify";
+import { entregou, gastoDoMes, iniciar, iniciarBusca, itens, rodadas, rodando, tetoDoMes } from "@/lib/apify";
+import { lerPedido } from "@/lib/varredura";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -43,6 +44,13 @@ export async function POST(req: Request) {
   if (!mesmaOrigem(req)) return Response.json({ erro: "Pedido recusado" }, { status: 403 });
   if (falta().length) return Response.json({ erro: "Varredura desligada" }, { status: 503 });
   try {
+    // corpo vazio: a varredura da cidade; com "pedido": a busca com os filtros da tela
+    const corpo = await req.json().catch(() => null);
+    if (corpo && typeof corpo === "object" && "pedido" in corpo) {
+      const p = lerPedido((corpo as { pedido: unknown }).pedido);
+      if (!p) return Response.json({ erro: "Filtros inválidos" }, { status: 400 });
+      return Response.json(await iniciarBusca(p));
+    }
     return Response.json(await iniciar(12));
   } catch (e) {
     return erro(e);
