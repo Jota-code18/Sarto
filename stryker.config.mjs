@@ -2,7 +2,16 @@
 export default {
   testRunner: "vitest",
   plugins: ["@stryker-mutator/vitest-runner"],
-  mutate: ["src/lib/locacao.ts", "src/lib/varredura.ts", "src/lib/permissao.ts", "src/lib/contas.ts", "src/lib/caixa.ts", "src/lib/repasses.ts", "src/lib/financeiro.ts", "src/lib/contratacao.ts"],
+  mutate: [
+    "src/lib/locacao.ts",
+    "src/lib/varredura.ts",
+    "src/lib/permissao.ts",
+    "src/lib/contas.ts",
+    "src/lib/caixa.ts",
+    "src/lib/repasses.ts",
+    "src/lib/financeiro.ts",
+    "src/lib/contratacao.ts",
+  ],
   ignorePatterns: [".next", "public", "skill", ".playwright-mcp"],
   ignoreStatic: true,
   reporters: ["clear-text", "progress", "html"],

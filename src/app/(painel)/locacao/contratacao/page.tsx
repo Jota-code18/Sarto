@@ -22,6 +22,7 @@ import {
 } from "@/lib/contratacao";
 import { agora, brHora, hoje, maisMeses } from "@/lib/datas";
 import { brl, novoId } from "@/lib/formato";
+import { linkSeguro } from "@/lib/protecao";
 import { colunaDoCard } from "@/lib/quadro";
 import { pode, quemPode } from "@/lib/regras";
 import { acao, useSarto } from "@/lib/store";
@@ -335,8 +336,13 @@ export default function FunilContrato() {
                 />
                 {e.id === "drive" && (
                   <div className="mt-2 space-y-2">
-                    {driveValido(ed.drive) && (
-                      <a href={ed.drive} target="_blank" rel="noreferrer noopener" className="inline-flex min-h-11 items-center text-[13px] underline underline-offset-4">
+                    {linkSeguro(ed.drive) && (
+                      <a
+                        href={linkSeguro(ed.drive)}
+                        target="_blank"
+                        rel="noreferrer noopener"
+                        className="inline-flex min-h-11 items-center text-[13px] underline underline-offset-4"
+                      >
                         Abrir a pasta da documentação
                       </a>
                     )}
