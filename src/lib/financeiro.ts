@@ -1,6 +1,6 @@
 import { type Dia, diaNoMes, diasEntre, maisComp, maisDias } from "./datas";
-import { novoId } from "./formato";
-import type { ContaPagar, Feito, Lancamento, Repete, Secao } from "./tipos";
+import { novoId, semAcento } from "./formato";
+import type { ContaPagar, Feito, Lancamento, Repete, Secao, TipoPessoa } from "./tipos";
 
 /**
  * Financeiro (issues #63 e #75): um só, com três seções (geral da Sarto, locação e vendas),
@@ -315,6 +315,57 @@ export function corrigirPagamento(c: ContaPagar, lancamentos: Lancamento[], dia:
   if (!c.pagoEm || c.conferidaCom || !/^\d{4}-\d{2}-\d{2}$/.test(dia) || dia === c.pagoEm) return null;
   const l = lancamentos.find((x) => x.contaId === c.id && x.origem === "manual");
   return { conta: { ...c, pagoEm: dia }, ...(l ? { lancamento: { ...l, data: dia } } : {}) };
+}
+
+/**
+ * Conta já paga, editada depois: o lançamento do caixa acompanha. O lançamento feito pelo painel
+ * recebe valor, descrição, categoria, seção, centro e conta bancária; a linha do extrato só a
+ * classificação, porque valor e data são os do banco. Devolve só o que mudou.
+ */
+export function acompanharLancamento(c: ContaPagar, lancamentos: Lancamento[]): { conta: ContaPagar; lancamento?: Lancamento } {
+  if (!c.pagoEm) return { conta: c };
+  const baixa = c.baixa ? { ...c.baixa, total: totalDaBaixa(c.valor, c.baixa.juros, c.baixa.multa, c.baixa.desconto) } : undefined;
+  const conta: ContaPagar = baixa ? { ...c, baixa } : c;
+  const l = lancamentos.find((x) => x.contaId === c.id && x.origem !== "extrato") ?? lancamentos.find((x) => x.contaId === c.id);
+  if (!l) return { conta };
+  const classe = { categoria: c.categoria, secao: secaoDe(c), centroCusto: centroDe(c) };
+  const n: Lancamento =
+    l.origem === "extrato"
+      ? { ...l, ...classe }
+      : {
+          ...l,
+          ...classe,
+          valor: (tipoDe(c) === "pagar" ? -1 : 1) * (baixa?.total ?? Math.abs(c.valor)),
+          descricao: [c.fornecedor?.trim(), c.descricao?.trim()].filter(Boolean).join(": ") || c.categoria,
+          ...(c.contaBancaria ? { conta: c.contaBancaria } : {}),
+        };
+  const mudou = (Object.keys(n) as (keyof Lancamento)[]).some((k) => n[k] !== l[k]);
+  return { conta, ...(mudou ? { lancamento: n } : {}) };
+}
+
+/** Quem recebe ou paga a conta: um corretor ou uma pessoa do cadastro, com o tipo dela */
+export type QuemE = "corretor" | TipoPessoa;
+export const QUEM_E: { id: QuemE; nome: string }[] = [
+  { id: "fornecedor", nome: "Fornecedor" },
+  { id: "corretor", nome: "Corretor" },
+  { id: "interno", nome: "Equipe interna" },
+  { id: "proprietario", nome: "Proprietário" },
+  { id: "inquilino", nome: "Inquilino" },
+  { id: "comprador", nome: "Comprador" },
+  { id: "cliente", nome: "Cliente" },
+];
+
+/**
+ * Palpite de quem é, pela categoria: comissão vai para corretor, reembolso e salário para a
+ * equipe, repasse para o proprietário. Receita não tem palpite: quem paga a Sarto varia.
+ */
+export function quemPelaCategoria(categoria: string, tipo: "pagar" | "receber"): QuemE | undefined {
+  if (tipo === "receber") return undefined;
+  const c = semAcento(categoria).toLowerCase();
+  if (/comiss|adiantamento/.test(c)) return "corretor";
+  if (/reembolso|salario|pro-labore|pro labore|folha|beneficio|ferias|(^| )rh( |$)/.test(c)) return "interno";
+  if (/repasse|proprietario/.test(c)) return "proprietario";
+  return "fornecedor";
 }
 
 /** Adiantamentos pagos ao corretor que ainda não foram descontados, do mais antigo ao mais novo */

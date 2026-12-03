@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   adiantamentosEmAberto,
+  acompanharLancamento,
   aplicarPar,
   categoriaDaVenda,
   categoriasSugeridas,
@@ -16,6 +17,7 @@ import {
   parcelar,
   podeQuitar,
   proximoVencimento,
+  quemPelaCategoria,
   quitar,
   repeteDe,
   resumoContas,
@@ -313,5 +315,43 @@ describe("financeiro", () => {
   it("valor nunca é abreviado", () => {
     expect(brlInteiro(1234567.89)).toMatch(/^R\$\s1\.234\.568$/);
     expect(brlInteiro(15000)).toMatch(/^R\$\s15\.000$/);
+  });
+});
+
+describe("conta paga editada depois (issue #97)", () => {
+  it("o lançamento do caixa acompanha valor, categoria, seção e conta", () => {
+    const r = quitar(conta({ id: "k1", aprovada: feito }), "2026-12-02", feito);
+    const manual = { ...r.lancamento, id: "m1" };
+    const editada = { ...r.conta, valor: 300, categoria: "Comissões", secao: "vendas" as const, contaBancaria: "Sicoob", corretorId: "cor1" };
+    const a = acompanharLancamento(editada, [ext(), manual]);
+    expect(a.lancamento).toMatchObject({ id: "m1", valor: -300, categoria: "Comissões", secao: "vendas", centroCusto: "Comercial", conta: "Sicoob", data: "2026-12-02" });
+    // de despesa para receita, o sinal vira
+    expect(acompanharLancamento({ ...editada, tipo: "receber" }, [manual]).lancamento?.valor).toBe(300);
+  });
+
+  it("a baixa com juros recalcula o total; a linha do extrato só ganha a classificação", () => {
+    const r = quitar(conta({ id: "k2", aprovada: feito }), "2026-12-02", feito, { juros: 10 });
+    const a = acompanharLancamento({ ...r.conta, valor: 400 }, [{ ...r.lancamento, id: "m2" }]);
+    expect(a.conta.baixa?.total).toBe(410);
+    expect(a.lancamento?.valor).toBe(-410);
+    const linha = ext({ id: "e9", contaId: "k2", valor: -260 });
+    const b = acompanharLancamento({ ...r.conta, categoria: "Manutenção" }, [linha]);
+    expect(b.lancamento).toMatchObject({ id: "e9", valor: -260, data: "2026-11-11", categoria: "Manutenção" });
+  });
+
+  it("nada muda: conta aberta ou lançamento igual", () => {
+    expect(acompanharLancamento(conta(), [ext({ contaId: "c1" })]).lancamento).toBeUndefined();
+    const r = quitar(conta({ id: "k3", aprovada: feito }), "2026-12-02", feito);
+    expect(acompanharLancamento(r.conta, [r.lancamento]).lancamento).toBeUndefined();
+  });
+
+  it("quem recebe, pela categoria: comissão é corretor, reembolso é da equipe, repasse é do proprietário", () => {
+    expect(quemPelaCategoria("Comissão Corretor", "pagar")).toBe("corretor");
+    expect(quemPelaCategoria("Adiantamento de comissão", "pagar")).toBe("corretor");
+    expect(quemPelaCategoria("Reembolsos", "pagar")).toBe("interno");
+    expect(quemPelaCategoria("RH e folha", "pagar")).toBe("interno");
+    expect(quemPelaCategoria("Repasse de Aluguel ao Proprietário", "pagar")).toBe("proprietario");
+    expect(quemPelaCategoria("Manutenção", "pagar")).toBe("fornecedor");
+    expect(quemPelaCategoria("Comissão de venda", "receber")).toBeUndefined();
   });
 });

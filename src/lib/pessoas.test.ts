@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chavePessoa, juntarPessoas } from "./pessoas";
+import { chavePessoa, corretorPeloNome, juntarPessoas, soNome, trocarTipo } from "./pessoas";
 import type { Dados } from "./tipos";
 
 const p = (nome: string, doc = "") => ({ nome, doc, tel: "", email: "" });
@@ -57,5 +57,35 @@ describe("cadastro de pessoas", () => {
       ["Dona Maria", "proprietario", "/captacao"],
     ]);
     expect(r[1].corretorId).toBe("c1");
+  });
+});
+
+describe("tipo de quem entrou pelo financeiro (issue #97)", () => {
+  const forn = { id: "p1", nome: "Refiza", tipos: ["fornecedor" as const], funcao: "", doc: "", email: "", tel: "", endereco: "", obs: "", criadoEm: "" };
+  it("troca o tipo errado pelo certo e mantém os outros", () => {
+    expect(trocarTipo(forn, "fornecedor", "proprietario").tipos).toEqual(["proprietario"]);
+    expect(trocarTipo({ ...forn, tipos: ["fornecedor", "inquilino"] }, "fornecedor", "proprietario").tipos).toEqual(["inquilino", "proprietario"]);
+  });
+  it("só sai do cadastro quem tem apenas o nome", () => {
+    expect(soNome(forn)).toBe(true);
+    expect(soNome({ ...forn, tel: "62 9" })).toBe(false);
+    expect(soNome({ ...forn, tipos: ["fornecedor", "inquilino"] })).toBe(false);
+  });
+});
+
+describe("corretor pelo nome escrito no financeiro", () => {
+  const ks = [
+    { id: "a", nome: "Igor Mendes" },
+    { id: "b", nome: "Bernardo Amaral" },
+    { id: "c", nome: "Ana Souza" },
+    { id: "d", nome: "Ana Lima" },
+  ];
+  it("acha pelo nome igual ou pelas palavras, se só um bater", () => {
+    expect(corretorPeloNome("igor mendes", ks)?.id).toBe("a");
+    expect(corretorPeloNome("Igor Gabryell Mendes Melo", ks)?.id).toBe("a");
+    expect(corretorPeloNome("Bernardo Santos Amaral de Lima", ks)?.id).toBe("b");
+    expect(corretorPeloNome("Ana Souza Lima", ks)).toBeUndefined();
+    expect(corretorPeloNome("Igor", ks)).toBeUndefined();
+    expect(corretorPeloNome("", ks)).toBeUndefined();
   });
 });
