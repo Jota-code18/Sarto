@@ -3,7 +3,7 @@ import { anunciosDaCaptura, CODIGO_FAVORITO, favorito, lerCaptura, notasDaCaptur
 import { juntarNotas, lerNotas, porImovel } from "./notas";
 import { REGRAS } from "./regras";
 import type { ImovelSite } from "./tipos";
-import { type Bruto, custoApify, mesclar, melhorContato, montarGrupos, normalizar, precoM2 } from "./varredura";
+import { type Bruto, custoApify, lerPedido, mesclar, melhorContato, montarGrupos, normalizar, precoM2, urlOlx } from "./varredura";
 
 const REF = "2026-11-25";
 // textos reais dos cartões, copiados das páginas de busca em 25/11/2026
@@ -458,5 +458,25 @@ describe("aluguel", () => {
     expect(normalizar(o)).toMatchObject({ negocio: "aluguel", idAnunciante: "5" });
     expect(normalizar({ ...o, properties: [] })).toMatchObject({ negocio: "venda" });
     expect(normalizar({ ...o, properties: [], negocio: "aluguel" })).toMatchObject({ negocio: "aluguel" });
+  });
+});
+
+describe("busca pedida pela tela", () => {
+  it("aceita só os campos esperados e limpa o texto", () => {
+    expect(lerPedido(null)).toBeNull();
+    expect(lerPedido({ negocio: "permuta" })).toBeNull();
+    expect(lerPedido({ negocio: "venda", modelo: "Castelo", empreendimento: "Inventado", bairro: "Jundiaí<script>", min: -5, max: "9", papel: "socio" })).toEqual({
+      negocio: "venda",
+      bairro: "Jundiaíscript",
+    });
+    expect(lerPedido({ negocio: "aluguel", modelo: "Apartamento", min: 1000, max: 500 })).toEqual({ negocio: "aluguel", modelo: "Apartamento", min: 1000 });
+  });
+  it("monta a busca da OLX com texto e faixa de preço", () => {
+    const u = new URL(urlOlx({ negocio: "venda", modelo: "Apartamento", empreendimento: "Grand Trianon", min: 300000, max: 800000 }));
+    expect(u.pathname).toBe("/imoveis/venda/estado-go/anapolis");
+    expect(u.searchParams.get("q")).toBe("apartamento trianon");
+    expect(u.searchParams.get("ps")).toBe("300000");
+    expect(u.searchParams.get("pe")).toBe("800000");
+    expect(new URL(urlOlx({ negocio: "aluguel" })).search).toBe("?sf=1");
   });
 });

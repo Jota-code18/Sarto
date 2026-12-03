@@ -346,9 +346,20 @@ http
     }
     const ator = u.pathname.split("/")[2];
     if (q.method === "POST") {
-      const d = { id: `r${rodadas.length}`, ator, startedAt: new Date().toISOString(), defaultDatasetId: /olx/.test(ator) ? "olx" : "zap", criada: Date.now() };
-      rodadas.unshift(d);
-      return json({ data: { ...d, status: "READY" } });
+      // a busca de aluguel traz outra lista (vazia aqui): no portal, venda e aluguel são anúncios diferentes
+      corpo(q).then((b) => {
+        const aluguel = String(b).includes("/aluguel/");
+        const d = {
+          id: `r${rodadas.length}`,
+          ator,
+          startedAt: new Date().toISOString(),
+          defaultDatasetId: /olx/.test(ator) ? (aluguel ? "olx-aluguel" : "olx") : "zap",
+          criada: Date.now(),
+        };
+        rodadas.unshift(d);
+        json({ data: { ...d, status: "READY" } });
+      });
+      return;
     }
     if (u.pathname.startsWith("/acts/"))
       return json({
@@ -359,6 +370,7 @@ http
         },
       });
     if (u.pathname === "/users/me/limits") return json({ data: { current: { monthlyUsageUsd: rodadas.length * 0.1 } } });
+    if (u.pathname.includes("olx-aluguel")) return json([]);
     return json(Number(u.searchParams.get("offset")) ? [] : item(u.pathname.includes("olx") ? OLX : ZAP));
   })
   .listen(3991);

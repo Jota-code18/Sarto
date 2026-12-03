@@ -278,6 +278,10 @@
   }
 }
 
+/* o campo de arquivo escondido fica preso ao botão: solto, o navegador rolava a gaveta inteira ao focar nele e a tela ficava branca */
+label:has(> input[type="file"]) {
+  position: relative;
+}
 .gaveta {
   position: fixed;
   inset: 0 0 0 auto;

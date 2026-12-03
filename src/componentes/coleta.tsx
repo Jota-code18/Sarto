@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { brHora } from "@/lib/datas";
 import { num } from "@/lib/formato";
 import { acao, CHAVE_COLETAS, useSarto } from "@/lib/store";
-import { type Bruto, mesclar, normalizar } from "@/lib/varredura";
+import { type Bruto, mesclar, normalizar, type PedidoBusca } from "@/lib/varredura";
 import { Botao } from "./ui";
 
 interface Estado {
@@ -25,8 +25,8 @@ async function ler(u: string, init?: RequestInit) {
   return j;
 }
 
-/** Inicia, acompanha e traz a varredura, sem sair do painel */
-export function Coleta() {
+/** Inicia, acompanha e traz a varredura, sem sair do painel. Com `pedido`, busca nos portais com os filtros da tela. */
+export function Coleta({ pedido }: { pedido?: PedidoBusca }) {
   const [s, setS] = useState<Estado | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const [lendo, setLendo] = useState(false);
@@ -85,10 +85,10 @@ export function Coleta() {
     return () => clearInterval(t);
   }, [s?.rodando, atualizar]);
 
-  const varrer = async () => {
+  const varrer = async (p?: PedidoBusca) => {
     setOcupado(true);
     try {
-      const r = await ler("/api/coleta", { method: "POST" });
+      const r = await ler("/api/coleta", { method: "POST", ...(p ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pedido: p }) } : {}) });
       if (r.motivo) acao().avisar(r.motivo, r.ok ? "ok" : "erro");
       await atualizar();
     } catch (x) {
@@ -117,16 +117,23 @@ export function Coleta() {
           <>
             <b className="font-semibold">{ultima ? `Última varredura: ${brHora(ultima.inicio)}` : "Nenhuma varredura ainda"}</b>
             <span className="block text-cinza">
-              Roda sozinha toda segunda às 5h. ZAP, Viva Real e OLX em Anápolis, venda sem preço mínimo e aluguel; os empreendimentos acompanhados uma vez por mês. Uso do mês: US${" "}
+              Roda sozinha toda segunda às 5h: ZAP, Viva Real e OLX em Anápolis, venda e aluguel, sem filtro. Com filtros na tela, dá para buscar mais na OLX. Uso do mês: US${" "}
               {num(s.gasto ?? 0, 2)} de {num(s.teto ?? 5, 0)}.
             </span>
             {s.falhou && <span className="block text-erro">A tentativa mais recente falhou.</span>}
           </>
         )}
       </div>
-      <Botao tom="cheio" disabled={!s?.ligada || s.rodando || lendo || ocupado} onClick={varrer}>
-        {s?.rodando ? "Varrendo…" : "Varrer agora"}
-      </Botao>
+      <div className="flex flex-wrap gap-2">
+        {pedido && (pedido.modelo || pedido.empreendimento || pedido.min || pedido.max) && (
+          <Botao disabled={!s?.ligada || s.rodando || lendo || ocupado} onClick={() => varrer(pedido)}>
+            Buscar com esses filtros
+          </Botao>
+        )}
+        <Botao tom="cheio" disabled={!s?.ligada || s.rodando || lendo || ocupado} onClick={() => varrer()}>
+          {s?.rodando ? "Varrendo…" : "Varrer agora"}
+        </Botao>
+      </div>
     </section>
   );
 }

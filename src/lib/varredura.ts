@@ -1,9 +1,59 @@
 import { type Dia, diasEntre, hoje, lerData } from "./datas";
 import { brl, lerValor, novoId, semAcento } from "./formato";
 import { ehCelular } from "./contato";
-import { acharEmpreendimento, mediana, precoEstranho } from "./empreendimentos";
+import { acharEmpreendimento, EMPREENDIMENTOS, mediana, precoEstranho } from "./empreendimentos";
 import { achar, type Linha } from "./planilha";
 import type { Anuncio, ImovelSite, Regras } from "./tipos";
+
+/** Modelos de imóvel que a busca entende; o texto vai na pesquisa do portal */
+export const MODELOS = ["Casa", "Casa em condomínio", "Sobrado", "Apartamento", "Cobertura", "Lote", "Comercial", "Rural"] as const;
+
+/** Busca pedida pela tela: quem usa escolhe o que puxar dos portais */
+export interface PedidoBusca {
+  negocio: "venda" | "aluguel";
+  modelo?: string;
+  empreendimento?: string;
+  bairro?: string;
+  min?: number;
+  max?: number;
+}
+
+const valor = (x: unknown) => (typeof x === "number" && Number.isFinite(x) && x > 0 ? Math.min(Math.round(x), 1e9) : undefined);
+/** Aceita só os campos esperados, de tamanho limitado; o resto é descartado */
+export function lerPedido(x: unknown): PedidoBusca | null {
+  if (!x || typeof x !== "object") return null;
+  const o = x as Record<string, unknown>;
+  if (o.negocio !== "venda" && o.negocio !== "aluguel") return null;
+  const modelo = MODELOS.find((m) => m === o.modelo);
+  const empreendimento = EMPREENDIMENTOS.find((e) => e.nome === o.empreendimento)?.nome;
+  const bairro =
+    typeof o.bairro === "string"
+      ? o.bairro
+          .replace(/[^\p{L}\p{N} ]/gu, "")
+          .trim()
+          .slice(0, 40)
+      : "";
+  const min = valor(o.min);
+  const max = valor(o.max);
+  return {
+    negocio: o.negocio,
+    ...(modelo ? { modelo } : {}),
+    ...(empreendimento ? { empreendimento } : {}),
+    ...(bairro ? { bairro } : {}),
+    ...(min ? { min } : {}),
+    ...(max && (!min || max >= min) ? { max } : {}),
+  };
+}
+
+/** Endereço da busca na OLX de Anápolis: texto (modelo, empreendimento, bairro) e faixa de preço */
+export function urlOlx(p: PedidoBusca): string {
+  const termo = [p.modelo, EMPREENDIMENTOS.find((e) => e.nome === p.empreendimento)?.busca, p.bairro].filter(Boolean).join(" ").toLowerCase();
+  const q = new URLSearchParams({ sf: "1" });
+  if (termo) q.set("q", termo);
+  if (p.min) q.set("ps", String(p.min));
+  if (p.max) q.set("pe", String(p.max));
+  return `https://www.olx.com.br/imoveis/${p.negocio}/estado-go/anapolis?${q}`;
+}
 
 /** Anúncio recém-lido, antes de entrar no acompanhamento */
 export type Bruto = Pick<
@@ -271,6 +321,8 @@ function mesmoLugar(a: { bairro: string; titulo: string; url: string }, nomes: s
 
 /** Dois anúncios do mesmo imóvel, em imobiliárias ou portais diferentes */
 function mesmoImovel(a: Anuncio, b: Anuncio) {
+  // venda e aluguel do mesmo imóvel são captações diferentes: cada uma na sua linha, com o seu preço
+  if ((a.negocio ?? "venda") !== (b.negocio ?? "venda")) return false;
   if (!perto(a.area, b.area, 0.02) || !perto(a.preco, b.preco, 0.08)) return false;
   if (a.quartos && b.quartos && Math.abs(a.quartos - b.quartos) > 1) return false;
   return mesmoLugar(a, [b.bairro]) || mesmoLugar(b, [a.bairro]);

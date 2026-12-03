@@ -23,6 +23,8 @@ import {
   quitar,
   repeteDe,
   resumoContas,
+  pagaComAtraso,
+  resultadoDoMes,
   resumoPorVinculo,
   situacaoConta,
   totalDaBaixa,
@@ -377,5 +379,29 @@ describe("pago pela Sarto, a descontar de alguém (issue #98)", () => {
   it("o resumo por contrato soma o que falta descontar", () => {
     const [l] = resumoPorVinculo([matricula, { ...matricula, id: "m3", descontar: { de: "proprietario", nome: "Dona", feito } }], "contratoId");
     expect(l).toMatchObject({ id: "k1", pago: 240, aDescontar: 120 });
+  });
+});
+
+describe("conta de um mês paga no outro (competência × caixa)", () => {
+  const base = { id: "c1", fornecedor: "", recorrente: false, categoria: "Portais", valor: 300, secao: "geral" as const };
+  it("paga depois do vencimento fica marcada com atraso", () => {
+    expect(pagaComAtraso({ vencimento: "2026-11-26", pagoEm: "2026-12-02" })).toBe(true);
+    expect(pagaComAtraso({ vencimento: "2026-11-26", pagoEm: "2026-11-26" })).toBe(false);
+    expect(pagaComAtraso({ vencimento: "2026-11-26" })).toBe(false);
+  });
+  it("o resultado do mês conta a conta no mês dela, paga ou não", () => {
+    const contas = [
+      { ...base, vencimento: "2026-11-26", pagoEm: "2026-12-02" },
+      { ...base, id: "c2", vencimento: "2026-11-10" },
+      { ...base, id: "c3", tipo: "receber" as const, categoria: "Comissão de venda", valor: 1000, vencimento: "2026-11-05", pagoEm: "2026-11-05" },
+      { ...base, id: "c4", vencimento: "2026-12-10" },
+    ];
+    const nov = resultadoDoMes(contas, "2026-11");
+    expect(nov.contas.map((c) => c.id)).toEqual(["c1", "c2", "c3"]);
+    expect(nov.despesas).toBe(600);
+    expect(nov.receitas).toBe(1000);
+    expect(nov.resultado).toBe(400);
+    expect(nov.emAberto).toBe(1);
+    expect(resultadoDoMes(contas, "2026-12").contas.map((c) => c.id)).toEqual(["c4"]);
   });
 });

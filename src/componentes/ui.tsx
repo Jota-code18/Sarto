@@ -237,6 +237,10 @@ export function Gaveta({
         onFecha();
       }}
       onMouseDown={(e) => e.target === r.current && onFecha()}
+      // a gaveta não rola por inteiro (só o miolo): se algo a rolar, volta ao topo
+      onScroll={(e) => {
+        if (e.target === r.current) r.current.scrollTop = 0;
+      }}
     >
       {aberta && (
         <div className="flex h-full flex-col">

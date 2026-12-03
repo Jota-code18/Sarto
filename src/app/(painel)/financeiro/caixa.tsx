@@ -155,13 +155,13 @@ function Bloco({ titulo, linhas, total, m, tom }: { titulo: string; linhas: Linh
         <td className={cx("n font-semibold", tom === "ok" ? "text-ok" : "text-erro")}>{brl(ano, false)}</td>
       </tr>
       {grupos.map((g) => (
-        <GrupoDre key={g} grupo={g} linhas={linhas.filter((l) => l.grupo === g)} m={m} />
+        <GrupoDre key={g} grupo={g} linhas={linhas.filter((l) => l.grupo === g)} m={m} cor={tom === "ok" ? "text-ok" : "text-erro"} />
       ))}
     </>
   );
 }
 
-function GrupoDre({ grupo, linhas, m }: { grupo: string; linhas: LinhaDre[]; m: number }) {
+function GrupoDre({ grupo, linhas, m, cor }: { grupo: string; linhas: LinhaDre[]; m: number; cor: string }) {
   return (
     <>
       <tr>
@@ -182,8 +182,8 @@ function GrupoDre({ grupo, linhas, m }: { grupo: string; linhas: LinhaDre[]; m: 
       {linhas.map((l) => (
         <tr key={l.categoria}>
           <td className="pl-6">{l.categoria}</td>
-          <td className="n">{l.meses[m] ? brl(l.meses[m], false) : "—"}</td>
-          <td className="n">{brl(l.total, false)}</td>
+          <td className={cx("n", !!l.meses[m] && cor)}>{l.meses[m] ? brl(l.meses[m], false) : "—"}</td>
+          <td className={cx("n", cor)}>{brl(l.total, false)}</td>
         </tr>
       ))}
     </>

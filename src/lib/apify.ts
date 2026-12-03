@@ -1,5 +1,6 @@
 import { fotoDoMolde, telefone, telefoneNoTexto } from "./contato";
-import { acharEmpreendimento, empreendimentoDaBusca, ordemDasBuscas } from "./empreendimentos";
+import { acharEmpreendimento, empreendimentoDaBusca } from "./empreendimentos";
+import { type PedidoBusca, urlOlx } from "./varredura";
 
 /** Só roda no servidor: a chave da Apify nunca chega ao navegador. */
 const BASE = process.env.APIFY_BASE ?? "https://api.apify.com/v2";
@@ -35,9 +36,9 @@ const zap = (limite: number, completa: boolean) => ({ deal_type: "sale", locatio
 const vivaReal = (limite: number) => ({ deal_type: "sale", location: "Anápolis", limit: limite, maximize_coverage: true });
 
 /**
- * Sem preço mínimo: lote e anúncio só com o ágio também entram. Na ordem de prioridade do crédito.
- * Os proprietários vêm com o texto do anúncio, de onde sai o telefone.
- * No gratuito, a OLX busca cada empreendimento uma vez por mês, e toda semana entram as novidades da cidade.
+ * Varredura aberta: a cidade inteira, sem preço mínimo nem lista de empreendimentos (lote e anúncio só com
+ * o ágio também entram). Quem usa filtra na tela ou pede uma busca com os próprios filtros (`iniciarBusca`).
+ * Na ordem de prioridade do crédito. Os proprietários vêm com o texto do anúncio, de onde sai o telefone.
  * O Viva Real repete boa parte do ZAP: no gratuito entra uma vez por mês, depois das outras.
  */
 const BUSCAS: Busca[] = [
@@ -47,23 +48,9 @@ const BUSCAS: Busca[] = [
     : { id: "zap", ator: ZAP, completa: { limite: 300, teto: 0.6 }, recente: { limite: 150, teto: 0.3 }, entrada: zap },
   PAGO
     ? { id: "olx", ator: OLX, completa: { limite: 9000, teto: 10.8 }, recente: { limite: 300, teto: 0.36 }, entrada: olx([`${OLX_VENDA}?sf=1`], false) }
-    : { id: "olx", ator: OLX, completa: { limite: 180, teto: 0.22 }, recente: { limite: 180, teto: 0.22 }, entrada: olx([`${OLX_VENDA}?sf=1`], false) },
+    : { id: "olx", ator: OLX, completa: { limite: 800, teto: 0.96 }, recente: { limite: 180, teto: 0.22 }, entrada: olx([`${OLX_VENDA}?sf=1`], false) },
   // aluguel para a captação da locação
   { id: "aluguel", ator: OLX, completa: { limite: 80, teto: 0.1 }, recente: { limite: 80, teto: 0.1 }, entrada: olx([`${OLX_ALUGUEL}?sf=1`], false) },
-  ...(PAGO
-    ? []
-    : [
-        {
-          id: "empreendimentos",
-          ator: OLX,
-          // o limite vale para a rodada toda: os prédios vêm antes dos condomínios grandes
-          completa: { limite: 600, teto: 0.72 },
-          entrada: olx(
-            ordemDasBuscas().map((e) => `${OLX_VENDA}?q=${encodeURIComponent(e.busca)}`),
-            false,
-          ),
-        },
-      ]),
   PAGO
     ? { id: "vivareal", ator: VIVA_REAL, completa: { limite: 9000, teto: 18 }, recente: { limite: 300, teto: 0.6 }, entrada: vivaReal }
     : { id: "vivareal", ator: VIVA_REAL, completa: { limite: 300, teto: 0.6 }, entrada: vivaReal },
@@ -208,9 +195,24 @@ export async function iniciar(intervaloHoras: number): Promise<{ ok: boolean; mo
   return { ok: false, motivo: `Crédito do mês no fim (US$ ${gasto.toFixed(2)} de ${TETO_MES.toFixed(0)}). Volta no próximo ciclo.` };
 }
 
+/** Busca pedida pela tela: só OLX (o mais barato), até 150 anúncios, dentro do teto do mês */
+const PEDIDA: Porte = { limite: 150, teto: 0.18 };
+export async function iniciarBusca(p: PedidoBusca): Promise<{ ok: boolean; motivo?: string }> {
+  const rs = await rodadas();
+  if (rs.some(rodando)) return { ok: false, motivo: "Já há uma varredura em andamento. Tente quando ela terminar." };
+  const gasto = await gastoDoMes();
+  if (gasto + PEDIDA.teto > TETO_MES) return { ok: false, motivo: `Crédito do mês no fim (US$ ${gasto.toFixed(2)} de ${TETO_MES.toFixed(0)}). Volta no próximo ciclo.` };
+  const r = await api(`/acts/${OLX}/runs?maxTotalChargeUsd=${PEDIDA.teto}&timeout=3600`, {
+    method: "POST",
+    body: JSON.stringify(olx([urlOlx(p)], true)(PEDIDA.limite)),
+  });
+  await anotar(r.data.id, `pedida-${p.negocio}`).catch(() => undefined);
+  return { ok: true, motivo: "Buscando na OLX com esses filtros. O resultado entra sozinho em alguns minutos." };
+}
+
 /** Só os campos que o painel usa. Do texto do anúncio sai apenas o telefone; o texto fica no servidor. */
 export async function itens({ dataset, ator, busca }: Rodada, offset: number) {
-  const negocio = busca === "aluguel" ? "aluguel" : undefined;
+  const negocio = busca === "aluguel" || busca === "pedida-aluguel" ? "aluguel" : undefined;
   const campos =
     ator === OLX
       ? "listingId,url,title,description,categoryName,neighborhood,city,price,oldPrice,priceDisplay,properties,seller,isBusiness,postedAt,thumbnailUrl,photos,searchUrl"
