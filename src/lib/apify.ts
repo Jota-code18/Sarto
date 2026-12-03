@@ -1,10 +1,15 @@
 import { fotoDoMolde, telefone, telefoneNoTexto } from "./contato";
-import { acharEmpreendimento, EMPREENDIMENTOS } from "./empreendimentos";
+import { acharEmpreendimento, empreendimentoDaBusca, ordemDasBuscas } from "./empreendimentos";
 
 /** Só roda no servidor: a chave da Apify nunca chega ao navegador. */
 const BASE = process.env.APIFY_BASE ?? "https://api.apify.com/v2";
 const ZAP = "fatihtahta~zap-imoveis-scraper";
+const VIVA_REAL = "fatihtahta~vivareal-scraper";
 const OLX = "solidcode~olx-brazil-scraper";
+const ATORES = [ZAP, VIVA_REAL, OLX];
+/** Os coletores do ZAP e do Viva Real recusam rodada com teto abaixo de US$ 1; o gasto real é por anúncio */
+const MINIMO: Record<string, number> = { [ZAP]: 1, [VIVA_REAL]: 1 };
+const tetoDaRodada = (ator: string, p: Porte) => Math.max(p.teto, MINIMO[ator] ?? 0);
 /** Crédito gratuito por padrão. Com plano pago, APIFY_TETO_MES sobe o teto e a varredura passa a cobrir a cidade inteira. */
 const TETO_MES = Math.max(1, Number(process.env.APIFY_TETO_MES) || 4.95);
 const PAGO = TETO_MES >= 25;
@@ -27,35 +32,41 @@ interface Porte {
 }
 const olx = (urls: string[], detalhes: boolean) => (limite: number) => ({ searchUrls: urls, searchQueries: [], maxResults: limite, sortBy: "newest", enrichDetails: detalhes });
 const zap = (limite: number, completa: boolean) => ({ deal_type: "sale", location: "Anápolis", sort: "MOST_RECENT", limit: limite, maximize_coverage: completa });
+const vivaReal = (limite: number) => ({ deal_type: "sale", location: "Anápolis", limit: limite, maximize_coverage: true });
 
 /**
  * Sem preço mínimo: lote e anúncio só com o ágio também entram. Na ordem de prioridade do crédito.
  * Os proprietários vêm com o texto do anúncio, de onde sai o telefone.
  * No gratuito, a OLX busca cada empreendimento uma vez por mês, e toda semana entram as novidades da cidade.
+ * O Viva Real repete boa parte do ZAP: no gratuito entra uma vez por mês, depois das outras.
  */
 const BUSCAS: Busca[] = [
   { id: "donos", ator: OLX, completa: { limite: 50, teto: 0.18 }, recente: { limite: 50, teto: 0.18 }, entrada: olx([`${OLX_VENDA}?sf=1&f=p`], true) },
   PAGO
     ? { id: "zap", ator: ZAP, completa: { limite: 9000, teto: 18 }, recente: { limite: 300, teto: 0.6 }, entrada: zap }
-    : { id: "zap", ator: ZAP, completa: { limite: 200, teto: 0.4 }, recente: { limite: 200, teto: 0.4 }, entrada: zap },
+    : { id: "zap", ator: ZAP, completa: { limite: 300, teto: 0.6 }, recente: { limite: 150, teto: 0.3 }, entrada: zap },
   PAGO
     ? { id: "olx", ator: OLX, completa: { limite: 9000, teto: 10.8 }, recente: { limite: 300, teto: 0.36 }, entrada: olx([`${OLX_VENDA}?sf=1`], false) }
-    : { id: "olx", ator: OLX, completa: { limite: 220, teto: 0.27 }, recente: { limite: 220, teto: 0.27 }, entrada: olx([`${OLX_VENDA}?sf=1`], false) },
+    : { id: "olx", ator: OLX, completa: { limite: 180, teto: 0.22 }, recente: { limite: 180, teto: 0.22 }, entrada: olx([`${OLX_VENDA}?sf=1`], false) },
   // aluguel para a captação da locação
-  { id: "aluguel", ator: OLX, completa: { limite: 100, teto: 0.12 }, recente: { limite: 100, teto: 0.12 }, entrada: olx([`${OLX_ALUGUEL}?sf=1`], false) },
+  { id: "aluguel", ator: OLX, completa: { limite: 80, teto: 0.1 }, recente: { limite: 80, teto: 0.1 }, entrada: olx([`${OLX_ALUGUEL}?sf=1`], false) },
   ...(PAGO
     ? []
     : [
         {
           id: "empreendimentos",
           ator: OLX,
-          completa: { limite: 800, teto: 0.96 },
+          // o limite vale para a rodada toda: os prédios vêm antes dos condomínios grandes
+          completa: { limite: 600, teto: 0.72 },
           entrada: olx(
-            EMPREENDIMENTOS.map((e) => `${OLX_VENDA}?q=${encodeURIComponent(e.busca)}`),
+            ordemDasBuscas().map((e) => `${OLX_VENDA}?q=${encodeURIComponent(e.busca)}`),
             false,
           ),
         },
       ]),
+  PAGO
+    ? { id: "vivareal", ator: VIVA_REAL, completa: { limite: 9000, teto: 18 }, recente: { limite: 300, teto: 0.6 }, entrada: vivaReal }
+    : { id: "vivareal", ator: VIVA_REAL, completa: { limite: 300, teto: 0.6 }, entrada: vivaReal },
 ];
 
 export interface Rodada {
@@ -137,10 +148,10 @@ async function anotar(id: string, busca: string) {
   await api(`/key-value-stores/${loja}/records/buscas`, { method: "PUT", body: JSON.stringify(novas) });
 }
 
-/** Dos dois coletores, da mais nova para a mais antiga */
+/** De todos os coletores, da mais nova para a mais antiga */
 export async function rodadas(): Promise<Rodada[]> {
   const [l, { buscas }] = await Promise.all([
-    Promise.all([ZAP, OLX].map(async (c) => (await api(`/acts/${c}/runs?desc=1&limit=30`)).data.items.map(rodada(c)) as Rodada[])),
+    Promise.all(ATORES.map(async (c) => (await api(`/acts/${c}/runs?desc=1&limit=30`)).data.items.map(rodada(c)) as Rodada[])),
     anotacoes(),
   ]);
   return l
@@ -180,11 +191,12 @@ export async function iniciar(intervaloHoras: number): Promise<{ ok: boolean; mo
   for (const b of fila) {
     const completa = !daBusca(b).some((r) => entregou(r) && doMes(r));
     // sem crédito para a completa, ainda vale buscar as novidades
-    const p = completa && gasto + reservado + b.completa.teto <= TETO_MES ? b.completa : b.recente;
-    if (!p || gasto + reservado + p.teto > TETO_MES) continue;
-    reservado += p.teto; // mesmo se a resposta falhar, a rodada pode ter começado
+    const p = completa && gasto + reservado + tetoDaRodada(b.ator, b.completa) <= TETO_MES ? b.completa : b.recente;
+    if (!p || gasto + reservado + tetoDaRodada(b.ator, p) > TETO_MES) continue;
+    const teto = tetoDaRodada(b.ator, p);
+    reservado += teto; // mesmo se a resposta falhar, a rodada pode ter começado
     try {
-      const r = await api(`/acts/${b.ator}/runs?maxTotalChargeUsd=${p.teto}&timeout=7200`, { method: "POST", body: JSON.stringify(b.entrada(p.limite, p === b.completa)) });
+      const r = await api(`/acts/${b.ator}/runs?maxTotalChargeUsd=${teto}&timeout=7200`, { method: "POST", body: JSON.stringify(b.entrada(p.limite, p === b.completa)) });
       await anotar(r.data.id, b.id).catch(() => undefined);
       iniciadas++;
     } catch (e) {
@@ -201,7 +213,7 @@ export async function itens({ dataset, ator, busca }: Rodada, offset: number) {
   const negocio = busca === "aluguel" ? "aluguel" : undefined;
   const campos =
     ator === OLX
-      ? "listingId,url,title,description,categoryName,neighborhood,city,price,oldPrice,priceDisplay,properties,seller,isBusiness,postedAt,thumbnailUrl,photos"
+      ? "listingId,url,title,description,categoryName,neighborhood,city,price,oldPrice,priceDisplay,properties,seller,isBusiness,postedAt,thumbnailUrl,photos,searchUrl"
       : "identity,source_context,timestamps,content,pricing,location,attributes,entities,media,contact";
   // biome-ignore lint/suspicious/noExplicitAny: formato muda conforme o coletor
   const l: Record<string, any>[] = await api(`/datasets/${encodeURIComponent(dataset)}/items?clean=1&offset=${offset}&limit=400&fields=${campos}`);
@@ -222,7 +234,8 @@ export async function itens({ dataset, ator, busca }: Rodada, offset: number) {
       postedAt: o.postedAt,
       foto: fotoDoMolde(o.photos?.[0] ?? o.thumbnailUrl),
       telefone: telefoneNoTexto(`${o.title ?? ""} ${o.description ?? ""}`),
-      empreendimento: acharEmpreendimento(`${o.title ?? ""} ${o.neighborhood ?? ""} ${o.description ?? ""}`),
+      // achado pela busca de um prédio: vale o prédio, mesmo que o título não diga
+      empreendimento: acharEmpreendimento(`${o.title ?? ""} ${o.neighborhood ?? ""} ${o.description ?? ""}`) || empreendimentoDaBusca(o.searchUrl),
       negocio,
     }));
   return l.map((o) => ({

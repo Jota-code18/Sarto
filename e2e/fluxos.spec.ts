@@ -69,6 +69,13 @@ test.describe("varredura completa", () => {
     await expect(lote.getByText("preço a conferir")).toBeVisible();
     await expect(lote.getByText(/^Alphaville/)).toBeVisible();
     await expect(page.getByRole("row").filter({ hasText: "Casa de teste em condomínio" }).getByText("Grand Trianon")).toBeVisible();
+    // achado pela busca do prédio, mesmo sem o nome no título
+    await expect(
+      page
+        .getByRole("row")
+        .filter({ hasText: "Apartamento de teste com vista" })
+        .getByText(/^Rio Pison/),
+    ).toBeVisible();
     const linha = page.getByRole("row").filter({ hasText: "Sobrado de teste" });
     await expect(linha.getByText("377 m²")).toBeVisible();
     await expect(linha.getByText(/4.597\/m²/)).toBeVisible();

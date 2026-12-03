@@ -5,12 +5,13 @@ import { semAcento } from "./formato";
  * como o mesmo lugar; erros pequenos de digitação já são aceitos pela comparação.
  * O primeiro nome é o que aparece na tela. Os mais específicos vêm antes.
  */
-export const EMPREENDIMENTOS: { nome: string; nomes: string[]; busca: string }[] = [
-  { nome: "Terras Alphaville", nomes: ["terras alphaville", "terras alpha"], busca: "terras alphaville" },
-  { nome: "Alphaville", nomes: ["alphaville", "alfaville", "alpha ville"], busca: "alphaville" },
-  { nome: "Anaville", nomes: ["anaville"], busca: "anaville" },
-  { nome: "Belas Artes", nomes: ["belas artes"], busca: "belas artes" },
-  { nome: "Grand Trianon", nomes: ["grand trianon", "trianon"], busca: "trianon" },
+/** `grande`: condomínio com muitos anúncios, que a varredura da cidade já cobre toda semana */
+export const EMPREENDIMENTOS: { nome: string; nomes: string[]; busca: string; grande?: boolean }[] = [
+  { nome: "Terras Alphaville", nomes: ["terras alphaville", "terras alpha"], busca: "terras alphaville", grande: true },
+  { nome: "Alphaville", nomes: ["alphaville", "alfaville", "alpha ville"], busca: "alphaville", grande: true },
+  { nome: "Anaville", nomes: ["anaville"], busca: "anaville", grande: true },
+  { nome: "Belas Artes", nomes: ["belas artes"], busca: "belas artes", grande: true },
+  { nome: "Grand Trianon", nomes: ["grand trianon", "trianon"], busca: "trianon", grande: true },
   { nome: "Vinhas", nomes: ["vinhas"], busca: "vinhas" },
   { nome: "Sunflower", nomes: ["sunflower", "sun flower"], busca: "sunflower" },
   { nome: "Vale dos Pássaros", nomes: ["vale dos passaros"], busca: "vale dos passaros" },
@@ -43,10 +44,32 @@ export const EMPREENDIMENTOS: { nome: string; nomes: string[]; busca: string }[]
   { nome: "São Francisco Business Tower", nomes: ["sao francisco business", "francisco business tower", "sfbt"], busca: "business tower" },
   // sugeridos pelos dados da varredura: muitos anúncios de alto valor
   { nome: "Gaudí", nomes: ["gaudi"], busca: "residencial gaudi" },
-  { nome: "Jardins do Lago", nomes: ["jardins do lago", "jardim do lago"], busca: "jardins do lago" },
+  { nome: "Jardins do Lago", nomes: ["jardins do lago", "jardim do lago"], busca: "jardins do lago", grande: true },
   { nome: "Villa Bella", nomes: ["villa bella", "vila bella", "villa bela"], busca: "villa bella" },
-  { nome: "Setor Bougainville", nomes: ["bougainville", "bouganville", "bougainvile"], busca: "bougainville" },
+  { nome: "Setor Bougainville", nomes: ["bougainville", "bouganville", "bougainvile"], busca: "bougainville", grande: true },
 ];
+
+/**
+ * Buscas por empreendimento na ordem em que o coletor deve fazer: o coletor da OLX para quando
+ * chega no limite da rodada, então os prédios vêm antes e os condomínios grandes ficam por último.
+ */
+export function ordemDasBuscas(): { nome: string; busca: string }[] {
+  const so = (grande: boolean) => EMPREENDIMENTOS.filter((e) => !!e.grande === grande).map(({ nome, busca }) => ({ nome, busca }));
+  return [...so(false), ...so(true)];
+}
+
+/** Qual empreendimento a busca procurava, pelo endereço da busca que trouxe o anúncio (?q=) */
+export function empreendimentoDaBusca(url: unknown): string {
+  if (typeof url !== "string" || !url) return "";
+  let q = "";
+  try {
+    q = new URL(url).searchParams.get("q") ?? "";
+  } catch {
+    return "";
+  }
+  const t = semAcento(q).trim();
+  return (t && EMPREENDIMENTOS.find((e) => semAcento(e.busca) === t)?.nome) || "";
+}
 
 /** Minúsculas, sem acento, sem letra dobrada e com as trocas comuns de grafia */
 function simplificar(t: string): string[] {
