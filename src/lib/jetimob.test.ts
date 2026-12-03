@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { acharNoJetimob, lerCorretores, lerImoveis } from "./jetimob";
+import { acharNoJetimob, completarComJetimob, corretoresParaTrazer, ehCorretor, imovelPorCodigo, lerCorretores, lerImoveis, mesmoCodigo, soNumeros } from "./jetimob";
 
 describe("webservice do JetImob", () => {
   it("lê só os campos que o painel usa", () => {
@@ -49,5 +49,71 @@ describe("webservice do JetImob", () => {
     expect(acharNoJetimob({ email: "", nome: "jose antonio" }, lista)?.id).toBe("1");
     expect(acharNoJetimob({ email: "", nome: "" }, lista)).toBeUndefined();
     expect(acharNoJetimob({ email: "", nome: "Maria" }, lista)?.id).toBe("2");
+  });
+});
+
+describe("trazer os corretores do JetImob", () => {
+  const j = (id: string, nome: string, cargo: string, email = "") => ({ id, nome, email, tel: "", creci: "", cargo });
+  it("só quem vende: corretor, corretora, gerente de vendas ou sem cargo", () => {
+    expect(ehCorretor("Corretor de imóveis")).toBe(true);
+    expect(ehCorretor("Corretora de Imóveis")).toBe(true);
+    expect(ehCorretor("Gerente de vendas")).toBe(true);
+    expect(ehCorretor("")).toBe(true);
+    expect(ehCorretor("  ")).toBe(true);
+    expect(ehCorretor("Diretor geral")).toBe(false);
+    expect(ehCorretor("Gerente de aluguéis")).toBe(false);
+    expect(ehCorretor("Assistente de locação")).toBe(false);
+    expect(ehCorretor("Auxiliar administrativo")).toBe(false);
+  });
+  it("não traz de novo quem já está no painel, pelo id, e-mail ou nome", () => {
+    const lista = [
+      j("1", "Ana Teste", "Corretora de imóveis", "ana@x.com"),
+      j("2", "Bruno Teste", ""),
+      j("3", "Caio Teste", "Corretor"),
+      j("4", "Dora Teste", "Diretor geral"),
+      j("5", "Eva Teste", "Corretora"),
+    ];
+    const painel = [
+      { jetimobId: "1", email: "", nome: "" },
+      { email: "", nome: "Bruno  Teste" },
+      { email: "EVA@x.com", nome: "Outra" },
+    ];
+    lista[4].email = "eva@x.com";
+    expect(corretoresParaTrazer(lista, painel).map((x) => x.id)).toEqual(["3"]);
+    expect(corretoresParaTrazer(lista, []).map((x) => x.id)).toEqual(["1", "2", "3", "5"]);
+  });
+  it("telefone fica só com os números", () => {
+    expect(soNumeros("(62) 9 9999-0000")).toBe("62999990000");
+  });
+});
+
+describe("imóvel do JetImob pelo código", () => {
+  const im = (codigo: string, extra = {}) => ({
+    id: codigo,
+    codigo,
+    titulo: "",
+    tipo: "Apartamento",
+    bairro: "Jundiaí",
+    cidade: "Anápolis",
+    contrato: "Locação",
+    venda: 0,
+    locacao: 3500,
+    corretorId: "",
+    ...extra,
+  });
+  it("acha com o código escrito de outro jeito", () => {
+    const l = [im("AP0123"), im("CA77")];
+    expect(imovelPorCodigo(l, "ap-123")?.codigo).toBe("AP0123");
+    expect(imovelPorCodigo(l, " CA 077 ")?.codigo).toBe("CA77");
+    expect(imovelPorCodigo(l, "")).toBeUndefined();
+    expect(imovelPorCodigo(l, "AP12")).toBeUndefined();
+    expect(mesmoCodigo("1023")).toBe("1023");
+    expect(mesmoCodigo("AP-0010")).toBe("AP10");
+  });
+  it("só preenche o que está vazio no card", () => {
+    const vazio = { imovel: "", bairro: "", aluguel: 0, outro: 1 };
+    expect(completarComJetimob(vazio, im("AP1", { titulo: "Apto no Jundiaí" }))).toEqual({ imovel: "Apto no Jundiaí", bairro: "Jundiaí", aluguel: 3500, outro: 1 });
+    expect(completarComJetimob(vazio, im("AP1")).imovel).toBe("Apartamento, Jundiaí");
+    expect(completarComJetimob({ imovel: "Casa X", bairro: "Centro", aluguel: 2000 }, im("AP1"))).toEqual({ imovel: "Casa X", bairro: "Centro", aluguel: 2000 });
   });
 });

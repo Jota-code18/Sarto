@@ -1,13 +1,15 @@
 "use client";
 import { Plus } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { usePosso } from "@/componentes/ficha";
 import { CAMPOS_PESSOA, Formulario, type GrupoDef } from "@/componentes/formulario";
 import { Finalizar, Kanban, SeletorColuna, useColunas } from "@/componentes/quadro";
 import { Abas, Botao, Cabecalho, Confirmar, Fita, Gaveta, Itens, Nota, Selo, Tabela, Vazio } from "@/componentes/ui";
+import { useCarteira } from "@/componentes/uso";
 import { agora, br, hoje } from "@/lib/datas";
 import { brl, novoId } from "@/lib/formato";
-import { ETAPAS_FUNIL } from "@/lib/locacao";
+import { ETAPAS_FUNIL, publicadosNoSite } from "@/lib/locacao";
 import { abertos as itensAbertos, colunaDoCard } from "@/lib/quadro";
 import { acao, useSarto } from "@/lib/store";
 import type { ContratacaoLocacao, FunilLocacao } from "@/lib/tipos";
@@ -19,6 +21,7 @@ const GRUPOS: GrupoDef[] = [
       { k: "imovel", nome: "Imóvel", col: 4, obrigatorio: true },
       { k: "bairro", nome: "Bairro", col: 2 },
       { k: "aluguel", nome: "Aluguel", tipo: "dinheiro", col: 2 },
+      { k: "codigo", nome: "Código no site", col: 2, dica: "Quando o imóvel aparece no site com este código, o card vai sozinho para No ar." },
     ],
   },
   { grupo: "Proprietário", campos: CAMPOS_PESSOA("proprietario") },
@@ -57,6 +60,20 @@ export default function CaptacaoLocacao() {
     ? [...(ed.proprietario.nome.trim() ? [] : ["Nome do proprietário"]), ...(ed.aluguel > 0 ? [] : ["Valor do aluguel"]), ...itensAbertos(ETAPAS_FUNIL, ed.checklist)]
     : [];
   const existe = !!ed && dados.funil.some((f) => f.id === ed.id);
+  const { carteira } = useCarteira();
+  const gravaFunil = usePosso("funil", true);
+  // publicado no site da Sarto: o card sai do quadro sozinho
+  useEffect(() => {
+    if (!gravaFunil || !carteira.length) return;
+    const ids = publicadosNoSite(dados.funil, carteira);
+    if (!ids.length) return;
+    const em = agora();
+    for (const f of dados.funil.filter((x) => ids.includes(x.id))) {
+      salvar("funil", { ...f, noAr: { em, por: "Site da Sarto" } });
+      registrar("Locação", `${f.imovel} apareceu no site com o código ${f.codigo}: foi para No ar`);
+    }
+    avisar(ids.length === 1 ? "1 imóvel já está no site e foi para No ar" : `${ids.length} imóveis já estão no site e foram para No ar`);
+  }, [carteira, dados.funil, gravaFunil, salvar, registrar, avisar]);
 
   const mover = (f: FunilLocacao, etapa: string) => {
     const n = { ...f, etapa, desde: hoje() };
@@ -79,7 +96,7 @@ export default function CaptacaoLocacao() {
       id: novoId(),
       imovel: f.imovel,
       bairro: f.bairro,
-      codigo: "",
+      codigo: f.codigo ?? "",
       proprietario: f.proprietario,
       inquilino: vazia,
       aluguel: f.aluguel,

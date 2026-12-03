@@ -29,6 +29,7 @@ import { colunaDoCard } from "@/lib/quadro";
 import { quemPode } from "@/lib/regras";
 import { acao, useSarto } from "@/lib/store";
 import type { ContratacaoLocacao, Parte } from "@/lib/tipos";
+import { completarComJetimob, type ImovelJetimob, imovelPorCodigo } from "@/lib/jetimob";
 
 const GARANTIAS = ["Seguro fiança", "Fiador", "Caução", "Título de capitalização", "Sem garantia"];
 const GRUPOS: GrupoDef[] = [
@@ -73,6 +74,22 @@ export default function FunilContrato() {
   const colunas = useColunas("contratoLocacao");
   const cards = dados.contratacoes.map((c) => ({ ...novo(""), ...c }));
   const [ed, setEd] = useState<ContratacaoLocacao | null>(() => cards.find((c) => c.id === pc) ?? null);
+  const [buscando, setBuscando] = useState(false);
+  /** O imóvel pelo código, na lista do JetImob que a rota do servidor lê (a chave fica lá) */
+  const buscarNoJetimob = async (c: ContratacaoLocacao) => {
+    setBuscando(true);
+    try {
+      const r = await fetch("/api/jetimob", { cache: "no-store" });
+      const j = (await r.json().catch(() => ({}))) as { imoveis?: ImovelJetimob[]; erro?: string };
+      if (!r.ok || !j.imoveis) return avisar(j.erro ?? "Não consegui ler o JetImob", "erro");
+      const i = imovelPorCodigo(j.imoveis, c.codigo);
+      if (!i) return avisar(`O código ${c.codigo} não está no JetImob`, "erro");
+      setEd((atual) => (atual && atual.id === c.id ? completarComJetimob(atual, i) : atual));
+      avisar(`Imóvel ${i.codigo} trazido do JetImob`);
+    } finally {
+      setBuscando(false);
+    }
+  };
   const [apaga, setApaga] = useState(false);
   const existe = !!ed && dados.contratacoes.some((c) => c.id === ed.id);
   const nomeColuna = (id: string) => colunas.find((c) => c.id === colunaDoCard(colunas, id))?.nome ?? "";
@@ -317,6 +334,12 @@ export default function FunilContrato() {
               </div>
             ))}
             <Formulario grupos={GRUPOS} valor={ed} onMuda={setEd} />
+            <div className="flex flex-wrap items-center gap-3">
+              <Botao pequeno disabled={!ed.codigo.trim() || buscando} onClick={() => buscarNoJetimob(ed)}>
+                {buscando ? "Buscando no JetImob…" : "Buscar no JetImob pelo código"}
+              </Botao>
+              <span className="text-[12px] text-cinza">Preenche imóvel, bairro e aluguel que estiverem vazios.</span>
+            </div>
           </div>
         )}
       </Gaveta>

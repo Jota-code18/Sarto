@@ -294,7 +294,8 @@ http
       if (recurso === "corretores")
         return json([
           { id: 101, nome: "Corretora Exemplo", email: "corretora@exemplo.com", telefone_whatsapp: "62999990101", creci: "CRECI-1" },
-          { id: 102, nome: "Corretor Teste", email: "corretor@exemplo.com", telefone: "62999990102" },
+          { id: 102, nome: "Corretor Teste", email: "corretor@exemplo.com", telefone: "(62) 99999-0102", cargo: "Corretor de imóveis" },
+          { id: 103, nome: "Diretora Teste", email: "diretora@exemplo.com", cargo: "Diretor geral" },
         ]);
       if (recurso === "imoveis") {
         const pagina = Number(u.searchParams.get("page"));

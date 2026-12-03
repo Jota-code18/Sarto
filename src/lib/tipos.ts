@@ -269,6 +269,8 @@ export interface FunilLocacao {
   criadoEm: Dia;
   /** captação concluída: o imóvel está no ar esperando proposta */
   noAr?: Feito;
+  /** código do imóvel no site e no JetImob: quando aparece entre os publicados, o card sai do quadro */
+  codigo?: string;
 }
 
 /** Parecer do jurídico sobre a documentação; recusa traz o que precisa ser feito */

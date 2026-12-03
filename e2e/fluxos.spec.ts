@@ -293,7 +293,7 @@ test.describe("pessoas e JetImob", () => {
     test.skip(info.project.name !== "computador", "uma rodada basta");
     test.setTimeout(90_000);
     await page.goto("/corretores");
-    await expect(page.getByText("2 corretores do JetImob ainda não estão no painel")).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText("3 corretores do JetImob ainda não estão no painel")).toBeVisible({ timeout: 20000 });
     await page.getByRole("button", { name: "Corretora Exemplo" }).click();
     const g = page.getByRole("dialog");
     await expect(g.getByRole("textbox", { name: /^Nome/ })).toHaveValue("Corretora Exemplo");
@@ -310,7 +310,7 @@ test.describe("pessoas e JetImob", () => {
     await g.getByLabel("Chave Pix").fill("pix-de-teste");
     await g.getByRole("button", { name: "Salvar" }).click();
     await page.reload();
-    await expect(page.getByText("1 corretor do JetImob ainda não está no painel")).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText("2 corretores do JetImob ainda não estão no painel")).toBeVisible({ timeout: 20000 });
     // já trabalha na Sarto: entra como ativo, com os imóveis contados no cartão
     await page.getByRole("tab", { name: /Ativos/ }).click();
     await expect(page.getByRole("button", { name: /Corretora Exemplo/ })).toContainText("2no JetImob");
@@ -321,6 +321,13 @@ test.describe("pessoas e JetImob", () => {
     await expect(page.getByRole("dialog").getByRole("button", { name: "identidade.pdf" })).toBeVisible();
     await expect(page.getByRole("dialog").getByLabel("Chave Pix")).toHaveValue("pix-de-teste");
     await page.keyboard.press("Escape");
+
+    // trazer de uma vez: só quem vende; a diretora continua na lista para entrar à mão, se quiserem
+    await page.getByRole("button", { name: "Trazer o corretor do JetImob" }).click();
+    await expect(page.getByRole("button", { name: /Corretor Teste/ })).toBeVisible();
+    await expect(page.getByText("1 corretor do JetImob ainda não está no painel")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Diretora Teste" })).toBeVisible();
+    await expect(page.getByRole("button", { name: /Trazer .* do JetImob/ })).toHaveCount(0);
 
     await page.goto("/pessoas");
     await page.getByRole("tab", { name: /Corretores/ }).click();
@@ -896,5 +903,38 @@ test.describe("quadros", () => {
     await expect(page.getByRole("dialog").getByText("Nenhuma minuta liberada pela Gabi")).toBeVisible();
     await page.goto("/vendidos");
     await expect(page.getByRole("link", { name: "Casa 2 Jardim Exemplo" })).toBeVisible();
+  });
+});
+
+test.describe("captação de locação e JetImob", () => {
+  test("card publicado no site vai sozinho para No ar e o contrato busca o imóvel pelo código", async ({ page }, info) => {
+    test.skip(info.project.name !== "computador", "uma rodada basta");
+    // código do site: o primeiro imóvel da carteira publicada
+    const cod = (await (await page.request.get("/data/carteira.json")).json()).imoveis[0].cod as string;
+    await comExemplos(page, "socios", (d) => {
+      d.funil[0].codigo = cod;
+    });
+    await page.goto("/locacao/funil");
+    await expect(page.getByText("1 imóvel já está no site e foi para No ar")).toBeVisible({ timeout: 15000 });
+    await page.getByRole("tab", { name: /No ar/ }).click();
+    const linha = page.getByRole("row").filter({ hasText: "Casa 15 Cond. Exemplo" });
+    await expect(linha).toBeVisible();
+    // a proposta fechada leva o código; o contrato completa pelo JetImob o que estiver vazio
+    await linha.getByRole("button", { name: "Proposta fechada" }).click();
+    await expect(page).toHaveURL(/\/locacao\/contratacao\?c=/);
+    const g = page.getByRole("dialog");
+    await expect(g.getByLabel("Código no JetImob")).toHaveValue(cod);
+    await g.getByLabel("Código no JetImob").fill("t-2");
+    await g
+      .getByLabel(/^Bairro/)
+      .first()
+      .fill("");
+    await g.getByRole("button", { name: "Buscar no JetImob pelo código" }).click();
+    await expect(page.getByText("Imóvel T2 trazido do JetImob")).toBeVisible({ timeout: 20000 });
+    await expect(g.getByLabel(/^Bairro/).first()).toHaveValue("Jundiaí");
+    await expect(g.getByRole("textbox", { name: /^Imóvel/ })).toHaveValue("Casa 15 Cond. Exemplo");
+    await g.getByLabel("Código no JetImob").fill("ZZ999");
+    await g.getByRole("button", { name: "Buscar no JetImob pelo código" }).click();
+    await expect(page.getByText("O código ZZ999 não está no JetImob")).toBeVisible({ timeout: 20000 });
   });
 });
