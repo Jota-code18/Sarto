@@ -1,5 +1,24 @@
 import { describe, expect, it } from "vitest";
-import { aplicarPar, categoriasSugeridas, conferirExtrato, nomeConta, pagoPorPessoa, podeQuitar, quitar, resumoContas, situacaoConta } from "./financeiro";
+import {
+  aplicarPar,
+  categoriaDaVenda,
+  categoriasSugeridas,
+  centroDe,
+  competenciaDe,
+  conferirExtrato,
+  ehTransitoria,
+  grupoDe,
+  nomeConta,
+  pagoPorPessoa,
+  parcelar,
+  podeQuitar,
+  proximoVencimento,
+  quitar,
+  repeteDe,
+  resumoContas,
+  situacaoConta,
+  totalDaBaixa,
+} from "./financeiro";
 import type { ContaPagar, Lancamento } from "./tipos";
 
 const conta = (x: Partial<ContaPagar> = {}): ContaPagar => ({
@@ -128,5 +147,80 @@ describe("financeiro", () => {
     expect(r.receber).toEqual({ total: 800, vencido: 500, nVencido: 1 });
     expect(r.semana).toEqual({ entra: 300, sai: 100, ate: "2026-11-22" });
     expect(r.hoje).toEqual({ receber: 0, pagar: 40 });
+  });
+
+  it("plano de contas: vendas por tipo, intermediação separada do 1º aluguel e transitórias por seção", () => {
+    const loc = categoriasSugeridas("receber", "locacao");
+    expect(loc).toEqual(expect.arrayContaining(["Intermediação", "1º aluguel e intermediação", "Taxa de vistoria"]));
+    expect(categoriasSugeridas("receber", "vendas")).toEqual(expect.arrayContaining([categoriaDaVenda("Lote"), categoriaDaVenda("Com permuta")]));
+    expect(categoriaDaVenda()).toBe("Comissão de venda: imóvel usado");
+    expect(ehTransitoria("Água", "pagar", "locacao")).toBe(true);
+    expect(ehTransitoria("Água", "pagar", "geral")).toBe(false);
+    expect(ehTransitoria("Aluguel", "pagar", "locacao")).toBe(true);
+    expect(ehTransitoria("Aluguel", "pagar", "geral")).toBe(false);
+    expect(ehTransitoria("Sinal a repassar", "receber", "vendas")).toBe(true);
+    expect(grupoDe("Energia", "pagar", "geral")).toBe("Despesas fixas");
+    expect(grupoDe("Energia", "pagar", "vendas")).toBe("Despesas fixas");
+    expect(grupoDe("Café", "pagar", "geral")).toBe("Outras despesas");
+    expect(grupoDe("Bônus", "receber", "geral")).toBe("Outras receitas");
+  });
+
+  it("centro de custo, competência e repetição têm padrão pela seção e pelo vencimento", () => {
+    expect(centroDe({ secao: "vendas" })).toBe("Comercial");
+    expect(centroDe({ secao: "locacao" })).toBe("Locação");
+    expect(centroDe({})).toBe("Administrativo");
+    expect(centroDe({ secao: "vendas", centroCusto: "Administrativo" })).toBe("Administrativo");
+    expect(competenciaDe({ vencimento: "2026-02-05" })).toBe("2026-02");
+    expect(competenciaDe({ vencimento: "2026-02-05", competencia: "2026-01" })).toBe("2026-01");
+    expect(repeteDe({ recorrente: true })).toBe("mensal");
+    expect(repeteDe({ recorrente: false })).toBe("unica");
+    expect(repeteDe({ recorrente: true, repete: "anual" })).toBe("anual");
+  });
+
+  it("baixa soma juros e multa e tira o desconto, sem valor negativo", () => {
+    expect(totalDaBaixa(100, 1.1, 2.2, 0.3)).toBe(103);
+    expect(totalDaBaixa(-100)).toBe(100);
+    expect(totalDaBaixa(100, -5, Number.NaN, 0)).toBe(100);
+    expect(totalDaBaixa(100, 0, 0, 500)).toBe(0);
+  });
+
+  it("próximo vencimento: semanal, mensal no fim do mês, anual; única e parcelada param", () => {
+    expect(proximoVencimento("2026-01-31", "semanal")).toBe("2026-02-07");
+    expect(proximoVencimento("2026-01-31", "mensal")).toBe("2026-02-28");
+    expect(proximoVencimento("2024-02-29", "anual")).toBe("2025-02-28");
+    expect(proximoVencimento("2026-01-31", "unica")).toBeNull();
+    expect(proximoVencimento("2026-01-31", "parcelada")).toBeNull();
+  });
+
+  it("parcela em N meses com os centavos na última", () => {
+    const ps = parcelar(conta({ id: "g", valor: 1000, vencimento: "2026-01-31", competencia: "2026-01" }), 3);
+    expect(ps.map((p) => [p.valor, p.vencimento, p.competencia, p.parcela?.n, p.parcela?.de, p.parcela?.grupo, p.repete])).toEqual([
+      [333.33, "2026-01-31", "2026-01", 1, 3, "g", "parcelada"],
+      [333.33, "2026-02-28", "2026-02", 2, 3, "g", "parcelada"],
+      [333.34, "2026-03-31", "2026-03", 3, 3, "g", "parcelada"],
+    ]);
+    expect(ps[0].id).toBe("g");
+    expect(new Set(ps.map((p) => p.id)).size).toBe(3);
+    expect(parcelar(conta(), 0)).toHaveLength(1);
+    expect(parcelar(conta(), 500)).toHaveLength(120);
+    expect(parcelar(conta({ valor: 10 }), 2)[1].competencia).toBeUndefined();
+  });
+
+  it("quitar com juros, multa e desconto lança o total na conta bancária escolhida", () => {
+    const r = quitar(conta({ aprovada: feito, secao: "vendas", contaBancaria: "Inter" }), "2026-11-12", feito, {
+      juros: 2.5,
+      multa: 5,
+      desconto: 1,
+      conta: "Sicoob",
+      forma: "Cheque",
+    });
+    expect(r.conta).toMatchObject({ pagoEm: "2026-11-12", contaBancaria: "Sicoob", forma: "Cheque", baixa: { juros: 2.5, multa: 5, desconto: 1, total: 256.5 } });
+    expect(r.lancamento).toMatchObject({ valor: -256.5, conta: "Sicoob", centroCusto: "Comercial", secao: "vendas" });
+    const sem = quitar(conta({ tipo: "receber" }), "2026-11-12");
+    expect(sem.conta.baixa).toBeUndefined();
+    expect(sem.lancamento.conta).toBeUndefined();
+    const anual = quitar(conta({ repete: "anual", competencia: "2026-10", baixa: { juros: 1, multa: 0, desconto: 0, total: 251 } }), "2026-11-12");
+    expect(anual.proxima).toMatchObject({ vencimento: "2027-11-10", competencia: "2027-10", baixa: undefined });
+    expect(quitar(conta({ repete: "parcelada", recorrente: true }), "2026-11-12").proxima).toBeUndefined();
   });
 });

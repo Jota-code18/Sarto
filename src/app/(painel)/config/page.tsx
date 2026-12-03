@@ -47,6 +47,24 @@ const GRUPOS: GrupoDef[] = [
     ],
   },
   {
+    grupo: "1º aluguel da locação (soma 100%)",
+    campos: [
+      c("primeiroCaptador", "Corretor captador (%)", "numero"),
+      c("primeiroSarto", "Sarto (%)", "numero"),
+      c("primeiroGestao", "Gestão da locação (%)", "numero"),
+      c("primeiroAtendente", "Corretor atendente (%)", "numero"),
+    ],
+  },
+  {
+    grupo: "Saldo inicial das contas",
+    campos: [
+      c("saldosIniciais.Inter", "Inter", "dinheiro"),
+      c("saldosIniciais.Sicoob", "Sicoob", "dinheiro"),
+      c("saldosIniciais.Asaas", "Asaas", "dinheiro"),
+      c("saldosIniciais.Caixa do escritório", "Caixa do escritório", "dinheiro"),
+    ],
+  },
+  {
     grupo: "Mínimo de fotos",
     campos: [
       c("fotosMin.casa_rua", "Casa de rua", "numero", 1),

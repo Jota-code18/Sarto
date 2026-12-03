@@ -350,6 +350,7 @@ test.describe("financeiro", () => {
     await expect(linha.getByRole("button", { name: "Marcar paga" })).toHaveCount(0);
     await linha.getByRole("button", { name: "Aprovar" }).click();
     await linha.getByRole("button", { name: "Marcar paga" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Confirmar pagamento" }).click();
     await expect(linha).toHaveCount(0);
 
     // sem fornecedor, já paga: imposto
@@ -379,6 +380,89 @@ test.describe("financeiro", () => {
     await page.getByRole("tab", { name: /Fornecedores/ }).click();
     await expect(page.getByRole("button", { name: /Fornecedor de energia/ })).toBeVisible();
     await expect(page.getByRole("button", { name: /DAS/ })).toHaveCount(0);
+  });
+});
+
+test.describe("financeiro no jeito do ERP", () => {
+  test("1º aluguel dividido, baixa com multa, transferência, DRE e parcelas em cheque nas vendas", async ({ page }, info) => {
+    test.skip(info.project.name !== "computador", "uma rodada basta; o celular passa em todas as telas");
+    test.setTimeout(90_000);
+    let captador = "";
+    let atendente = "";
+    await comExemplos(page, "socios", (d) => {
+      d.contasPagar = [];
+      d.lancamentos = [];
+      captador = d.corretores[0].nome;
+      atendente = d.corretores[1].nome;
+    });
+    await page.goto("/financeiro");
+    await page.getByRole("group", { name: "Seção" }).getByRole("button", { name: "Locação" }).click();
+
+    // 1º aluguel com captador e atendente: a divisão aparece antes de lançar
+    await page.getByRole("button", { name: "Novo lançamento" }).first().click();
+    let g = page.getByRole("dialog");
+    await g.getByRole("button", { name: "Receita" }).click();
+    await g.getByLabel(/^Valor/).fill("2000");
+    await g.getByRole("button", { name: "1º aluguel e intermediação", exact: true }).click();
+    await g.getByLabel("Corretor atendente").selectOption({ label: atendente });
+    await g.getByLabel("Corretor captador").selectOption({ label: captador });
+    await expect(g.getByText("Divisão do 1º aluguel, ao receber")).toBeVisible();
+    await expect(g.getByRole("listitem").filter({ hasText: "Corretor captador" })).toContainText("700,00");
+    await g.getByRole("button", { name: "Lançar", exact: true }).click();
+
+    // receber gera os repasses da equipe, a parte da Sarto fica no caixa
+    await page.getByRole("row").filter({ hasText: "1º aluguel e intermediação" }).getByRole("button", { name: "Marcar recebida" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Confirmar recebimento" }).click();
+    await page.getByRole("button", { name: /^A pagar/ }).click();
+    await expect(page.getByRole("row").filter({ hasText: captador })).toContainText("700,00");
+    await expect(page.getByRole("row").filter({ hasText: atendente })).toContainText("500,00");
+    const gestao = page.getByRole("row").filter({ hasText: "Verônica" });
+    await expect(gestao).toContainText("500,00");
+
+    // DRE por competência: receita do 1º aluguel menos os repasses
+    await page.getByRole("tab", { name: /DRE/ }).click();
+    await expect(page.getByRole("row").filter({ hasText: "1º aluguel e intermediação" })).toContainText("R$ 2.000");
+    await expect(page.getByRole("row").filter({ hasText: "Comissão de locação" }).last()).toContainText("R$ 1.700");
+    await expect(page.getByRole("row").filter({ hasText: /^Resultado/ })).toContainText("R$ 300");
+
+    // baixa com multa: o total pago soma a multa
+    await page.getByRole("tab", { name: /Contas/ }).click();
+    await page.getByRole("button", { name: /^A pagar/ }).click();
+    await gestao.getByRole("button", { name: "Aprovar" }).click();
+    await gestao.getByRole("button", { name: "Marcar paga" }).click();
+    g = page.getByRole("dialog");
+    await g.getByLabel("Multa").fill("5");
+    await expect(g.getByText(/Total pago/)).toContainText("505,00");
+    await g.getByRole("button", { name: "Confirmar pagamento" }).click();
+    await expect(gestao).toHaveCount(0);
+
+    // caixa: o recebido entrou no Asaas, a multa saiu, e a transferência muda o saldo sem mudar o total
+    await page.getByRole("tab", { name: /Caixa/ }).click();
+    const asaas = page.getByRole("listitem").filter({ hasText: /^Asaas/ });
+    await expect(asaas).toContainText("1.495,00");
+    await page.getByLabel("Sai de").selectOption("Asaas");
+    await page.getByLabel("Entra em").selectOption("Inter");
+    await page.getByLabel("Valor", { exact: true }).fill("495");
+    await page.getByRole("button", { name: "Transferir" }).click();
+    await expect(asaas).toContainText("1.000,00");
+    await expect(page.getByRole("listitem").filter({ hasText: /^Inter/ })).toContainText("495,00");
+    await expect(page.getByRole("listitem").filter({ hasText: /^Total/ })).toContainText("1.495,00");
+
+    // vendas: parcelamento em cheque vira três contas
+    await page.getByRole("group", { name: "Seção" }).getByRole("button", { name: "Vendas" }).click();
+    await page.getByRole("tab", { name: /Contas/ }).click();
+    await page.getByRole("button", { name: "Novo lançamento" }).first().click();
+    g = page.getByRole("dialog");
+    await g.getByRole("button", { name: "Receita" }).click();
+    await g.getByLabel(/^Valor/).fill("900");
+    await g.getByRole("button", { name: "Comissão de venda: lote", exact: true }).click();
+    await g.getByRole("button", { name: "Parcelamento em cheque", exact: true }).click();
+    await g.getByText("Seção, conta, centro de custo, repetição e documento").click();
+    await g.getByLabel("Número de parcelas").fill("3");
+    await g.getByRole("button", { name: "Lançar", exact: true }).click();
+    await page.getByRole("button", { name: /^A receber/ }).click();
+    await expect(page.getByRole("row").filter({ hasText: "parcela 1/3" })).toContainText("300,00");
+    await expect(page.getByRole("row").filter({ hasText: "parcela 3/3" })).toBeVisible();
   });
 });
 

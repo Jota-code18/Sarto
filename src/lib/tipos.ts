@@ -310,6 +310,8 @@ export interface Venda {
   sinal: number;
   condicoes: string;
   corretorId: string;
+  /** tipo da venda efetuada: vira a categoria da receita */
+  tipoVenda?: string;
   /** grupo do checklist em que a venda está (o primeiro com item aberto); não é a coluna */
   etapa: number;
   /** coluna do quadro de pós-captação; sem ela, a coluna é a da etapa */
@@ -395,7 +397,8 @@ export interface Minuta {
 }
 
 /** Seção do financeiro: geral da Sarto ou locação (o dinheiro da locação fica no Asaas) */
-export type Secao = "geral" | "locacao";
+export type Secao = "geral" | "locacao" | "vendas";
+export type Repete = "unica" | "semanal" | "mensal" | "anual" | "parcelada";
 /** Conta a pagar ou a receber (a coleção guarda as duas; o nome ficou do começo) */
 export interface ContaPagar {
   id: string;
@@ -425,6 +428,29 @@ export interface ContaPagar {
   /** PIX, boleto, transferência... */
   forma?: string;
   obs?: string;
+  /** mês a que a conta pertence (AAAA-MM); sem o campo, o do vencimento */
+  competencia?: string;
+  /** nº da nota, do boleto ou do cheque */
+  documento?: string;
+  /** CPF ou CNPJ de quem paga ou recebe, opcional */
+  doc?: string;
+  centroCusto?: string;
+  /** corretor da venda ou da locação (o atendente, no 1º aluguel) */
+  corretorId?: string;
+  /** corretor captador, no 1º aluguel da locação */
+  captadorId?: string;
+  /** venda de onde a conta nasceu */
+  vendaId?: string;
+  /** conta a receber que gerou este repasse (comissão da venda, 1º aluguel) */
+  repasseDe?: string;
+  /** a receber: comissão de venda, entrada de venda, parcela em cheque... */
+  formaReceber?: string;
+  /** sem o campo, vale recorrente: mensal ou única */
+  repete?: Repete;
+  /** parcela n de N; grupo é o id comum às parcelas */
+  parcela?: { n: number; de: number; grupo: string };
+  /** acréscimos e desconto na baixa; total é o que saiu ou entrou */
+  baixa?: { juros: number; multa: number; desconto: number; total: number };
 }
 export interface Lancamento {
   id: string;
@@ -438,6 +464,11 @@ export interface Lancamento {
   secao?: Secao;
   /** a conta que este lançamento paga ou recebe */
   contaId?: string;
+  /** conta bancária: Inter, Sicoob, Asaas */
+  conta?: string;
+  centroCusto?: string;
+  /** o outro lado de uma transferência entre contas */
+  transferencia?: string;
 }
 
 export interface Post {
@@ -543,6 +574,13 @@ export interface Regras {
   comissaoVenda: number;
   splitGestor: number;
   splitImobiliaria: number;
+  /** divisão do 1º aluguel da locação, em % */
+  primeiroCaptador: number;
+  primeiroSarto: number;
+  primeiroGestao: number;
+  primeiroAtendente: number;
+  /** saldo de cada conta bancária antes do primeiro lançamento do painel */
+  saldosIniciais: Record<string, number>;
   prazoMinutaHoras: number;
   prazoPixHoras: number;
   prazoAnaliseHoras: number;
