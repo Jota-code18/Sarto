@@ -548,6 +548,8 @@ test.describe("financeiro: editar tudo e quem é quem (issue #97)", () => {
     await page.goto("/pessoas");
     await page.getByRole("tab", { name: /Proprietários/ }).click();
     await expect(page.getByRole("button", { name: /Dono do imóvel de teste/ })).toBeVisible();
+  });
+});
 
 test.describe("anexo dentro da gaveta", () => {
   test("cancelar a escolha não fecha a gaveta e o erro aparece por cima dela", async ({ page }) => {
