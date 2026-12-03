@@ -548,6 +548,24 @@ test.describe("financeiro: editar tudo e quem é quem (issue #97)", () => {
     await page.goto("/pessoas");
     await page.getByRole("tab", { name: /Proprietários/ }).click();
     await expect(page.getByRole("button", { name: /Dono do imóvel de teste/ })).toBeVisible();
+
+test.describe("anexo dentro da gaveta", () => {
+  test("cancelar a escolha não fecha a gaveta e o erro aparece por cima dela", async ({ page }) => {
+    await page.goto("/financeiro");
+    await page.getByRole("button", { name: "Novo lançamento" }).first().click();
+    const g = page.getByRole("dialog");
+    await g.getByLabel(/^Valor/).fill("123");
+    const campo = g.getByLabel("Anexar Boleto ou nota fiscal");
+    // escolha cancelada: o navegador manda "cancel", que sobe até a gaveta
+    await campo.dispatchEvent("cancel", { bubbles: true });
+    await expect(g.getByLabel(/^Valor/)).toHaveValue(/123/);
+    await campo.setInputFiles({ name: "falso.pdf", mimeType: "application/pdf", buffer: Buffer.from("<html></html>") });
+    const aviso = page.getByText(/O conteúdo não é PDF/);
+    await expect(aviso).toBeVisible();
+    // na camada de cima, depois da gaveta: quem anexa vê o motivo
+    expect(await aviso.evaluate((el) => el.closest("[popover]")?.matches(":popover-open"))).toBe(true);
+    await campo.setInputFiles({ name: "boleto.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4 teste %%EOF") });
+    await expect(g.getByRole("button", { name: "boleto.pdf" })).toBeVisible();
   });
 });
 

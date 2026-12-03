@@ -1,6 +1,6 @@
 import { bancoLigado, gravar, lerAtividades, lerMudancas, lerRegistros, registrarAtividades } from "@/lib/banco";
 import { mesmaOrigem } from "@/lib/protecao";
-import { lerDesde, validarPacote } from "@/lib/sincronia";
+import { lerDesde, separarPermitidas, validarPacote } from "@/lib/sincronia";
 import { naoEntrou, pode, quemPede, semPermissao } from "../quem";
 
 export const dynamic = "force-dynamic";
@@ -51,14 +51,17 @@ export async function POST(req: Request) {
   if (!p) return recusa(400, "Pedido inválido");
   const quem = await quemPede();
   if (!quem) return naoEntrou();
-  if (p.ops.some((o) => !pode(quem, o.colecao, true))) return semPermissao();
+  // primeiro acesso sem trocar a senha: nada passa
+  if (quem.login && quem.eu.trocarSenha) return semPermissao();
+  // grava o que o perfil pode e recusa o resto: um item sem permissão não trava as outras mudanças
+  const { vao, recusadas } = separarPermitidas(p.ops, (c) => pode(quem, c, true));
   // com login, o nome vem da sessão; o que o navegador mandar não conta
   const nome = quem.login ? quem.eu.nome : p.quem;
   try {
-    await gravar(p.ops, nome);
+    if (vao.length) await gravar(vao, nome);
     await registrarAtividades(p.atividades, nome);
   } catch {
     return recusa(502, "Não consegui gravar no banco");
   }
-  return Response.json({ ok: true });
+  return Response.json({ ok: true, recusadas: recusadas.length });
 }

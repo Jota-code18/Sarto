@@ -1,6 +1,19 @@
 import { describe, expect, it } from "vitest";
 import { dadosVazios } from "./base";
-import { aplicarMudancas, COLECOES_BANCO, juntarPorId, lerDesde, montarDados, type Op, soNoNavegador, ultimaVersao, validarPacote, vaiProBanco } from "./sincronia";
+import {
+  aplicarMudancas,
+  COLECOES_BANCO,
+  juntarPorId,
+  lerDesde,
+  montarDados,
+  motivoDaFalha,
+  type Op,
+  separarPermitidas,
+  soNoNavegador,
+  ultimaVersao,
+  validarPacote,
+  vaiProBanco,
+} from "./sincronia";
 import type { Dados } from "./tipos";
 
 const salvar = (colecao: string, id: string, extra: Record<string, unknown> = {}): Op => ({ colecao, op: "salvar", id, dados: { id, ...extra } });
@@ -88,6 +101,26 @@ describe("do banco para o painel", () => {
       { contratos: [{ id: "c1" }] as never },
     );
     expect(ops).toEqual([salvar("contratos", "c9")]);
+  });
+
+  it("na primeira conexão não sobe o que o perfil não grava (os modelos do jurídico travavam a fila do administrativo)", () => {
+    const local = { modelos: [{ id: "m1" }] as never, contasPagar: [{ id: "k1" }] as never };
+    const administrativo = (c: string) => c !== "modelos";
+    expect(soNoNavegador(local, {}, administrativo)).toEqual([salvar("contasPagar", "k1")]);
+  });
+
+  it("o aviso diz por que não gravou, em vez de sempre culpar a conexão", () => {
+    expect(motivoDaFalha(401)).toContain("sessão acabou");
+    expect(motivoDaFalha(403)).toContain("senha inicial");
+    expect(motivoDaFalha(502)).toContain("não respondeu");
+    expect(motivoDaFalha(null)).toContain("Sem internet");
+  });
+
+  it("separa o permitido do recusado, sem perder nenhum", () => {
+    const ops = [salvar("modelos", "m1"), salvar("contasPagar", "k1"), { colecao: "lancamentos", op: "remover", id: "l1" } as Op];
+    const r = separarPermitidas(ops, (c) => c !== "modelos");
+    expect(r.vao.map((o) => o.id)).toEqual(["k1", "l1"]);
+    expect(r.recusadas.map((o) => o.id)).toEqual(["m1"]);
   });
 });
 

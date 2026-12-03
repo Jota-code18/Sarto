@@ -112,6 +112,22 @@ test.describe("login por pessoa", () => {
       await expect(page.getByLabel("Usando como")).toHaveCount(0);
     });
 
+    await test.step("primeiro acesso de quem não é sócio, noutro navegador, não trava a gravação", async () => {
+      const ctx = await browser.newContext();
+      const novo = await ctx.newPage();
+      const gravacoes: number[] = [];
+      novo.on("response", (r) => {
+        if (r.url().endsWith("/api/dados") && r.request().method() === "POST") gravacoes.push(r.status());
+      });
+      await entrar(novo, LOCACAO.email, LOCACAO.nova);
+      await expect(novo).toHaveURL(`${PAINEL}/`);
+      // antes, os modelos do jurídico subiam juntos e o banco recusava o pacote inteiro
+      await novo.waitForTimeout(3000);
+      expect(gravacoes.filter((s) => s !== 200)).toEqual([]);
+      await expect(novo.getByText(/Sem conexão|Sem internet|não foram gravadas/)).toHaveCount(0);
+      await ctx.close();
+    });
+
     await test.step("esqueci minha senha responde igual com ou sem conta", async () => {
       for (const email of [LOCACAO.email, "ninguem@example.com"]) {
         await page.goto(`${PAINEL}/esqueci`);

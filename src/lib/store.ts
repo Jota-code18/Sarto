@@ -5,8 +5,21 @@ import { subirArquivosLocais } from "./arquivos";
 import { agora } from "./datas";
 import { dadosVazios, semExemplos } from "./base";
 import { novoId } from "./formato";
+import { posso } from "./permissao";
 import { PERFIS, REGRAS } from "./regras";
-import { type Atividade, aplicarMudancas, COLECOES_BANCO, type Mudancas, montarDados, type Op, type Registro, juntarPorId, soNoNavegador, vaiProBanco } from "./sincronia";
+import {
+  type Atividade,
+  aplicarMudancas,
+  COLECOES_BANCO,
+  type Mudancas,
+  montarDados,
+  motivoDaFalha,
+  type Op,
+  type Registro,
+  juntarPorId,
+  soNoNavegador,
+  vaiProBanco,
+} from "./sincronia";
 import type { Anuncio, Colecao, Dados, Feito, Perfil, Regras, Sessao } from "./tipos";
 
 /**
@@ -69,15 +82,18 @@ const agendar = (ms = 400) => {
   relogio = setTimeout(() => void enviar(), ms);
 };
 
-/** Manda a fila. Se falhar, ela volta inteira e tenta de novo em 15 segundos. */
+/** Até quantas mudanças vão num pedido: a Vercel recebe até 4,5 MB */
+const POR_PEDIDO = 200;
+/** Manda a fila em partes. Se falhar, o que não foi volta e tenta de novo em 15 segundos. */
 export async function enviar(aoSair = false) {
   const s = useSarto.getState();
   if (s.banco === "local" || s.banco === "conectando" || enviando || (!fila.length && !atividades.length)) return;
   enviando = true;
-  const ops = fila;
+  const ops = fila.slice(0, POR_PEDIDO);
   const ativ = atividades;
-  fila = [];
+  fila = fila.slice(POR_PEDIDO);
   atividades = [];
+  let status: number | null = null;
   try {
     const r = await fetch("/api/dados", {
       method: "POST",
@@ -85,8 +101,11 @@ export async function enviar(aoSair = false) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ ops, atividades: ativ, quem: nomeAtual(s) }),
     });
+    status = r.status;
     if (!r.ok) throw new Error(String(r.status));
-    if (marcarConectado) {
+    const j = (await r.json().catch(() => ({}))) as { recusadas?: number };
+    if (j.recusadas) s.avisar(`${j.recusadas === 1 ? "1 mudança não foi gravada" : `${j.recusadas} mudanças não foram gravadas`}: seu perfil não pode mudar isso.`, "erro");
+    if (marcarConectado && !fila.length) {
       localStorage.setItem(CHAVE_CONECTADO, "1");
       marcarConectado = false;
     }
@@ -96,7 +115,7 @@ export async function enviar(aoSair = false) {
     atividades = [...ativ, ...atividades];
     if (useSarto.getState().banco !== "erro") {
       useSarto.setState({ banco: "erro" });
-      s.avisar("Sem conexão com o banco. O que você mudar fica neste navegador e sobe quando voltar.", "erro");
+      s.avisar(motivoDaFalha(status), "erro");
     }
     clearTimeout(relogio);
     relogio = setTimeout(() => void enviar(), 15000);
@@ -106,10 +125,15 @@ export async function enviar(aoSair = false) {
   }
 }
 
-/** Põe na fila, se a coleção vai para o banco. Leads não vão: moram no JetImob. */
+/** Com login, o que o perfil grava; sem login, o painel age como sócio */
+const gravaNoBanco = (sessao: Sessao | null) => (colecao: string) => !sessao || posso(sessao, colecao, true);
+
+/** Põe na fila, se a coleção vai para o banco e o perfil grava nela. Leads não vão: moram no JetImob. */
 function mandar(ops: Op[]) {
-  if (useSarto.getState().banco === "local") return;
-  const vao = ops.filter((o) => vaiProBanco(o.colecao));
+  const s = useSarto.getState();
+  if (s.banco === "local") return;
+  const grava = gravaNoBanco(s.sessao);
+  const vao = ops.filter((o) => vaiProBanco(o.colecao) && grava(o.colecao));
   if (!vao.length) return;
   fila.push(...vao);
   agendar();
@@ -281,7 +305,8 @@ export const useSarto = create<Estado>()(
           }
         }
         const { dados: doBanco, regras } = montarDados(j.registros ?? [], j.atividades ?? []);
-        const sobe = primeira ? soNoNavegador(local, doBanco) : [];
+        // só sobe o que o perfil grava: o resto o banco recusaria
+        const sobe = primeira ? soNoNavegador(local, doBanco, gravaNoBanco(get().sessao)) : [];
         if (primeira && !regras) sobe.push(regrasOp(get().regras));
         const novo = { ...local } as unknown as Record<string, unknown[]>;
         for (const c of COLECOES_BANCO) novo[c] = [...((doBanco[c] as unknown[]) ?? []), ...sobe.flatMap((o) => (o.colecao === c && o.op === "salvar" ? [o.dados] : []))];
