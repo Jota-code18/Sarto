@@ -3,7 +3,7 @@ import { resumoDossie } from "./certidoes";
 import { CHECK_CORRETOR } from "./comercial";
 import { atraso, ETAPAS_CONTRATO } from "./contratacao";
 import { competencia, diasEntre, hoje, prazo } from "./datas";
-import { nomeConta } from "./financeiro";
+import { aDescontar, DESCONTAR_DE, nomeConta } from "./financeiro";
 import { brl } from "./formato";
 import { dividirComissao, ETAPAS_VENDA, emContrato, horasAte, prazoPix } from "./juridico";
 import { alertasContrato, situacao } from "./locacao";
@@ -316,6 +316,19 @@ function pendencias(d: Dados, r: Regras): Pend[] {
         grave: n < 0,
         perfis: ["locacao", "socios", "administrativo"],
       });
+  }
+  // a Sarto pagou por alguém: lembra até ser descontado (ex.: matrícula do imóvel, do proprietário)
+  for (const c of aDescontar(d.contasPagar)) {
+    const de = DESCONTAR_DE.find((x) => x.id === c.descontar?.de)?.nome.toLowerCase() ?? "";
+    add({
+      id: `desc${c.id}`,
+      area: "Financeiro",
+      texto: `Descontar ${brl(c.baixa?.total ?? Math.abs(c.valor))} ${c.descontar?.nome ? `de ${c.descontar.nome}` : `do ${de}`}`,
+      detalhe: `${nomeConta(c)} · ${de}${c.pagoEm ? `, paga ${prazo(c.pagoEm)}` : ", ainda não paga"}`,
+      href: "/financeiro?f=descontar",
+      grave: !!c.pagoEm && diasEntre(c.pagoEm, h) > 30,
+      perfis: ["locacao", "socios", "administrativo"],
+    });
   }
   for (const e of d.estoque.filter((e) => e.qtd < e.minimo))
     add({

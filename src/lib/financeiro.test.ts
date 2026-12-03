@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  aDescontar,
   adiantamentosEmAberto,
   acompanharLancamento,
   aplicarPar,
@@ -13,6 +14,7 @@ import {
   ehTransitoria,
   grupoDe,
   nomeConta,
+  nomeParaDescontar,
   pagoPorPessoa,
   parcelar,
   podeQuitar,
@@ -307,8 +309,8 @@ describe("financeiro", () => {
     ];
     const r = resumoPorVinculo(contas, "corretorId");
     expect(r.map((v) => v.id)).toEqual(["z", "k"]);
-    expect(r[1]).toEqual({ id: "k", receberAberto: 40.1, pagarAberto: 100, recebido: 20.2, pago: 60, adiantado: 15, contas: 6 });
-    expect(resumoPorVinculo(contas, "vendaId")).toEqual([{ id: "v", receberAberto: 0, pagarAberto: 5, recebido: 0, pago: 0, adiantado: 0, contas: 1 }]);
+    expect(r[1]).toEqual({ id: "k", receberAberto: 40.1, pagarAberto: 100, recebido: 20.2, pago: 60, adiantado: 15, aDescontar: 0, contas: 6 });
+    expect(resumoPorVinculo(contas, "vendaId")).toEqual([{ id: "v", receberAberto: 0, pagarAberto: 5, recebido: 0, pago: 0, adiantado: 0, aDescontar: 0, contas: 1 }]);
     expect(resumoPorVinculo(contas, "contratoId")).toEqual([]);
   });
 
@@ -353,5 +355,27 @@ describe("conta paga editada depois (issue #97)", () => {
     expect(quemPelaCategoria("Repasse de Aluguel ao Proprietário", "pagar")).toBe("proprietario");
     expect(quemPelaCategoria("Manutenção", "pagar")).toBe("fornecedor");
     expect(quemPelaCategoria("Comissão de venda", "receber")).toBeUndefined();
+  });
+});
+
+describe("pago pela Sarto, a descontar de alguém (issue #98)", () => {
+  const matricula = conta({ id: "mat", categoria: "Cartório", valor: 120, contratoId: "k1", descontar: { de: "proprietario", nome: "Dona do imóvel" }, pagoEm: "2026-12-01" });
+  it("fica na lista até ser marcado como descontado; receita não entra", () => {
+    const feitoJa = { ...matricula, id: "m2", descontar: { de: "proprietario" as const, nome: "Dona", feito } };
+    const receita = conta({ id: "r1", tipo: "receber", descontar: { de: "comprador", nome: "X" } });
+    expect(aDescontar([feitoJa, matricula, receita, conta()]).map((c) => c.id)).toEqual(["mat"]);
+  });
+  it("o contrato e a venda dizem de quem descontar", () => {
+    const k = { proprietario: { nome: "Dona", doc: "", tel: "", email: "", pix: "" }, inquilino: { nome: "Inquilino", doc: "", tel: "", email: "" } } as never;
+    const v = { comprador: { nome: "Comprador" }, vendedor: { nome: "Vendedor" } } as never;
+    expect(nomeParaDescontar("proprietario", k)).toBe("Dona");
+    expect(nomeParaDescontar("inquilino", k)).toBe("Inquilino");
+    expect(nomeParaDescontar("comprador", undefined, v)).toBe("Comprador");
+    expect(nomeParaDescontar("proprietario", undefined, v)).toBe("Vendedor");
+    expect(nomeParaDescontar("comprador")).toBe("");
+  });
+  it("o resumo por contrato soma o que falta descontar", () => {
+    const [l] = resumoPorVinculo([matricula, { ...matricula, id: "m3", descontar: { de: "proprietario", nome: "Dona", feito } }], "contratoId");
+    expect(l).toMatchObject({ id: "k1", pago: 240, aDescontar: 120 });
   });
 });

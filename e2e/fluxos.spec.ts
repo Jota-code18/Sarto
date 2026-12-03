@@ -545,6 +545,18 @@ test.describe("financeiro: editar tudo e quem é quem (issue #97)", () => {
     await expect(page.getByRole("row").filter({ hasText: "Recebedor da comissão" })).toHaveCount(0);
     await page.getByLabel("O que Dono do imóvel de teste é").selectOption({ label: "Não: proprietário" });
     await expect(page.getByRole("row").filter({ hasText: "Dono do imóvel de teste" })).toHaveCount(0);
+    // corretor com outro nome no cadastro: escolhido na lista, as contas passam para ele
+    await page.getByRole("button", { name: "Novo lançamento" }).first().click();
+    g = page.getByRole("dialog");
+    await g.getByLabel(/^Valor/).fill("70");
+    await g.getByRole("button", { name: "Manutenção", exact: true }).click();
+    await g.getByRole("combobox", { name: /^Pagar a/ }).fill("Apelido do corretor");
+    await g.getByRole("button", { name: "Lançar", exact: true }).click();
+    await page.getByRole("tab", { name: /Fornecedores/ }).click();
+    await page.getByLabel("O que Apelido do corretor é").selectOption({ label: corretor });
+    await expect(page.getByRole("row").filter({ hasText: "Apelido do corretor" })).toHaveCount(0);
+    await page.getByRole("tab", { name: /Corretores e vendas/ }).click();
+    await expect(page.getByRole("row").filter({ hasText: corretor })).toContainText("70,00");
     await page.goto("/pessoas");
     await page.getByRole("tab", { name: /Proprietários/ }).click();
     await expect(page.getByRole("button", { name: /Dono do imóvel de teste/ })).toBeVisible();
@@ -568,6 +580,50 @@ test.describe("anexo dentro da gaveta", () => {
     expect(await aviso.evaluate((el) => el.closest("[popover]")?.matches(":popover-open"))).toBe(true);
     await campo.setInputFiles({ name: "boleto.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4 teste %%EOF") });
     await expect(g.getByRole("button", { name: "boleto.pdf" })).toBeVisible();
+  });
+});
+
+test.describe("financeiro: pago pela Sarto, a descontar depois (issue #98)", () => {
+  test("matrícula paga pelo dono vira pendência até ser descontada e aparece no contrato", async ({ page }, info) => {
+    test.skip(info.project.name !== "computador", "uma rodada basta");
+    test.setTimeout(90_000);
+    let dono = "";
+    let contrato = "";
+    let id = "";
+    await comExemplos(page, "socios", (d) => {
+      d.contasPagar = [];
+      d.lancamentos = [];
+      const k = d.contratos[0];
+      dono = k.proprietario.nome;
+      contrato = `${k.codigo} ${k.imovel}`;
+      id = k.id;
+    });
+    await page.goto("/financeiro");
+    await page.getByRole("button", { name: "Novo lançamento" }).first().click();
+    const g = page.getByRole("dialog");
+    await g.getByLabel(/^Valor/).fill("150");
+    await g.getByLabel("Outra categoria").fill("Matrícula do imóvel");
+    await g.getByLabel("Contrato de locação").selectOption({ label: contrato });
+    await g.getByRole("group", { name: "Descontar depois de" }).getByRole("button", { name: "Proprietário" }).click();
+    await expect(g.getByLabel("De quem descontar")).toHaveValue(dono);
+    await g.getByRole("checkbox", { name: "Já paguei" }).check();
+    await g.getByRole("button", { name: "Lançar como paga" }).click();
+
+    await page.goto("/");
+    await expect(page.getByText(`Descontar R$ 150,00 de ${dono}`).first()).toBeVisible();
+
+    await page.goto(`/locacao?c=${id}`);
+    const ficha = page.getByRole("dialog");
+    await expect(ficha.getByRole("heading", { name: "Financeiro ligado" })).toBeVisible();
+    await expect(ficha.getByText(/Falta descontar/)).toContainText("Matrícula do imóvel");
+
+    await page.goto("/financeiro?f=descontar");
+    const linha = page.getByRole("row").filter({ hasText: "Matrícula do imóvel" });
+    await expect(linha).toContainText(`a descontar de ${dono}`);
+    await linha.getByRole("button", { name: "Marcar descontado" }).click();
+    await expect(linha).toHaveCount(0);
+    await page.goto("/");
+    await expect(page.getByText(`Descontar R$ 150,00 de ${dono}`)).toHaveCount(0);
   });
 });
 

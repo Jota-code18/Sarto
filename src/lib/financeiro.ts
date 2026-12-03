@@ -1,6 +1,6 @@
 import { type Dia, diaNoMes, diasEntre, maisComp, maisDias } from "./datas";
 import { novoId, semAcento } from "./formato";
-import type { ContaPagar, Feito, Lancamento, Repete, Secao, TipoPessoa } from "./tipos";
+import type { ContaPagar, Contrato, DescontarDe, Feito, Lancamento, Repete, Secao, TipoPessoa, Venda } from "./tipos";
 
 /**
  * Financeiro (issues #63 e #75): um só, com três seções (geral da Sarto, locação e vendas),
@@ -343,6 +343,24 @@ export function acompanharLancamento(c: ContaPagar, lancamentos: Lancamento[]): 
   return { conta, ...(mudou ? { lancamento: n } : {}) };
 }
 
+export const DESCONTAR_DE: { id: DescontarDe; nome: string }[] = [
+  { id: "proprietario", nome: "Proprietário" },
+  { id: "inquilino", nome: "Inquilino" },
+  { id: "comprador", nome: "Comprador" },
+];
+
+/** Despesas pagas pela Sarto por outra pessoa e ainda não descontadas dela, da mais antiga */
+export function aDescontar(contas: ContaPagar[]): ContaPagar[] {
+  return contas.filter((c) => tipoDe(c) === "pagar" && c.descontar && !c.descontar.feito).sort((a, b) => (a.pagoEm ?? a.vencimento).localeCompare(b.pagoEm ?? b.vencimento));
+}
+
+/** De quem descontar, pelo contrato ou pela venda ligados: dono e inquilino do contrato; comprador e vendedor da venda */
+export function nomeParaDescontar(de: DescontarDe, contrato?: Pick<Contrato, "proprietario" | "inquilino">, venda?: Pick<Venda, "comprador" | "vendedor">): string {
+  if (de === "inquilino") return contrato?.inquilino?.nome ?? "";
+  if (de === "comprador") return venda?.comprador?.nome ?? "";
+  return contrato?.proprietario?.nome || venda?.vendedor?.nome || "";
+}
+
 /** Quem recebe ou paga a conta: um corretor ou uma pessoa do cadastro, com o tipo dela */
 export type QuemE = "corretor" | TipoPessoa;
 export const QUEM_E: { id: QuemE; nome: string }[] = [
@@ -401,6 +419,8 @@ export interface Vinculo {
   pago: number;
   /** adiantamentos pagos e ainda não descontados */
   adiantado: number;
+  /** despesas pagas por outra pessoa, ainda não descontadas dela */
+  aDescontar: number;
   contas: number;
 }
 
@@ -410,7 +430,7 @@ export function resumoPorVinculo(contas: ContaPagar[], chave: "corretorId" | "ve
   for (const c of contas) {
     const id = c[chave];
     if (!id) continue;
-    const v = m.get(id) ?? { id, receberAberto: 0, pagarAberto: 0, recebido: 0, pago: 0, adiantado: 0, contas: 0 };
+    const v = m.get(id) ?? { id, receberAberto: 0, pagarAberto: 0, recebido: 0, pago: 0, adiantado: 0, aDescontar: 0, contas: 0 };
     const valor = centavos(c.pagoEm ? (c.baixa?.total ?? Math.abs(c.valor)) : Math.abs(c.valor));
     const receber = tipoDe(c) === "receber";
     if (!c.pagoEm) {
@@ -419,6 +439,7 @@ export function resumoPorVinculo(contas: ContaPagar[], chave: "corretorId" | "ve
     } else if (receber) v.recebido += valor;
     else v.pago += valor;
     if (c.adiantamento && c.pagoEm && !c.descontadoEm) v.adiantado += valor;
+    if (c.descontar && !c.descontar.feito && !receber) v.aDescontar += valor;
     v.contas++;
     m.set(id, v);
   }
@@ -430,6 +451,7 @@ export function resumoPorVinculo(contas: ContaPagar[], chave: "corretorId" | "ve
       recebido: reais(v.recebido),
       pago: reais(v.pago),
       adiantado: reais(v.adiantado),
+      aDescontar: reais(v.aDescontar),
     }))
     .sort((a, b) => b.receberAberto + b.pagarAberto - (a.receberAberto + a.pagarAberto));
 }
