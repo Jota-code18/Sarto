@@ -9,11 +9,13 @@ import {
   ETAPAS_CONTRATO,
   faltaParaContrato,
   parecerAtual,
+  pedidoDeDocumentos,
   podeFinalizar,
 } from "./contratacao";
+import { ETAPAS_VENDA, emContrato, faltaParaFechar } from "./juridico";
 import { chavesTravadasNoContrato } from "./locacao";
 import { COLUNAS_PADRAO } from "./quadro";
-import type { Checklist, ContratacaoLocacao } from "./tipos";
+import type { Checklist, ContratacaoLocacao, Venda } from "./tipos";
 
 const f = { por: "Verônica", em: "2026-12-01T10:00:00.000Z" };
 const gabi = { por: "Gabi", em: "2026-12-02T10:00:00.000Z" };
@@ -146,5 +148,55 @@ describe("funil de contrato de locação", () => {
     expect(atraso({ ...c, coluna: "confeccao" }, 24, t0 + 30 * 36e5)).toBe(6);
     expect(atraso({ ...c, coluna: "conferencia" }, 24, t0 + 99 * 36e5)).toBeNull();
     expect(atraso({ ...c, entrouEm: "" }, 24, t0)).toBeNull();
+  });
+
+  it("o pedido de documentos segue o processo da Sarto, com a garantia do inquilino", () => {
+    const inq = pedidoDeDocumentos("inquilino", " Ana Maria ", "Ap. 1", "Fiador");
+    expect(inq.split("\n")[0]).toBe("Olá, Ana. Para a análise cadastral e a validação financeira do imóvel Ap. 1, precisamos de:");
+    expect(inq).toContain("- Últimos 3 comprovantes de renda");
+    expect(inq).toContain("- Do fiador: os mesmos documentos do inquilino e a matrícula de um imóvel quitado em nome dele");
+    expect(inq).not.toContain("Do imóvel:");
+    expect(pedidoDeDocumentos("inquilino", "", "Ap. 1", "Sem garantia")).not.toContain("fiador");
+    expect(pedidoDeDocumentos("inquilino", "", "Ap. 1").startsWith("Olá. Para")).toBe(true);
+    const prop = pedidoDeDocumentos("proprietario", "Bia", "Ap. 1");
+    expect(prop).toContain("formalização com precisão e segurança jurídica");
+    expect(prop).toContain("- Dados bancários completos, com chave Pix");
+    expect(prop).toContain("Do imóvel:\n- Endereço completo");
+    expect(pedidoDeDocumentos("vendedor", "Caio", "Lote 2")).toContain("Do imóvel:\n- Matrícula atualizada");
+    expect(pedidoDeDocumentos("comprador", "Duda", "Lote 2")).not.toContain("Do imóvel:");
+  });
+});
+
+describe("funil de contrato de venda", () => {
+  const venda = (x: Partial<Venda> = {}) => ({ comprador: pessoa("Quem compra"), valor: 100, corretorId: "c", contrato: undefined, coluna: "anunciado", ...x }) as Venda;
+
+  it("tem o mesmo desenho do de locação, da venda fechada ao cartório", () => {
+    expect(COLUNAS_PADRAO.vendas.map((c) => c.nome)).toEqual(["Anunciado", "Visitas", "Proposta"]);
+    expect(COLUNAS_PADRAO.contratoVenda.map((c) => c.id)).toEqual(ETAPAS_VENDA.map((e) => e.id));
+    expect(ETAPAS_VENDA.filter((e) => e.prazo).map((e) => e.nome)).toEqual(["Análise jurídica (24h)", "Minuta em confecção jurídica (24h)"]);
+    expect(ETAPAS_VENDA.map((e) => e.n)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    // a finalização aparece na assinatura, como na locação
+    expect(podeFinalizar(COLUNAS_PADRAO.contratoVenda, "conferencia", []).mostra).toBe(false);
+    expect(podeFinalizar(COLUNAS_PADRAO.contratoVenda, "assinatura", []).pode).toBe(true);
+    expect(podeFinalizar(COLUNAS_PADRAO.contratoVenda, "cartorio", ["x"])).toEqual({ mostra: true, pode: false });
+  });
+
+  it("a venda está na pós-captação até fechar; venda antiga sem coluna é de contrato", () => {
+    expect(emContrato(venda())).toBe(false);
+    expect(emContrato(venda({ contrato: f }))).toBe(true);
+    expect(emContrato(venda({ coluna: undefined }))).toBe(true);
+    expect(emContrato(venda({ coluna: "7" }))).toBe(true);
+    expect(faltaParaFechar(venda())).toEqual([]);
+    expect(faltaParaFechar(venda({ comprador: pessoa(" "), valor: 0, corretorId: "" }))).toEqual(["Comprador", "Valor da venda", "Corretor"]);
+  });
+
+  it("análise e minuta da venda têm prazo pelas etapas da venda", () => {
+    const t0 = new Date("2026-12-01T10:00:00.000Z").getTime();
+    const c = { coluna: "minuta", entrouEm: "2026-12-01T10:00:00.000Z" };
+    expect(atraso(c, 24, t0 + 26 * 36e5, ETAPAS_VENDA)).toBe(2);
+    // "minuta" não é coluna do funil de locação
+    expect(atraso(c, 24, t0 + 26 * 36e5)).toBeNull();
+    expect(atraso({ ...c, coluna: "pagamento" }, 24, t0 + 99 * 36e5, ETAPAS_VENDA)).toBeNull();
+    expect(atraso({ coluna: "minuta" }, 24, t0, ETAPAS_VENDA)).toBeNull();
   });
 });

@@ -49,7 +49,7 @@ export default function Marketing() {
   const montar = () => {
     const usados = new Set(dados.posts.map((p) => p.refId).filter(Boolean));
     const caps = dados.captacoes.filter((c) => (c.fotosAprovadas || c.finalizada || c.etapa === "publicado") && !usados.has(c.id)).slice(0, 2);
-    const vds = dados.vendas.filter((v) => v.etapa >= 6 && !usados.has(v.id)).slice(0, 2);
+    const vds = dados.vendas.filter((v) => (v.finalizada || v.etapa >= 9) && !usados.has(v.id)).slice(0, 2);
     const n = dados.posts.filter((p) => p.tipo === "curiosidade").length;
     const base = { status: "ideia" as const, legenda: "" };
     const ideias: Omit<Post, "data">[] = [

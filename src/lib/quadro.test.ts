@@ -12,7 +12,7 @@ describe("quadro com colunas da equipe", () => {
     expect(colunasDe([], "contratoLocacao")).toEqual(COLUNAS_PADRAO.contratoLocacao);
     expect(colunasDe([{ id: "captacaoLocacao", colunas: [] }], "captacaoLocacao")).toEqual(COLUNAS_PADRAO.captacaoLocacao);
     expect(colunasDe([{ id: "captacaoLocacao", colunas: cols }], "captacaoLocacao")).toEqual(cols);
-    expect(COLUNAS_PADRAO.vendas.map((c) => c.id)).toEqual(["anunciado", "visitas", "proposta", "1", "2", "3", "4", "5", "6", "7"]);
+    expect(COLUNAS_PADRAO.vendas.map((c) => c.id)).toEqual(["anunciado", "visitas", "proposta"]);
   });
   it("card de coluna excluída aparece na primeira", () => {
     expect(colunaDoCard(cols, "b")).toBe("b");

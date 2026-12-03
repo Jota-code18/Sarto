@@ -5,7 +5,7 @@ import { atraso, ETAPAS_CONTRATO } from "./contratacao";
 import { competencia, diasEntre, hoje, prazo } from "./datas";
 import { nomeConta } from "./financeiro";
 import { brl } from "./formato";
-import { dividirComissao, horasAte, prazoPix } from "./juridico";
+import { dividirComissao, ETAPAS_VENDA, emContrato, horasAte, prazoPix } from "./juridico";
 import { alertasContrato, situacao } from "./locacao";
 import { colunaDoCard, colunasDe } from "./quadro";
 import type { Dados, Perfil, Regras } from "./tipos";
@@ -158,8 +158,24 @@ function pendencias(d: Dados, r: Regras): Pend[] {
     });
 
   /* Jurídico */
-  const colunasVenda = colunasDe(d.quadros, "vendas");
+  const colunasPos = colunasDe(d.quadros, "vendas");
+  const colunasCon = colunasDe(d.quadros, "contratoVenda");
   for (const v of d.vendas.filter((v) => !v.finalizada)) {
+    const naoContrato = !emContrato(v);
+    const colunas = naoContrato ? colunasPos : colunasCon;
+    const col = colunaDoCard(colunas, naoContrato ? v.coluna : v.colunaContrato);
+    const href = `${naoContrato ? "/pos-venda" : "/pos-venda/contrato"}?v=${v.id}`;
+    const h = naoContrato ? null : atraso({ coluna: col, entrouEm: v.entrouEm }, r.prazoAnaliseHoras, Date.now(), ETAPAS_VENDA);
+    if (h !== null)
+      add({
+        id: `cvp${v.id}`,
+        area: "Jurídico",
+        texto: `${colunas.find((c) => c.id === col)?.nome ?? "Contrato de venda"} passou de ${r.prazoAnaliseHoras}h: ${v.imovel}`,
+        detalhe: h ? `${h}h de atraso` : "venceu agora",
+        href,
+        grave: true,
+        perfis: ["juridico", "comercial"],
+      });
     const px = prazoPix(v, r);
     if (px && !v.pixEm)
       add({
@@ -167,7 +183,7 @@ function pendencias(d: Dados, r: Regras): Pend[] {
         area: "Pós-venda",
         texto: px.vencido ? "Pix da comissão atrasado" : `Pix da comissão em ${px.horas}h`,
         detalhe: v.imovel,
-        href: `/pos-venda?v=${v.id}`,
+        href,
         grave: px.vencido,
         perfis: ["socios", "comercial", "locacao"],
       });
@@ -176,9 +192,9 @@ function pendencias(d: Dados, r: Regras): Pend[] {
       add({
         id: `par${v.id}`,
         area: "Pós-venda",
-        texto: `Parada há ${parada} dias em ${colunasVenda.find((c) => c.id === colunaDoCard(colunasVenda, v.coluna ?? String(v.etapa)))?.nome ?? ""}`,
+        texto: `Parada há ${parada} dias em ${colunas.find((c) => c.id === col)?.nome ?? ""}`,
         detalhe: v.imovel,
-        href: `/pos-venda?v=${v.id}`,
+        href,
         grave: true,
         perfis: ["socios", "comercial", "juridico"],
       });
