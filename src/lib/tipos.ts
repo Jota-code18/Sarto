@@ -126,6 +126,8 @@ export interface Captacao {
   /** anúncio da varredura de onde a captação saiu */
   anuncioUrl?: string;
   criadoEm: Dia;
+  /** finalizada na última coluna do quadro: sai do quadro e fica só no registro */
+  finalizada?: Feito;
 }
 
 export interface Anuncio {
@@ -308,7 +310,12 @@ export interface Venda {
   sinal: number;
   condicoes: string;
   corretorId: string;
+  /** grupo do checklist em que a venda está (o primeiro com item aberto); não é a coluna */
   etapa: number;
+  /** coluna do quadro de pós-captação; sem ela, a coluna é a da etapa */
+  coluna?: string;
+  /** finalizada na última coluna: sai do quadro e vai para Imóveis vendidos */
+  finalizada?: Feito;
   desde: string;
   checklist: Checklist;
   anexos?: Anexos;
@@ -579,6 +586,17 @@ interface Usuario {
   criadoEm: Dia;
 }
 
+export type QuadroId = "captacao" | "locacao" | "vendas";
+export interface ColunaQuadro {
+  id: string;
+  nome: string;
+}
+/** Colunas de um quadro, criadas e ordenadas pela equipe. O id é o do quadro. */
+export interface ColunasDoQuadro {
+  id: QuadroId;
+  colunas: ColunaQuadro[];
+}
+
 export interface Dados {
   usuarios: Usuario[];
   corretores: Corretor[];
@@ -593,6 +611,7 @@ export interface Dados {
   contasInquilino: ContaInquilino[];
   repasses: Repasse[];
   funil: FunilLocacao[];
+  quadros: ColunasDoQuadro[];
   chamados: Chamado[];
   multas: MultaProposta[];
   vendas: Venda[];

@@ -4,31 +4,14 @@ import { MessageCircle, Plus, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { CAMPOS_PESSOA, Formulario, type GrupoDef } from "@/componentes/formulario";
-import {
-  Abas,
-  autoCertidoes,
-  Botao,
-  Cabecalho,
-  Confirmar,
-  Copiar,
-  cx,
-  estiloBotao,
-  Fita,
-  Gaveta,
-  Itens,
-  Nota,
-  Numero,
-  Numeros,
-  Selo,
-  Vazio,
-  Tabela,
-  Quadro,
-} from "@/componentes/ui";
+import { Finalizar, Kanban, SeletorColuna, useColunas } from "@/componentes/quadro";
+import { Abas, autoCertidoes, Botao, Cabecalho, Confirmar, Copiar, cx, estiloBotao, Fita, Gaveta, Itens, Nota, Numero, Numeros, Selo, Vazio, Tabela } from "@/componentes/ui";
 import { useParam } from "@/componentes/uso";
 import { certidoesPadrao, cobrarCertidoes, comCertidoes, resumoDossie } from "@/lib/certidoes";
-import { agora, brHora, competencia, hoje } from "@/lib/datas";
+import { agora, br, brHora, competencia, hoje } from "@/lib/datas";
 import { brl, brlCurto, linkWhats, novoId, num } from "@/lib/formato";
-import { camposDaVenda, dividirComissao, ETAPAS_VENDA, impedimentos, itensDaEtapa, prazoPix, resumoNegociacao } from "@/lib/juridico";
+import { camposDaVenda, dividirComissao, ETAPAS_VENDA, etapaDaVenda, itensDaVenda, itensDoGrupo, pendenciasVenda, prazoPix, resumoNegociacao } from "@/lib/juridico";
+import { colunaDoCard } from "@/lib/quadro";
 import { pode, quemPode } from "@/lib/regras";
 import { acao, useSarto } from "@/lib/store";
 import type { Parte, Venda } from "@/lib/tipos";
@@ -42,6 +25,9 @@ export default function PosVenda() {
   const [ed, setEd] = useState<Venda | null>(() => dados.vendas.find((v) => v.id === pv) ?? null);
   const [aba, setAba] = useState<"etapas" | "dados" | "comissao" | "avisos">("etapas");
   const [apaga, setApaga] = useState(false);
+  const colunas = useColunas("vendas");
+  const colunaDe = (v: Venda) => colunaDoCard(colunas, v.coluna ?? String(v.etapa));
+  const nomeColuna = (v: Venda) => colunas.find((c) => c.id === colunaDe(v))?.nome ?? "";
 
   const nova = (): Venda => ({
     id: novoId(),
@@ -58,6 +44,7 @@ export default function PosVenda() {
     condicoes: "",
     corretorId: "",
     etapa: 1,
+    coluna: colunas[0]?.id,
     desde: agora(),
     checklist: {},
     participantes: [],
@@ -76,17 +63,20 @@ export default function PosVenda() {
   const check = ed ? comCertidoes(ed.checklist, "certidoes", cert) : {};
   const auto = { certidoes: autoCertidoes(cert, dossie?.id) };
   const minutas = ed ? dados.minutas.filter((m) => m.vendaId === ed.id) : [];
-  const trava = ed
-    ? impedimentos(
+  // o checklist não prende o card numa coluna; ele só trava o fim
+  const falta = ed
+    ? pendenciasVenda(
         ed,
         dossie,
         minutas.some((m) => m.status === "liberada"),
       )
     : [];
   const div = ed ? dividirComissao(ed, regras, nomeCor(ed.corretorId)) : null;
+  /** a etapa é o andamento do checklist: o primeiro grupo com item aberto */
   const gravar = (v: Venda) => {
-    setEd(v);
-    salvar("vendas", v);
+    const n = { ...v, etapa: etapaDaVenda(v, comCertidoes(v.checklist, "certidoes", cobrarCertidoes(dossieDe(v.id)))) };
+    setEd(n);
+    salvar("vendas", n);
   };
 
   const grupos: GrupoDef[] = [
@@ -120,14 +110,20 @@ export default function PosVenda() {
     { grupo: "Comprador", campos: CAMPOS_PESSOA("comprador", "Nome", true) },
   ];
 
-  const avancar = () => {
+  const mover = (v: Venda, coluna: string) => {
+    const nome = colunas.find((c) => c.id === coluna)?.nome ?? "";
+    const n = { ...v, coluna, desde: agora(), avisos: [{ em: agora(), para: "Quadro", texto: `${v.imovel}: foi para ${nome}.` }, ...v.avisos] };
+    salvar("vendas", n);
+    if (ed?.id === v.id) setEd({ ...ed, coluna, desde: n.desde, avisos: n.avisos });
+    registrar("Pós-captação", `${v.imovel} foi para ${nome.toLowerCase()}`);
+  };
+
+  const finalizar = () => {
     if (!ed) return;
-    const prox = ETAPAS_VENDA[ed.etapa];
-    if (!prox) return;
-    const texto = `${ed.imovel}: etapa ${prox.n}, ${prox.nome}. Com ${prox.quem}.`;
-    gravar({ ...ed, etapa: prox.n, desde: agora(), avisos: [{ em: agora(), para: prox.quem, texto }, ...ed.avisos] });
-    registrar("Pós-venda", `${ed.imovel} foi para ${prox.nome.toLowerCase()}`);
-    avisar(`Etapa ${prox.n}: ${prox.nome}`);
+    gravar({ ...ed, finalizada: acao().feito() });
+    registrar("Pós-captação", `finalizou a venda de ${ed.imovel}`);
+    avisar("Venda finalizada. Está em Imóveis vendidos.");
+    setEd(null);
   };
 
   const abrirDossie = () => {
@@ -177,13 +173,23 @@ export default function PosVenda() {
     window.location.assign(`/minutas?m=${id}`);
   };
 
-  const abertas = dados.vendas.filter((v) => !(v.etapa === 7 && itensDaEtapa(v).every((i) => v.checklist[i.id])));
+  // o card de um registro incompleto ganha os campos vazios em vez de derrubar a tela
+  const abertas = dados.vendas.filter((v) => !v.finalizada).map((v) => ({ ...nova(), coluna: undefined, ...v }));
   const mes = dados.vendas.filter((v) => v.criadaEm.startsWith(competencia(hoje())));
-  const textoAvisos = ed ? `${ed.imovel}: a venda está na etapa ${ed.etapa}, ${ETAPAS_VENDA[ed.etapa - 1].nome}. Com ${ETAPAS_VENDA[ed.etapa - 1].quem}.` : "";
+  const textoAvisos = ed
+    ? `${ed.imovel}: está em ${nomeColuna(ed)}.${ed.finalizada ? "" : ` No checklist, a vez é de ${ETAPAS_VENDA[ed.etapa - 1].quem}: ${ETAPAS_VENDA[ed.etapa - 1].nome.toLowerCase()}.`}`
+    : "";
 
   return (
     <>
-      <Cabecalho area="JURÍDICO PÓSVENDA" titulo="Pós-venda" texto="Sete etapas, da venda fechada às chaves. Uma etapa só abre quando a anterior está completa.">
+      <Cabecalho
+        area="JURÍDICO PÓSCAPTAÇÃO"
+        titulo="Pós-captação"
+        texto="Do imóvel anunciado às chaves. O card anda livre entre as colunas; para finalizar, na última, a venda precisa estar completa."
+      >
+        <Link className={estiloBotao()} href="/vendidos">
+          Imóveis vendidos
+        </Link>
         <Botao
           tom="cheio"
           onClick={() => {
@@ -191,7 +197,7 @@ export default function PosVenda() {
             setAba("dados");
           }}
         >
-          <Plus size={16} /> Venda fechada
+          <Plus size={16} /> Novo imóvel
         </Botao>
       </Cabecalho>
       <Numeros>
@@ -201,55 +207,44 @@ export default function PosVenda() {
         <Numero valor={dados.vendas.filter((v) => prazoPix(v, regras)).length} nome="Esperando Pix" nota={`prazo de ${regras.prazoPixHoras}h`} />
       </Numeros>
 
-      {dados.vendas.length === 0 && <Vazio>Nenhuma venda registrada.</Vazio>}
-      <Quadro nome="Etapas da venda">
-        <div className="grid grid-cols-1 md:min-w-[1000px] md:grid-cols-7 gap-3">
-          {ETAPAS_VENDA.map((e) => (
-            <section key={e.n}>
-              <h2 className="mb-2 border-b border-carvao pb-1.5 leading-tight">
-                <span className="block text-[24px] font-light">{e.n}.</span>
-                <span className="text-[13px] font-semibold">{e.nome}</span>
-              </h2>
-              <div className="space-y-2">
-                {dados.vendas
-                  .filter((v) => v.etapa === e.n)
-                  .map((v) => {
-                    const its = itensDaEtapa(v);
-                    const ck = comCertidoes(v.checklist, "certidoes", cobrarCertidoes(dossieDe(v.id)));
-                    const px = prazoPix(v, regras);
-                    const parada = Math.round((Date.now() - new Date(v.desde).getTime()) / 864e5);
-                    return (
-                      <button
-                        key={v.id}
-                        type="button"
-                        onClick={() => {
-                          setEd(v);
-                          setAba("etapas");
-                        }}
-                        className="rounded-[var(--radius-cartao)] block w-full bg-linho p-3 text-left hover:bg-linha"
-                      >
-                        <span className="block font-medium leading-snug">{v.imovel}</span>
-                        <span className="block text-[12px] text-cinza">{nomeCor(v.corretorId)}</span>
-                        <span className="my-1.5 block tabular-nums">{brlCurto(v.valor)}</span>
-                        <Fita parte={its.filter((i) => ck[i.id]).length} total={its.length} />
-                        <span className="mt-1.5 flex flex-wrap gap-1">
-                          {px && <Selo tom={px.vencido ? "erro" : "alerta"}>{px.vencido ? "Pix atrasado" : `Pix em ${px.horas}h`}</Selo>}
-                          {parada >= 7 && v.etapa < 7 && <Selo tom="erro">{parada} dias parada</Selo>}
-                          {v.comissaoStatus === "enviada" && <Selo tom="alerta">Espera OK</Selo>}
-                        </span>
-                      </button>
-                    );
-                  })}
-              </div>
-            </section>
-          ))}
-        </div>
-      </Quadro>
+      {abertas.length === 0 && <Vazio>Nenhum imóvel no quadro. Ele entra quando a captação de venda é registrada ou pelo botão Novo imóvel.</Vazio>}
+      <Kanban
+        quadro="vendas"
+        itens={abertas}
+        chave={(v) => v.id}
+        coluna={(v) => v.coluna ?? String(v.etapa)}
+        rotulo={(v) => `${v.imovel}, ${nomeColuna(v)}`}
+        onMover={mover}
+        onAbrir={(v) => {
+          setEd(v);
+          setAba("etapas");
+        }}
+      >
+        {(v) => {
+          const its = itensDaVenda(v);
+          const ck = comCertidoes(v.checklist, "certidoes", cobrarCertidoes(dossieDe(v.id)));
+          const px = prazoPix(v, regras);
+          const parada = Math.round((Date.now() - new Date(v.desde).getTime()) / 864e5);
+          return (
+            <>
+              <span className="block font-medium leading-snug">{v.imovel}</span>
+              <span className="block text-[12px] text-cinza">{nomeCor(v.corretorId)}</span>
+              <span className="my-1.5 block tabular-nums">{v.valor ? brlCurto(v.valor) : "sem valor"}</span>
+              <Fita parte={its.filter((i) => ck[i.id]).length} total={its.length} />
+              <span className="mt-1.5 flex flex-wrap gap-1">
+                {px && <Selo tom={px.vencido ? "erro" : "alerta"}>{px.vencido ? "Pix atrasado" : `Pix em ${px.horas}h`}</Selo>}
+                {parada >= 7 && <Selo tom="erro">{parada} dias parada</Selo>}
+                {v.comissaoStatus === "enviada" && <Selo tom="alerta">Espera OK</Selo>}
+              </span>
+            </>
+          );
+        }}
+      </Kanban>
 
       <Gaveta
         larga
         aberta={!!ed}
-        titulo={ed?.imovel || "Venda fechada"}
+        titulo={ed?.imovel || "Novo imóvel"}
         sub={ed && [ed.valor ? brl(ed.valor) : "", nomeCor(ed.corretorId)].filter(Boolean).join(", ")}
         onFecha={() => setEd(null)}
         rodape={
@@ -260,23 +255,18 @@ export default function PosVenda() {
                   Excluir
                 </Botao>
               )}
-              {existe && ed.etapa < 7 && aba === "etapas" && (
-                <Botao tom="cheio" disabled={trava.length > 0} onClick={avancar}>
-                  Passar para {ETAPAS_VENDA[ed.etapa].nome}
-                </Botao>
-              )}
               {(aba === "dados" || !existe) && (
                 <Botao
                   tom="cheio"
-                  disabled={!ed.imovel || !ed.valor}
+                  disabled={!ed.imovel}
                   onClick={() => {
-                    if (!existe) registrar("Pós-venda", `registrou venda de ${ed.imovel} por ${brl(ed.valor)}`);
-                    salvar("vendas", ed);
-                    avisar("Venda salva");
+                    if (!existe) registrar("Pós-captação", `incluiu ${ed.imovel} no quadro`);
+                    gravar(ed);
+                    avisar("Salvo");
                     setAba("etapas");
                   }}
                 >
-                  Salvar venda
+                  Salvar
                 </Botao>
               )}
             </>
@@ -295,66 +285,98 @@ export default function PosVenda() {
                 { id: "avisos", nome: "Avisos", n: ed.avisos.length || undefined },
               ]}
             />
-            {aba === "etapas" && !existe && <Nota>Salve a negociação para começar o andamento.</Nota>}
+            {aba === "etapas" && !existe && <Nota>Salve a negociação para começar o checklist.</Nota>}
             {aba === "etapas" && existe && (
               <div className="space-y-7">
-                <ol className="flex gap-1" aria-label="Etapas">
+                {ed.finalizada ? (
+                  <div className="flex flex-wrap items-center gap-3">
+                    <Selo tom="ok">
+                      Finalizada em {br(ed.finalizada.em.slice(0, 10))} por {ed.finalizada.por}
+                    </Selo>
+                    <Botao
+                      pequeno
+                      onClick={() => {
+                        gravar({ ...ed, finalizada: undefined });
+                        registrar("Pós-captação", `voltou ${ed.imovel} para o quadro`);
+                      }}
+                    >
+                      Voltar ao quadro
+                    </Botao>
+                  </div>
+                ) : (
+                  <>
+                    <SeletorColuna quadro="vendas" valor={colunaDe(ed)} onMuda={(c) => mover(ed, c)} />
+                    <Finalizar
+                      quadro="vendas"
+                      coluna={colunaDe(ed)}
+                      falta={falta}
+                      onFinalizar={finalizar}
+                      texto="Tudo completo. A venda sai do quadro e vai para Imóveis vendidos."
+                    />
+                  </>
+                )}
+                <ol className="flex gap-1" aria-label="Andamento do checklist">
                   {ETAPAS_VENDA.map((e) => (
-                    <li key={e.n} className={cx("h-2 flex-1", e.n < ed.etapa ? "bg-carvao" : e.n === ed.etapa ? "bg-nevoa" : "bg-linha")} title={e.nome} />
+                    <li
+                      key={e.n}
+                      className={cx("h-2 flex-1", itensDoGrupo(ed, e).every((i) => check[i.id]) ? "bg-carvao" : e.n === ed.etapa ? "bg-nevoa" : "bg-linha")}
+                      title={e.nome}
+                    />
                   ))}
                 </ol>
-                {trava.length > 0 && ed.etapa < 7 && <Nota tom="alerta">Para avançar falta: {trava.join("; ")}.</Nota>}
-                <div>
-                  <h3 className="text-[16px] font-semibold">
-                    {ed.etapa}. {ETAPAS_VENDA[ed.etapa - 1].nome} <span className="font-normal text-cinza">com {ETAPAS_VENDA[ed.etapa - 1].quem}</span>
-                  </h3>
-                  <Itens
-                    itens={itensDaEtapa(ed)}
-                    check={check}
-                    auto={auto}
-                    pasta="venda"
-                    anexos={ed.anexos}
-                    onAnexos={(anexos, checklist) => gravar({ ...ed, anexos, checklist })}
-                    onMuda={(checklist) => {
-                      const f = { ...ed, checklist };
-                      if (checklist.assinado && !ed.assinadoEm) f.assinadoEm = agora();
-                      if (!checklist.assinado) f.assinadoEm = undefined;
-                      if (checklist.pix && !ed.pixEm) f.pixEm = agora();
-                      if (!checklist.pix) f.pixEm = undefined;
-                      gravar(f);
-                    }}
-                  />
-                  <div className="mt-4 flex flex-wrap gap-2">
-                    {ed.etapa === 2 && (
-                      <>
-                        <Copiar texto={resumoNegociacao(ed, nomeCor(ed.corretorId))}>Copiar resumo</Copiar>
-                        <a className={estiloBotao("linha", true)} href={`/imprimir?tipo=resumo&id=${ed.id}`} target="_blank" rel="noreferrer">
-                          Abrir para imprimir
-                        </a>
-                      </>
-                    )}
-                    {ed.etapa === 3 && (
-                      <Botao pequeno tom="cheio" onClick={abrirDossie}>
-                        {dossie ? "Abrir dossiê de certidões" : "Criar dossiê de certidões"}
-                      </Botao>
-                    )}
-                    {ed.etapa === 4 && (
-                      <Botao pequeno tom="cheio" onClick={gerarMinuta}>
-                        Gerar minuta
-                      </Botao>
-                    )}
-                    {ed.etapa === 6 && (
-                      <Botao pequeno onClick={() => setAba("comissao")}>
-                        Ver comissão
-                      </Botao>
+                {ETAPAS_VENDA.map((e) => (
+                  <div key={e.n}>
+                    <h3 className="text-[13px] font-semibold uppercase tracking-wide">
+                      {e.n}. {e.nome} <span className="font-normal normal-case tracking-normal text-cinza">com {e.quem}</span>
+                    </h3>
+                    <Itens
+                      itens={itensDoGrupo(ed, e)}
+                      check={check}
+                      auto={auto}
+                      pasta="venda"
+                      anexos={ed.anexos}
+                      onAnexos={(anexos, checklist) => gravar({ ...ed, anexos, checklist })}
+                      onMuda={(checklist) => {
+                        const f = { ...ed, checklist };
+                        if (checklist.assinado && !ed.assinadoEm) f.assinadoEm = agora();
+                        if (!checklist.assinado) f.assinadoEm = undefined;
+                        if (checklist.pix && !ed.pixEm) f.pixEm = agora();
+                        if (!checklist.pix) f.pixEm = undefined;
+                        gravar(f);
+                      }}
+                    />
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {e.n === 2 && (
+                        <>
+                          <Copiar texto={resumoNegociacao(ed, nomeCor(ed.corretorId))}>Copiar resumo</Copiar>
+                          <a className={estiloBotao("linha", true)} href={`/imprimir?tipo=resumo&id=${ed.id}`} target="_blank" rel="noreferrer">
+                            Abrir para imprimir
+                          </a>
+                        </>
+                      )}
+                      {e.n === 3 && (
+                        <Botao pequeno onClick={abrirDossie}>
+                          {dossie ? "Abrir dossiê de certidões" : "Criar dossiê de certidões"}
+                        </Botao>
+                      )}
+                      {e.n === 4 && (
+                        <Botao pequeno onClick={gerarMinuta}>
+                          Gerar minuta
+                        </Botao>
+                      )}
+                      {e.n === 6 && (
+                        <Botao pequeno onClick={() => setAba("comissao")}>
+                          Ver comissão
+                        </Botao>
+                      )}
+                    </div>
+                    {e.n === 5 && prazoPix(ed, regras) && (
+                      <p className={cx("mt-2", prazoPix(ed, regras)?.vencido ? "text-erro" : "text-alerta")}>
+                        {prazoPix(ed, regras)?.vencido ? `Pix atrasado há ${-(prazoPix(ed, regras)?.horas ?? 0)}h.` : `Pix deve entrar em até ${prazoPix(ed, regras)?.horas}h.`}
+                      </p>
                     )}
                   </div>
-                  {ed.etapa === 5 && prazoPix(ed, regras) && (
-                    <p className={cx("mt-3", prazoPix(ed, regras)?.vencido ? "text-erro" : "text-alerta")}>
-                      {prazoPix(ed, regras)?.vencido ? `Pix atrasado há ${-(prazoPix(ed, regras)?.horas ?? 0)}h.` : `Pix deve entrar em até ${prazoPix(ed, regras)?.horas}h.`}
-                    </p>
-                  )}
-                </div>
+                ))}
                 {dossie && (
                   <div className="rounded-[var(--radius-cartao)] bg-linho p-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -383,28 +405,6 @@ export default function PosVenda() {
                     ))}
                   </div>
                 )}
-                <details>
-                  <summary className="text-[13px] font-medium underline underline-offset-4">Ver todas as etapas</summary>
-                  <div className="mt-3 space-y-4">
-                    {ETAPAS_VENDA.filter((e) => e.n !== ed.etapa).map((e) => (
-                      <div key={e.n}>
-                        <h4 className="text-[12px] font-semibold uppercase text-cinza">
-                          {e.n}. {e.nome}
-                        </h4>
-                        <Itens
-                          travado={e.n > ed.etapa}
-                          itens={e.itens}
-                          check={check}
-                          auto={auto}
-                          onMuda={(checklist) => gravar({ ...ed, checklist })}
-                          pasta="venda"
-                          anexos={ed.anexos}
-                          onAnexos={(anexos, checklist) => gravar({ ...ed, anexos, checklist })}
-                        />
-                      </div>
-                    ))}
-                  </div>
-                </details>
               </div>
             )}
             {aba === "dados" && <Formulario grupos={grupos} valor={ed} onMuda={setEd} />}
@@ -529,7 +529,7 @@ export default function PosVenda() {
                   ))}
                 </div>
                 {ed.avisos.length === 0 ? (
-                  <Vazio>Os avisos de mudança de etapa ficam registrados aqui.</Vazio>
+                  <Vazio>Os avisos e as mudanças de coluna ficam registrados aqui.</Vazio>
                 ) : (
                   <ul className="divide-y divide-linha">
                     {ed.avisos.map((a) => (

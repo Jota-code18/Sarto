@@ -563,6 +563,17 @@ export function dadosDemo(): Dados {
       criadaEm: maisDias(h, -21),
       checklist: { credito: feito(3, "Operacional") },
     }),
+    venda(4, {
+      imovel: "Casa 2 Jardim Exemplo",
+      vendedor: pessoa("Dalva Exemplo", 709),
+      comprador: pessoa("Edson Modelo", 710),
+      valor: 760000,
+      etapa: 7,
+      coluna: "7",
+      comissaoStatus: "lancada",
+      criadaEm: maisDias(h, -60),
+      finalizada: feito(9, "Igor"),
+    }),
   ];
   d.dossies = [
     { id: "ds_0", titulo: "Casa Residencial Exemplo", origem: "venda", origemId: "vd_0", partes, certidoes: certs, parecer: "", risco: "a_analisar", criadoEm: maisDias(h, -10) },

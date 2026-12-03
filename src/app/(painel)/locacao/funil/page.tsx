@@ -2,11 +2,13 @@
 import { Plus } from "lucide-react";
 import { useState } from "react";
 import { CAMPOS_PESSOA, Formulario, type GrupoDef } from "@/componentes/formulario";
-import { autoCertidoes, Botao, Cabecalho, Confirmar, Copiar, cx, Fita, Gaveta, Itens, Nota, Selo, Vazio, Quadro } from "@/componentes/ui";
+import { Finalizar, Kanban, SeletorColuna, useColunas } from "@/componentes/quadro";
+import { autoCertidoes, Botao, Cabecalho, Confirmar, Copiar, Fita, Gaveta, Itens, Nota, Selo, Vazio } from "@/componentes/ui";
 import { certidoesPadrao, cobrarCertidoes, comCertidoes } from "@/lib/certidoes";
 import { diasEntre, hoje, maisMeses } from "@/lib/datas";
 import { brl, novoId } from "@/lib/formato";
 import { ETAPAS_FUNIL } from "@/lib/locacao";
+import { abertos as itensAbertos, colunaDoCard } from "@/lib/quadro";
 import { acao, useSarto } from "@/lib/store";
 import type { FunilLocacao, Parte } from "@/lib/tipos";
 
@@ -24,14 +26,14 @@ const GRUPOS: GrupoDef[] = [
   { grupo: "", campos: [{ k: "obs", nome: "Observações", tipo: "area", col: 6, linhas: 3 }] },
 ];
 const vazia = { nome: "", doc: "", tel: "", email: "" };
-const novo = (): FunilLocacao => ({
+const novo = (etapa: string): FunilLocacao => ({
   id: novoId(),
   imovel: "",
   bairro: "",
   proprietario: vazia,
   interessado: vazia,
   aluguel: 0,
-  etapa: "qualificacao",
+  etapa,
   checklist: {},
   desde: hoje(),
   obs: "",
@@ -43,28 +45,36 @@ export default function Funil() {
   const { salvar, remover, avisar, registrar } = acao();
   const [ed, setEd] = useState<FunilLocacao | null>(null);
   const [apaga, setApaga] = useState(false);
+  const colunas = useColunas("locacao");
   const prazoDe = (e: string) => (e === "analise" || e === "contrato" ? regras.prazoAnaliseHoras / 24 : 0);
   const atrasado = (f: FunilLocacao) => prazoDe(f.etapa) > 0 && diasEntre(f.desde, hoje()) >= prazoDe(f.etapa);
-  const i = ed ? ETAPAS_FUNIL.findIndex((e) => e.id === ed.etapa) : -1;
-  const etapa = ETAPAS_FUNIL[i];
   // as certidões são cobradas pelo dossiê, não por um clique
   const doss = ed ? dados.dossies.find((d) => d.origem === "locacao" && d.origemId === ed.id) : undefined;
   const cert = cobrarCertidoes(doss);
   const check = ed ? comCertidoes(ed.checklist, "certidoes", cert) : {};
   const auto = { certidoes: autoCertidoes(cert, doss?.id) };
-  const abertos = ed && etapa ? etapa.itens.filter((x) => !check[x.id]) : [];
   const abaixo = ed && ed.aluguel > 0 && ed.aluguel < regras.locacaoMinimo;
+  const total = ETAPAS_FUNIL.reduce((a, e) => a + e.itens.length, 0);
+  // o checklist não prende o card numa coluna; ele só trava o contrato
+  const falta = ed
+    ? [
+        ...(ed.proprietario.nome.trim() ? [] : ["Nome do proprietário"]),
+        ...(ed.interessado.nome.trim() ? [] : ["Nome do interessado"]),
+        ...(ed.aluguel > 0 ? [] : ["Valor do aluguel"]),
+        ...itensAbertos(ETAPAS_FUNIL, check),
+      ]
+    : [];
+  const existe = !!ed && dados.funil.some((f) => f.id === ed.id);
 
-  const avancar = () => {
+  const mover = (f: FunilLocacao, etapa: string) => {
+    const n = { ...f, etapa, desde: hoje() };
+    salvar("funil", n);
+    if (ed?.id === f.id) setEd({ ...ed, etapa, desde: n.desde });
+    registrar("Locação", `${f.imovel} foi para ${colunas.find((c) => c.id === etapa)?.nome.toLowerCase() ?? etapa}`);
+  };
+
+  const ativar = () => {
     if (!ed) return;
-    const prox = ETAPAS_FUNIL[i + 1];
-    if (prox) {
-      const n = { ...ed, etapa: prox.id, desde: hoje() };
-      salvar("funil", n);
-      setEd(n);
-      registrar("Locação", `${ed.imovel} foi para ${prox.nome.toLowerCase()}`);
-      return;
-    }
     const feito = acao().feito();
     salvar("contratos", {
       id: novoId(),
@@ -139,52 +149,49 @@ export default function Funil() {
         titulo="Funil de locação"
         texto={`Da qualificação ao contrato ativo. Aluguel mínimo de ${brl(regras.locacaoMinimo, false)}; análise e contrato em ${regras.prazoAnaliseHoras}h cada.`}
       >
-        <Botao tom="cheio" onClick={() => setEd(novo())}>
+        <Botao tom="cheio" onClick={() => setEd(novo(colunas[0]?.id ?? ""))}>
           <Plus size={16} /> Novo imóvel
         </Botao>
       </Cabecalho>
       {dados.funil.length === 0 && <Vazio>Nenhum imóvel no funil.</Vazio>}
-      <Quadro nome="Etapas da locação">
-        <div className="grid grid-cols-1 md:min-w-[1040px] md:grid-cols-8 gap-3">
-          {ETAPAS_FUNIL.map((e) => (
-            <section key={e.id}>
-              <h2 className="mb-2 border-b border-carvao pb-1.5 text-[13px] font-semibold">
-                {e.nome} <span className="font-normal text-cinza">{dados.funil.filter((f) => f.etapa === e.id).length || ""}</span>
-              </h2>
-              <div className="space-y-2">
-                {dados.funil
-                  .filter((f) => f.etapa === e.id)
-                  .map((f) => (
-                    <button key={f.id} type="button" onClick={() => setEd(f)} className="rounded-[var(--radius-cartao)] block w-full bg-linho p-3 text-left hover:bg-linha">
-                      <span className="block font-medium leading-snug">{f.imovel}</span>
-                      <span className="block text-[12px] text-cinza">{f.interessado.nome || f.proprietario.nome}</span>
-                      <span className="mt-1.5 block tabular-nums">{brl(f.aluguel, false)}</span>
-                      <span className="mt-1.5 flex flex-wrap gap-1">
-                        {atrasado(f) && <Selo tom="erro">Fora do prazo</Selo>}
-                        {f.aluguel > 0 && f.aluguel < regras.locacaoMinimo && <Selo tom="alerta">Abaixo do mínimo</Selo>}
-                      </span>
-                    </button>
-                  ))}
-              </div>
-            </section>
-          ))}
-        </div>
-      </Quadro>
+      <Kanban
+        quadro="locacao"
+        // o card de um registro incompleto ganha os campos vazios em vez de derrubar a tela
+        itens={dados.funil.map((f) => ({ ...novo(""), ...f }))}
+        chave={(f) => f.id}
+        coluna={(f) => f.etapa}
+        rotulo={(f) => `${f.imovel}, ${colunas.find((c) => c.id === colunaDoCard(colunas, f.etapa))?.nome ?? ""}`}
+        onMover={mover}
+        onAbrir={setEd}
+      >
+        {(f) => (
+          <>
+            <span className="block font-medium leading-snug">{f.imovel}</span>
+            <span className="block text-[12px] text-cinza">{f.interessado.nome || f.proprietario.nome}</span>
+            <span className="mt-1.5 block tabular-nums">{brl(f.aluguel, false)}</span>
+            <span className="mt-1.5 flex flex-wrap gap-1">
+              {atrasado(f) && <Selo tom="erro">Fora do prazo</Selo>}
+              {f.aluguel > 0 && f.aluguel < regras.locacaoMinimo && <Selo tom="alerta">Abaixo do mínimo</Selo>}
+            </span>
+          </>
+        )}
+      </Kanban>
 
       <Gaveta
         aberta={!!ed}
         titulo={ed?.imovel || "Novo imóvel"}
-        sub={etapa && `Etapa: ${etapa.nome}`}
+        sub={ed && colunas.find((c) => c.id === colunaDoCard(colunas, ed.etapa))?.nome}
         onFecha={() => setEd(null)}
         rodape={
           ed && (
             <>
-              {dados.funil.some((f) => f.id === ed.id) && (
+              {existe && (
                 <Botao tom="texto" onClick={() => setApaga(true)}>
                   Excluir
                 </Botao>
               )}
               <Botao
+                tom="cheio"
                 disabled={!ed.imovel}
                 onClick={() => {
                   salvar("funil", ed);
@@ -194,51 +201,36 @@ export default function Funil() {
               >
                 Salvar
               </Botao>
-              <Botao
-                tom="cheio"
-                disabled={!ed.imovel || abertos.length > 0}
-                title={abertos.length ? `Falta: ${abertos.map((x) => x.nome).join(", ")}` : undefined}
-                onClick={avancar}
-              >
-                {ETAPAS_FUNIL[i + 1] ? `Passar para ${ETAPAS_FUNIL[i + 1].nome}` : "Ativar contrato"}
-              </Botao>
             </>
           )
         }
       >
-        {ed && etapa && (
+        {ed && (
           <div className="space-y-6">
-            <Fita parte={i} total={ETAPAS_FUNIL.length} />
+            <SeletorColuna quadro="locacao" valor={ed.etapa} onMuda={(etapa) => (existe ? mover(ed, etapa) : setEd({ ...ed, etapa }))} />
+            {existe && <Finalizar quadro="locacao" coluna={ed.etapa} falta={falta} onFinalizar={ativar} texto="Tudo completo. O imóvel sai do funil e vira contrato." />}
             {abaixo && <Nota tom="alerta">Aluguel abaixo do mínimo de {brl(regras.locacaoMinimo, false)}. Pela regra de qualificação, este imóvel não entra.</Nota>}
-            <div>
-              <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-[13px] font-semibold uppercase tracking-wide">{etapa.nome}</h3>
-                {ed.etapa === "analise" && (
-                  <span className="flex gap-2">
-                    <Copiar
-                      texto={`Olá, ${ed.interessado.nome.split(" ")[0]}. Para a pré-análise do imóvel ${ed.imovel}, preciso de: RG ou CNH, CPF, comprovante de endereço, comprovante de renda dos últimos 3 meses e certidão de estado civil.`}
-                    >
-                      Copiar pedido
-                    </Copiar>
-                    <Botao pequeno disabled={!ed.interessado.nome} onClick={dossie}>
-                      Consultas e certidões
-                    </Botao>
-                  </span>
-                )}
+            <Fita parte={total - itensAbertos(ETAPAS_FUNIL, check).length} total={total} rotulo="Checklist" />
+            {ETAPAS_FUNIL.map((e) => (
+              <div key={e.id}>
+                <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-[13px] font-semibold uppercase tracking-wide">{e.nome}</h3>
+                  {e.id === "analise" && (
+                    <span className="flex flex-wrap gap-2">
+                      <Copiar
+                        texto={`Olá, ${ed.interessado.nome.split(" ")[0]}. Para a pré-análise do imóvel ${ed.imovel}, preciso de: RG ou CNH, CPF, comprovante de endereço, comprovante de renda dos últimos 3 meses e certidão de estado civil.`}
+                      >
+                        Copiar pedido
+                      </Copiar>
+                      <Botao pequeno disabled={!ed.interessado.nome} onClick={dossie}>
+                        Consultas e certidões
+                      </Botao>
+                    </span>
+                  )}
+                </div>
+                <Itens itens={e.itens} check={check} auto={auto} onMuda={(checklist) => setEd({ ...ed, checklist })} />
               </div>
-              <Itens itens={etapa.itens} check={check} auto={auto} onMuda={(checklist) => setEd({ ...ed, checklist })} />
-            </div>
-            <details>
-              <summary className="text-[13px] font-medium underline underline-offset-4">Etapas anteriores e próximas</summary>
-              <div className="mt-3 space-y-4">
-                {ETAPAS_FUNIL.filter((e) => e.id !== ed.etapa).map((e) => (
-                  <div key={e.id}>
-                    <h4 className={cx("text-[12px] font-semibold uppercase text-cinza")}>{e.nome}</h4>
-                    <Itens itens={e.itens} check={check} auto={auto} onMuda={(checklist) => setEd({ ...ed, checklist })} />
-                  </div>
-                ))}
-              </div>
-            </details>
+            ))}
             <Formulario grupos={GRUPOS} valor={ed} onMuda={setEd} />
           </div>
         )}

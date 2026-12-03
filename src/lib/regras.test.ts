@@ -8,7 +8,7 @@ import { captacaoDoAnuncio, tipoDaCaptacao } from "./comercial";
 import { dadosDemo } from "./exemplo.fixture";
 import { lerCsv, lerExtratoCsv, lerOfx } from "./extrato";
 import { cnpjValido, cpfValido, csv, lerValor, linkWhats, valorExtenso } from "./formato";
-import { camposDe, camposVazios, dividirComissao, impedimentos, preencher, prazoPix } from "./juridico";
+import { camposDe, camposVazios, dividirComissao, etapaDaVenda, itensDaVenda, pendenciasVenda, preencher, prazoPix } from "./juridico";
 import { acrescimos, alertasContrato, calcularRepasse, corContrato, gerarCobrancas, situacao, taxaAdm } from "./locacao";
 import { MODELOS_PROVISORIOS } from "./modelos";
 import { acumulado12, novoAluguel } from "./reajuste";
@@ -296,24 +296,34 @@ describe("pós-venda", () => {
     expect(d.linhas.at(-1)).toMatchObject({ nome: "Ana", pct: 65 });
     expect(dividirComissao(venda({ participantes: [{ nome: "X", papel: "", pct: 90 }] }), REGRAS, "").valido).toBe(false);
   });
-  it("trava etapa sem checklist, sem parecer e sem minuta liberada", () => {
-    expect(impedimentos(venda(), undefined, false)).toHaveLength(3);
-    const v3 = venda({ etapa: 3, checklist: { certidoes: ok, parecer: ok } });
-    expect(impedimentos(v3, undefined, false)).toEqual(["Dossiê de certidões não foi aberto"]);
+  it("só finaliza com as partes, o checklist inteiro, o parecer, a minuta e a comissão", () => {
+    const tudo = Object.fromEntries(itensDaVenda(venda()).map((i) => [i.id, ok]));
+    const pronta = venda({
+      corretorId: "c1",
+      vendedor: { nome: "Dono", doc: "", tel: "", email: "" },
+      comprador: { nome: "Quem compra", doc: "", tel: "", email: "" },
+      checklist: tudo,
+      comissaoStatus: "lancada",
+    });
     const emDia: Certidao = { id: "c1", parteId: "p1", tipo: "cndt", status: "emitida", validade: "2099-01-01", arquivo: "pdf-1" };
-    const ds = { id: "", titulo: "", origem: "venda" as const, partes: [], certidoes: [emDia], parecer: "", risco: "a_analisar" as const, criadoEm: "" };
-    expect(impedimentos(v3, ds, false)[0]).toContain("Gabi");
+    const ds = { id: "", titulo: "", origem: "venda" as const, partes: [], certidoes: [emDia], parecer: "", risco: "liberado" as const, criadoEm: "" };
+    expect(pendenciasVenda(pronta, ds, true)).toEqual([]);
+    expect(pendenciasVenda(venda(), undefined, false).slice(0, 3)).toEqual(["Corretor", "Vendedor (dono do imóvel)", "Comprador"]);
+    expect(pendenciasVenda(pronta, undefined, true)).toEqual(["Dossiê de certidões não foi aberto"]);
+    expect(pendenciasVenda(pronta, { ...ds, risco: "a_analisar" }, true)[0]).toContain("Gabi");
     // certidão sem o PDF guardado não vale, mesmo com o item marcado à mão
-    expect(impedimentos(v3, { ...ds, risco: "liberado", certidoes: [{ ...emDia, arquivo: undefined }] }, false)).toEqual(["Certidões em dia: 0 de 1 em dia"]);
-    expect(impedimentos(v3, { ...ds, risco: "liberado" }, false)).toEqual([]);
-    const v4 = venda({ etapa: 4, checklist: { minuta: ok, revisada: ok } });
-    expect(impedimentos(v4, ds, false)).toEqual(["Nenhuma minuta liberada pela Gabi"]);
-    expect(impedimentos(v4, ds, true)).toEqual([]);
+    expect(pendenciasVenda(pronta, { ...ds, certidoes: [{ ...emDia, arquivo: undefined }] }, true)).toEqual(["Certidões em dia: 0 de 1 em dia"]);
+    expect(pendenciasVenda(pronta, ds, false)).toEqual(["Nenhuma minuta liberada pela Gabi"]);
+    expect(pendenciasVenda({ ...pronta, comissaoStatus: "aprovada" }, ds, true)).toEqual(["Comissão ainda não foi aprovada e lançada"]);
   });
-  it("crédito só é exigido no financiado", () => {
-    const base = { etapa: 7, checklist: { escritura: ok, registro: ok, chaves: ok } };
-    expect(impedimentos(venda(base), undefined, true)).toEqual([]);
-    expect(impedimentos(venda({ ...base, forma: "financiado" }), undefined, true)).toHaveLength(1);
+  it("crédito só é exigido no financiado; a etapa é o primeiro grupo aberto", () => {
+    expect(itensDaVenda(venda()).some((i) => i.id === "credito")).toBe(false);
+    expect(itensDaVenda(venda({ forma: "financiado" })).some((i) => i.id === "credito")).toBe(true);
+    expect(etapaDaVenda(venda(), {})).toBe(1);
+    const tudo = Object.fromEntries(itensDaVenda(venda()).map((i) => [i.id, ok]));
+    expect(etapaDaVenda(venda(), tudo)).toBe(7);
+    expect(etapaDaVenda(venda(), { ...tudo, clicksign: undefined })).toBe(5);
+    expect(etapaDaVenda(venda({ forma: "financiado" }), tudo)).toBe(7);
   });
   it("prazo do Pix de 24h", () => {
     const t = Date.parse("2026-11-24T12:00:00Z");

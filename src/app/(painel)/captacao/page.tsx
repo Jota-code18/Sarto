@@ -5,19 +5,21 @@ import { useState } from "react";
 import { FotoAnuncio } from "@/componentes/anuncio";
 import { BotoesCaptar } from "@/componentes/captar";
 import { CAMPOS_PESSOA, Formulario, type GrupoDef } from "@/componentes/formulario";
-import { Abas, autoCertidoes, Botao, Cabecalho, Confirmar, Copiar, cx, estiloBotao, Fita, Gaveta, Itens, Nota, Selo, Vazio, Quadro } from "@/componentes/ui";
+import { Finalizar, Kanban, SeletorColuna, useColunas } from "@/componentes/quadro";
+import { Abas, autoCertidoes, Botao, Busca, Cabecalho, Confirmar, Copiar, cx, estiloBotao, Fita, Gaveta, Itens, Nota, Selo, Tabela, Vazio } from "@/componentes/ui";
 import { useFotos, useParam } from "@/componentes/uso";
 import { apagar, apagarAnexos, guardar, reduzirFoto, conferir } from "@/lib/arquivos";
 import { certidoesPadrao, cobrarCertidoes, comCertidoes } from "@/lib/certidoes";
 import { ETAPAS_CAPTACAO, faltando, TIPOS_IMOVEL } from "@/lib/comercial";
-import { hoje, prazo } from "@/lib/datas";
+import { br, hoje, prazo } from "@/lib/datas";
 import { brl, novoId, num, semAcento } from "@/lib/formato";
 import { linkSeguro } from "@/lib/protecao";
+import { abertos, COLUNAS_PADRAO, colunaDoCard, colunasDe } from "@/lib/quadro";
 import { pode, quemPode } from "@/lib/regras";
 import { acao, useSarto } from "@/lib/store";
-import type { Captacao, Parte } from "@/lib/tipos";
+import type { Captacao, Parte, Venda } from "@/lib/tipos";
 
-const nova = (): Captacao => ({
+const nova = (etapa: string): Captacao => ({
   id: novoId(),
   codigo: "",
   tipo: "condominio",
@@ -44,7 +46,7 @@ const nova = (): Captacao => ({
   descricao: "",
   diferenciais: "",
   exclusividade: "",
-  etapa: "visita",
+  etapa,
   checklist: {},
   fotos: [],
   corretorId: "",
@@ -139,7 +141,7 @@ function Fotos({ c, onMuda }: { c: Captacao; onMuda: (c: Captacao) => void }) {
 }
 
 export default function Pagina() {
-  const { dados } = useSarto();
+  const { dados, regras } = useSarto();
   const { salvar, remover, avisar, registrar } = acao();
   const p = useParam("c");
   const [ed, setEd] = useState<Captacao | null>(() => dados.captacoes.find((c) => c.id === p) ?? null);
@@ -148,6 +150,15 @@ export default function Pagina() {
   const [cep, setCep] = useState("");
   const [puxar, setPuxar] = useState(false);
   const [busca, setBusca] = useState("");
+  const [vista, setVista] = useState<"quadro" | "registro">(() => (dados.captacoes.find((c) => c.id === p)?.finalizada ? "registro" : "quadro"));
+  const [filtro, setFiltro] = useState("");
+  const colunas = useColunas("captacao");
+  // o card de um registro incompleto ganha os campos vazios em vez de derrubar a tela
+  const noQuadro = dados.captacoes.filter((c) => !c.finalizada).map((c) => ({ ...nova(""), ...c }));
+  const registradas = dados.captacoes
+    .filter((c) => c.finalizada && (!filtro || semAcento(`${c.titulo} ${c.bairro} ${c.proprietario.nome} ${c.codigo}`).includes(semAcento(filtro))))
+    .sort((x, y) => (y.finalizada?.em ?? "").localeCompare(x.finalizada?.em ?? ""));
+  const nomeCor = (id: string) => dados.corretores.find((c) => c.id === id)?.nome ?? "";
 
   const abrir = (c: Captacao, a: typeof aba = "andamento") => {
     setEd(c);
@@ -155,11 +166,56 @@ export default function Pagina() {
   };
   const existe = ed && dados.captacoes.some((c) => c.id === ed.id);
   const falta = ed ? faltando(ed) : [];
-  const etapa = ed && ETAPAS_CAPTACAO.findIndex((e) => e.id === ed.etapa);
   // certidões do proprietário e do imóvel: cobradas pelo dossiê, não por um clique
   const doss = ed ? dados.dossies.find((d) => d.origem === "captacao" && d.origemId === ed.id) : undefined;
   const cert = cobrarCertidoes(doss);
   const check = ed ? comCertidoes(ed.checklist, "certidoes", cert) : {};
+  // o checklist não prende o card numa coluna; ele só trava o registro
+  const pendente = ed ? [...(ed.proprietario.nome.trim() ? [] : ["Nome do proprietário"]), ...abertos(ETAPAS_CAPTACAO, check)] : [];
+  const nomeDe = (c: Captacao) => c.titulo || c.bairro || "Sem título";
+
+  const mover = (c: Captacao, etapa: string) => {
+    salvar("captacoes", { ...c, etapa });
+    if (ed?.id === c.id) setEd({ ...ed, etapa });
+    registrar("Captação", `${nomeDe(c)} foi para ${colunas.find((x) => x.id === etapa)?.nome.toLowerCase() ?? etapa}`);
+  };
+
+  /** Fim da captação: fica no registro e, se é para vender, abre o card no quadro de pós-captação */
+  const registrarCaptacao = () => {
+    if (!ed) return;
+    salvar("captacoes", { ...ed, finalizada: acao().feito() });
+    registrar("Captação", `registrou a captação de ${nomeDe(ed)}`);
+    const cod = ed.codigo || ed.id;
+    if (ed.finalidade === "venda" && !dados.vendas.some((v) => v.imovelCod === cod)) {
+      const v: Venda = {
+        id: novoId(),
+        imovel: nomeDe(ed),
+        imovelCod: cod,
+        vendedor: ed.proprietario,
+        comprador: { nome: "", doc: "", tel: "", email: "" },
+        valor: 0,
+        comissaoPct: regras.comissaoVenda,
+        forma: "avista",
+        financiado: 0,
+        banco: "",
+        sinal: 0,
+        condicoes: "",
+        corretorId: ed.corretorId,
+        etapa: 1,
+        coluna: colunasDe(dados.quadros, "vendas")[0]?.id ?? COLUNAS_PADRAO.vendas[0].id,
+        desde: new Date().toISOString(),
+        checklist: {},
+        participantes: [],
+        comissaoStatus: "calcular",
+        avisos: [],
+        obs: "",
+        criadaEm: hoje(),
+      };
+      salvar("vendas", v);
+      avisar("Captação registrada. O imóvel entrou no quadro de pós-captação.");
+    } else avisar("Captação registrada");
+    setEd(null);
+  };
 
   const grupos: GrupoDef[] = [
     {
@@ -278,45 +334,97 @@ export default function Pagina() {
         <Botao onClick={() => setPuxar(true)}>
           <Radar size={16} /> Puxar da varredura
         </Botao>
-        <Botao tom="cheio" onClick={() => abrir(nova(), "dados")}>
+        <Botao tom="cheio" onClick={() => abrir(nova(colunas[0]?.id ?? ""), "dados")}>
           <Plus size={16} /> Nova captação
         </Botao>
       </Cabecalho>
 
-      {dados.captacoes.length === 0 && <Vazio acao={<Botao onClick={() => abrir(nova(), "dados")}>Cadastrar imóvel</Botao>}>Nenhum imóvel em captação.</Vazio>}
-      <Quadro nome="Etapas da captação">
-        <div className="grid grid-cols-1 md:min-w-[980px] md:grid-cols-6 gap-3">
-          {ETAPAS_CAPTACAO.map((e) => {
-            const cs = dados.captacoes.filter((c) => c.etapa === e.id);
+      <Abas
+        atual={vista}
+        onMuda={setVista}
+        itens={[
+          { id: "quadro", nome: "Quadro", n: noQuadro.length },
+          { id: "registro", nome: "Registradas", n: dados.captacoes.length - noQuadro.length },
+        ]}
+      />
+      {vista === "quadro" && noQuadro.length === 0 && (
+        <Vazio acao={<Botao onClick={() => abrir(nova(colunas[0]?.id ?? ""), "dados")}>Cadastrar imóvel</Botao>}>Nenhum imóvel em captação.</Vazio>
+      )}
+      {vista === "quadro" && (
+        <Kanban
+          quadro="captacao"
+          itens={noQuadro}
+          chave={(c) => c.id}
+          coluna={(c) => c.etapa}
+          rotulo={(c) => `${nomeDe(c)}, ${colunas.find((x) => x.id === colunaDoCard(colunas, c.etapa))?.nome ?? ""}`}
+          onMover={mover}
+          onAbrir={(c) => abrir(c)}
+        >
+          {(c) => {
+            const f = faltando(c).length;
             return (
-              <section key={e.id}>
-                <h2 className="mb-2 border-b border-carvao pb-1.5 text-[13px] font-semibold">
-                  {e.nome} <span className="font-normal text-cinza">{cs.length || ""}</span>
-                </h2>
-                <div className="space-y-2">
-                  {cs.map((c) => {
-                    const f = faltando(c).length;
-                    return (
-                      <button key={c.id} type="button" onClick={() => abrir(c)} className="rounded-[var(--radius-cartao)] block w-full bg-linho p-3 text-left hover:bg-linha">
-                        <span className="block font-medium leading-snug">{c.titulo || c.bairro || "Sem título"}</span>
-                        <span className="mt-0.5 block text-[12px] text-cinza">
-                          {TIPOS_IMOVEL[c.tipo]}, {c.bairro || "sem bairro"}
-                        </span>
-                        <span className="mt-1.5 block tabular-nums">{c.valor ? brl(c.valor, false) : "sem valor"}</span>
-                        <span className="mt-2 flex flex-wrap gap-1">
-                          {c.exclusividade === "sim" && <Selo tom="forte">Exclusivo</Selo>}
-                          {f > 0 && e.id !== "publicado" && <Selo tom="alerta">{f} a preencher</Selo>}
-                        </span>
-                        <span className="mt-1.5 block text-[12px] text-cinza">{prazo(c.criadoEm)}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </section>
+              <>
+                <span className="block font-medium leading-snug">{nomeDe(c)}</span>
+                <span className="mt-0.5 block text-[12px] text-cinza">
+                  {TIPOS_IMOVEL[c.tipo]}, {c.bairro || "sem bairro"}
+                </span>
+                <span className="mt-1.5 block tabular-nums">{c.valor ? brl(c.valor, false) : "sem valor"}</span>
+                <span className="mt-2 flex flex-wrap gap-1">
+                  {c.exclusividade === "sim" && <Selo tom="forte">Exclusivo</Selo>}
+                  {f > 0 && <Selo tom="alerta">{f} a preencher</Selo>}
+                </span>
+                <span className="mt-1.5 block text-[12px] text-cinza">{prazo(c.criadoEm)}</span>
+              </>
             );
-          })}
-        </div>
-      </Quadro>
+          }}
+        </Kanban>
+      )}
+      {vista === "registro" && (
+        <>
+          <p className="mb-3 max-w-2xl text-pretty text-cinza">Captações finalizadas, só para registro: o imóvel segue no JetImob.</p>
+          <div className="mb-3">
+            <Busca valor={filtro} onMuda={setFiltro} placeholder="Buscar captação registrada" />
+          </div>
+          {registradas.length === 0 ? (
+            <Vazio>{filtro ? "Nenhuma captação registrada com essa busca." : "Nenhuma captação registrada. Ela entra aqui quando é finalizada na última coluna do quadro."}</Vazio>
+          ) : (
+            <Tabela>
+              <thead>
+                <tr>
+                  <th>Imóvel</th>
+                  <th>Proprietário</th>
+                  <th>Corretor</th>
+                  <th>JetImob</th>
+                  <th className="n">Valor</th>
+                  <th>Registrada</th>
+                </tr>
+              </thead>
+              <tbody>
+                {registradas.map((c) => (
+                  <tr key={c.id}>
+                    <td>
+                      <button type="button" className="min-h-11 text-left font-medium underline-offset-4 hover:underline" onClick={() => abrir(c)}>
+                        {nomeDe(c)}
+                      </button>
+                      <span className="block text-[12px] text-cinza">
+                        {TIPOS_IMOVEL[c.tipo]}, {c.finalidade === "venda" ? "venda" : "locação"}
+                      </span>
+                    </td>
+                    <td>{c.proprietario.nome}</td>
+                    <td>{nomeCor(c.corretorId)}</td>
+                    <td>{c.codigo}</td>
+                    <td className="n">{c.valor ? brl(c.valor, false) : ""}</td>
+                    <td>
+                      {c.finalizada && br(c.finalizada.em.slice(0, 10))}
+                      <span className="block text-[12px] text-cinza">{c.finalizada?.por}</span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </Tabela>
+          )}
+        </>
+      )}
 
       <Gaveta
         larga
@@ -364,12 +472,43 @@ export default function Pagina() {
             />
             {aba === "andamento" && (
               <div className="space-y-6">
+                {ed.finalizada ? (
+                  <div className="flex flex-wrap items-center gap-3">
+                    <Selo tom="ok">
+                      Registrada em {br(ed.finalizada.em.slice(0, 10))} por {ed.finalizada.por}
+                    </Selo>
+                    <Botao
+                      pequeno
+                      onClick={() => {
+                        const c = { ...ed, finalizada: undefined };
+                        salvar("captacoes", c);
+                        setEd(c);
+                        registrar("Captação", `voltou ${nomeDe(ed)} para o quadro`);
+                      }}
+                    >
+                      Voltar ao quadro
+                    </Botao>
+                  </div>
+                ) : (
+                  <>
+                    <SeletorColuna quadro="captacao" valor={ed.etapa} onMuda={(etapa) => (existe ? mover(ed, etapa) : setEd({ ...ed, etapa }))} />
+                    {existe && (
+                      <Finalizar
+                        quadro="captacao"
+                        coluna={ed.etapa}
+                        falta={pendente}
+                        onFinalizar={registrarCaptacao}
+                        texto="Tudo completo. A captação sai do quadro e fica em Registradas."
+                      />
+                    )}
+                  </>
+                )}
                 <Fita parte={Object.keys(check).length} total={ETAPAS_CAPTACAO.reduce((a, e) => a + e.itens.length, 0)} rotulo="Checklist" />
                 {falta.length > 0 && <Nota tom="alerta">Para o PDF padrão falta: {falta.join(", ")}.</Nota>}
                 {ETAPAS_CAPTACAO.map((e, i) => (
                   <div key={e.id}>
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <h3 className={cx("text-[13px] font-semibold uppercase tracking-wide", i !== etapa && "text-cinza")}>
+                      <h3 className="text-[13px] font-semibold uppercase tracking-wide">
                         {i + 1}. {e.nome}
                       </h3>
                       {e.id === "juridico" && (
@@ -390,16 +529,9 @@ export default function Pagina() {
                       check={check}
                       pasta="captdoc"
                       anexos={ed.anexos}
-                      onAnexos={(anexos, c) => {
-                        const prox = ETAPAS_CAPTACAO.find((x) => x.itens.some((it) => !c[it.id]));
-                        setEd({ ...ed, anexos, checklist: c, etapa: prox?.id ?? "publicado" });
-                      }}
+                      onAnexos={(anexos, c) => setEd({ ...ed, anexos, checklist: c })}
                       auto={{ certidoes: autoCertidoes(cert, doss?.id) }}
-                      onMuda={(c) => {
-                        // a etapa anda sozinha até a primeira com item aberto
-                        const prox = ETAPAS_CAPTACAO.find((x) => x.itens.some((it) => !c[it.id]));
-                        setEd({ ...ed, checklist: c, etapa: prox?.id ?? "publicado" });
-                      }}
+                      onMuda={(c) => setEd({ ...ed, checklist: c })}
                     />
                   </div>
                 ))}

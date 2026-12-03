@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, type Page, test } from "@playwright/test";
+import { ETAPAS_CAPTACAO } from "../src/lib/comercial";
 import { dadosDemo } from "../src/lib/exemplo.fixture";
 import { graficosLocacao } from "../src/lib/graficosLocacao";
 import { lerXlsx } from "../src/lib/planilha";
@@ -437,5 +438,92 @@ test.describe("relatório e resultado da locação", () => {
     const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Baixar Excel" }).last().click()]);
     const linhas = await lerXlsx(await readFile(await download.path()));
     expect(linhas).toHaveLength(6);
+  });
+});
+
+test.describe("quadros", () => {
+  test("colunas da equipe, card que anda livre e fim travado até completar", async ({ page, isMobile }) => {
+    const ok = { em: "2026-11-01T12:00:00.000Z", por: "Teste" };
+    await comExemplos(page, "socios", (d) => {
+      // uma captação completa, na última coluna, com as certidões dispensadas
+      d.captacoes.push({
+        ...d.captacoes[0],
+        id: "cap_fim",
+        titulo: "Casa pronta para registrar",
+        codigo: "",
+        finalidade: "venda",
+        etapa: "publicado",
+        proprietario: { nome: "Dono Exemplo", doc: "", tel: "", email: "" },
+        checklist: Object.fromEntries(ETAPAS_CAPTACAO.flatMap((e) => e.itens).map((i) => [i.id, ok])),
+      });
+      d.dossies.push({
+        id: "ds_fim",
+        titulo: "Casa pronta",
+        origem: "captacao",
+        origemId: "cap_fim",
+        partes: [],
+        certidoes: [{ id: "ce_fim", parteId: "", tipo: "cndt", status: "dispensada" }],
+        parecer: "",
+        risco: "liberado",
+        criadoEm: "2026-11-01",
+      });
+    });
+    const coluna = (nome: string) => page.getByRole("region", { name: nome, exact: true });
+    const fechar = () => page.getByRole("dialog").getByRole("button", { name: "Fechar" }).click();
+
+    // a equipe cria e exclui coluna
+    await page.goto("/locacao/funil");
+    await page.getByRole("button", { name: "Editar colunas" }).click();
+    await page.getByRole("dialog").getByLabel("Nova coluna").fill("Assinatura digital");
+    await page.getByRole("button", { name: "Incluir coluna" }).click();
+    await expect(page.getByRole("dialog").getByLabel("Nome da coluna 9")).toHaveValue("Assinatura digital");
+    await fechar();
+    await expect(coluna("Assinatura digital")).toBeVisible();
+    await page.getByRole("button", { name: "Editar colunas" }).click();
+    await page.getByRole("button", { name: "Excluir Assinatura digital" }).click();
+    await page.getByRole("button", { name: "Excluir coluna" }).click();
+    await fechar();
+    await expect(coluna("Assinatura digital")).toHaveCount(0);
+
+    // o card vai para qualquer coluna pelo seletor, mesmo com o checklist aberto
+    await page.getByRole("button", { name: /Ap\. 703 Ed\. Horizonte/ }).click();
+    await expect(page.getByText(/^Ativar contrato fica na coluna Vistoria/)).toBeVisible();
+    await page.getByRole("dialog").getByLabel("Coluna").selectOption({ label: "Vistoria" });
+    await expect(page.getByText("Para finalizar falta:")).toBeVisible();
+    await expect(page.getByRole("dialog").getByRole("button", { name: "Ativar contrato" })).toBeDisabled();
+    await fechar();
+    await expect(coluna("Vistoria").getByRole("button", { name: /Ap\. 703/ })).toBeVisible();
+    // e pelo teclado
+    await coluna("Vistoria")
+      .getByRole("button", { name: /Ap\. 703/ })
+      .focus();
+    await page.keyboard.press("Alt+ArrowLeft");
+    await expect(coluna("Contrato").getByRole("button", { name: /Ap\. 703/ })).toBeFocused();
+    if (!isMobile) {
+      await coluna("Contrato")
+        .getByRole("button", { name: /Ap\. 703/ })
+        .dragTo(coluna("Proposta"));
+      await expect(coluna("Proposta").getByRole("button", { name: /Ap\. 703/ })).toBeVisible();
+    }
+
+    // captação completa na última coluna: registra e abre o card de pós-captação
+    await page.goto("/captacao");
+    await page.getByRole("button", { name: /Casa pronta para registrar/ }).click();
+    await page.getByRole("button", { name: "Registrar captação" }).click();
+    await expect(page.getByRole("button", { name: /Casa pronta para registrar/ })).toHaveCount(0);
+    await page.getByRole("tab", { name: /Registradas/ }).click();
+    await expect(page.getByRole("button", { name: "Casa pronta para registrar" })).toBeVisible();
+    await page.goto("/pos-venda");
+    await expect(coluna("Anunciado").getByRole("button", { name: /Casa pronta para registrar/ })).toBeVisible();
+
+    // venda fora da última coluna não finaliza; a finalizada está em Imóveis vendidos
+    await page.getByRole("button", { name: /Casa Residencial Exemplo/ }).click();
+    await expect(page.getByText(/^Finalizar venda fica na coluna Banco e cartório/)).toBeVisible();
+    await page.getByRole("dialog").getByLabel("Coluna").selectOption({ label: "Banco e cartório" });
+    await expect(page.getByRole("dialog").getByRole("button", { name: "Finalizar venda" })).toBeDisabled();
+    await expect(page.getByRole("dialog").getByText("Comprador", { exact: true })).toHaveCount(0);
+    await expect(page.getByRole("dialog").getByText("Nenhuma minuta liberada pela Gabi")).toBeVisible();
+    await page.goto("/vendidos");
+    await expect(page.getByRole("link", { name: "Casa 2 Jardim Exemplo" })).toBeVisible();
   });
 });
