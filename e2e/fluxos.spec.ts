@@ -551,6 +551,50 @@ test.describe("financeiro: editar tudo e quem é quem (issue #97)", () => {
   });
 });
 
+test.describe("financeiro: pago pela Sarto, a descontar depois (issue #98)", () => {
+  test("matrícula paga pelo dono vira pendência até ser descontada e aparece no contrato", async ({ page }, info) => {
+    test.skip(info.project.name !== "computador", "uma rodada basta");
+    test.setTimeout(90_000);
+    let dono = "";
+    let contrato = "";
+    let id = "";
+    await comExemplos(page, "socios", (d) => {
+      d.contasPagar = [];
+      d.lancamentos = [];
+      const k = d.contratos[0];
+      dono = k.proprietario.nome;
+      contrato = `${k.codigo} ${k.imovel}`;
+      id = k.id;
+    });
+    await page.goto("/financeiro");
+    await page.getByRole("button", { name: "Novo lançamento" }).first().click();
+    const g = page.getByRole("dialog");
+    await g.getByLabel(/^Valor/).fill("150");
+    await g.getByLabel("Outra categoria").fill("Matrícula do imóvel");
+    await g.getByLabel("Contrato de locação").selectOption({ label: contrato });
+    await g.getByRole("group", { name: "Descontar depois de" }).getByRole("button", { name: "Proprietário" }).click();
+    await expect(g.getByLabel("De quem descontar")).toHaveValue(dono);
+    await g.getByRole("checkbox", { name: "Já paguei" }).check();
+    await g.getByRole("button", { name: "Lançar como paga" }).click();
+
+    await page.goto("/");
+    await expect(page.getByText(`Descontar R$ 150,00 de ${dono}`).first()).toBeVisible();
+
+    await page.goto(`/locacao?c=${id}`);
+    const ficha = page.getByRole("dialog");
+    await expect(ficha.getByRole("heading", { name: "Financeiro ligado" })).toBeVisible();
+    await expect(ficha.getByText(/Falta descontar/)).toContainText("Matrícula do imóvel");
+
+    await page.goto("/financeiro?f=descontar");
+    const linha = page.getByRole("row").filter({ hasText: "Matrícula do imóvel" });
+    await expect(linha).toContainText(`a descontar de ${dono}`);
+    await linha.getByRole("button", { name: "Marcar descontado" }).click();
+    await expect(linha).toHaveCount(0);
+    await page.goto("/");
+    await expect(page.getByText(`Descontar R$ 150,00 de ${dono}`)).toHaveCount(0);
+  });
+});
+
 test.describe("financeiro no jeito do ERP", () => {
   test("1º aluguel dividido, baixa com multa, transferência, DRE e parcelas em cheque nas vendas", async ({ page }, info) => {
     test.skip(info.project.name !== "computador", "uma rodada basta; o celular passa em todas as telas");

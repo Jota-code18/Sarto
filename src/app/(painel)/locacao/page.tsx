@@ -1,4 +1,5 @@
 "use client";
+import { FinanceiroLigado } from "@/componentes/financeiroLigado";
 import { apagarAnexos } from "@/lib/arquivos";
 import { FileText, Plus, Upload } from "lucide-react";
 import Link from "next/link";
@@ -637,6 +638,7 @@ export default function Locacao() {
                       })}
                   </ul>
                 </div>
+                {existe && <FinanceiroLigado por="contratoId" id={atual.id} />}
               </div>
             )}
             {aba === "contas" && (existe ? <Contas k={atual} /> : <Nota>Salve o contrato antes de controlar as contas.</Nota>)}

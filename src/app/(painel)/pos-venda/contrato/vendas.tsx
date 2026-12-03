@@ -1,4 +1,5 @@
 "use client";
+import { FinanceiroLigado } from "@/componentes/financeiroLigado";
 import { apagarAnexos } from "@/lib/arquivos";
 import { MessageCircle, Plus, Trash2 } from "lucide-react";
 import Link from "next/link";
@@ -528,6 +529,7 @@ export function PainelVendas({ fase }: { fase: "pos" | "contrato" }) {
               </div>
             )}
             {aba === "dados" && <Formulario grupos={grupos} valor={ed} onMuda={setEd} />}
+            {aba === "comissao" && existe && <FinanceiroLigado por="vendaId" id={ed.id} />}
             {aba === "comissao" && div && (
               <div className="space-y-5">
                 <p className="text-[28px] font-light tabular-nums">{brl(div.total)}</p>

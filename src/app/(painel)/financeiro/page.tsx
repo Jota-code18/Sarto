@@ -3,6 +3,7 @@ import { ChevronLeft, ChevronRight, Plus, Upload } from "lucide-react";
 import Link from "next/link";
 import { useId, useState } from "react";
 import { usePosso } from "@/componentes/ficha";
+import { useParam } from "@/componentes/uso";
 import { Dinheiro, Formulario } from "@/componentes/formulario";
 import {
   Abas,
@@ -29,6 +30,7 @@ import { apagarAnexos } from "@/lib/arquivos";
 import { br, brComp, brCompLongo, brHora, competencia, diaNoMes, hoje, maisComp, maisDias, prazo } from "@/lib/datas";
 import { categorizar, lerExtratoCsv, lerOfx } from "@/lib/extrato";
 import {
+  aDescontar,
   acompanharLancamento,
   adiantamentosEmAberto,
   aplicarPar,
@@ -37,6 +39,7 @@ import {
   CONTA_PADRAO,
   CONTAS_BANCARIAS,
   categoriasSugeridas,
+  DESCONTAR_DE,
   centroDe,
   competenciaDe,
   conferirExtrato,
@@ -45,6 +48,7 @@ import {
   FORMAS,
   FORMAS_RECEBER,
   nomeConta,
+  nomeParaDescontar,
   pagoPorPessoa,
   parcelar,
   podeQuitar,
@@ -72,7 +76,7 @@ import type { ContaPagar, Lancamento, PessoaSarto, Secao } from "@/lib/tipos";
 import { AbaCaixa, AbaDre } from "./caixa";
 
 type Aba = "contas" | "lancamentos" | "conferencia" | "resumo" | "caixa" | "dre" | "vinculos" | "fornecedores";
-type Filtro = "abertas" | "pagar" | "receber" | "vencidas" | "pagas";
+type Filtro = "abertas" | "pagar" | "receber" | "vencidas" | "pagas" | "descontar";
 /**
  * a conta em edição; jaPago, pagoNoDia e parcelas só existem na tela: viram baixa (ou correção
  * da data do pagamento) e parcelas ao salvar
@@ -133,11 +137,13 @@ export default function Financeiro() {
   const idPago = useId();
   const idCentro = useId();
   const idContaExtrato = useId();
+  const idDescontar = useId();
+  const pf = useParam("f");
   const [secao, setSecao] = useState<Secao>("geral");
   const [centro, setCentro] = useState("");
   const [comp, setComp] = useState(competencia(hoje()));
   const [aba, setAba] = useState<Aba>("contas");
-  const [filtro, setFiltro] = useState<Filtro>("abertas");
+  const [filtro, setFiltro] = useState<Filtro>(pf === "descontar" ? "descontar" : "abertas");
   const [busca, setBusca] = useState("");
   const [cp, setCp] = useState<Edicao | null>(null);
   const [la, setLa] = useState<(Lancamento & { sai: boolean }) | null>(null);
@@ -187,6 +193,7 @@ export default function Financeiro() {
     { id: "receber", nome: "A receber", xs: abertas.filter((c) => tipoDe(c) === "receber") },
     { id: "vencidas", nome: "Vencidas", xs: abertas.filter((c) => c.vencimento < h) },
     { id: "pagas", nome: `Quitadas em ${brComp(comp)}`, xs: pagasNoMes },
+    { id: "descontar", nome: "A descontar", xs: aDescontar(contas) },
   ];
   const termo = semAcento(busca.trim());
   const lista = (FILTROS.find((f) => f.id === filtro)?.xs ?? [])
@@ -250,6 +257,12 @@ export default function Financeiro() {
     const receber = tipoDe(c) === "receber";
     registrar("Financeiro", `${receber ? "recebeu" : "pagou"} ${nomeConta(c)}: ${brl(r.conta.baixa?.total ?? c.valor)}`);
     avisar(`${receber ? "Recebida" : "Paga"}${r.proxima ? ". A próxima foi criada." : ""}${repasses.length ? ` ${repasses.length} repasses do 1º aluguel lançados a pagar.` : ""}`);
+  };
+  const marcarDescontado = (c: ContaPagar) => {
+    if (!c.descontar) return;
+    salvar("contasPagar", { ...c, descontar: { ...c.descontar, feito: feito() } });
+    registrar("Financeiro", `marcou como descontado de ${c.descontar.nome || "quem devia"}: ${nomeConta(c)} (${brl(c.baixa?.total ?? Math.abs(c.valor))})`);
+    avisar("Marcado como descontado");
   };
   const abrirBaixa = (c: ContaPagar) =>
     setBx({ c, dia: h, conta: c.contaBancaria || CONTA_PADRAO[secaoDe(c)], forma: c.forma ?? "", juros: 0, multa: 0, desconto: 0, descontar: false });
@@ -570,6 +583,50 @@ export default function Financeiro() {
             {adiant.length === 1 ? "1 adiantamento" : `${adiant.length} adiantamentos`} ainda não descontados. Na baixa desta conta dá para descontar.
           </Nota>
         )}
+        {pagar && (
+          <div className="rounded-[var(--radius-cartao)] border border-linha p-4">
+            <Pilulas
+              rotulo="Descontar depois de"
+              opcoes={DESCONTAR_DE.map((x) => x.nome)}
+              valor={DESCONTAR_DE.find((x) => x.id === c.descontar?.de)?.nome ?? ""}
+              onMuda={(nome) => {
+                const de = DESCONTAR_DE.find((x) => x.nome === nome)?.id;
+                const contrato = dados.contratos.find((k) => k.id === c.contratoId);
+                const venda = dados.vendas.find((v) => v.id === c.vendaId);
+                muda({ descontar: de ? { de, nome: c.descontar?.de === de ? c.descontar.nome : nomeParaDescontar(de, contrato, venda) } : undefined });
+              }}
+            />
+            {c.descontar ? (
+              <>
+                <label htmlFor={idDescontar} className="mt-3 mb-1.5 block text-[13px] font-medium">
+                  De quem descontar
+                </label>
+                <input
+                  id={idDescontar}
+                  className="campo"
+                  value={c.descontar.nome}
+                  placeholder="Nome"
+                  onChange={(e) => c.descontar && muda({ descontar: { ...c.descontar, nome: e.target.value } })}
+                />
+                <p className="mt-1 text-[12px] text-cinza">
+                  {c.descontar.feito
+                    ? `Descontado: marcado por ${c.descontar.feito.por} em ${brHora(c.descontar.feito.em)}.`
+                    : "Fica nas pendências do financeiro até ser marcado como descontado, no repasse, na venda ou em cobrança."}
+                </p>
+                <div className="mt-2">
+                  <Botao
+                    pequeno
+                    onClick={() => c.descontar && muda({ descontar: c.descontar.feito ? { de: c.descontar.de, nome: c.descontar.nome } : { ...c.descontar, feito: feito() } })}
+                  >
+                    {c.descontar.feito ? "Ainda não foi descontado" : "Marcar como descontado"}
+                  </Botao>
+                </div>
+              </>
+            ) : (
+              <p className="mt-1 text-[12px] text-cinza">Quando a Sarto paga algo que é de outra pessoa, como a matrícula do imóvel do proprietário.</p>
+            )}
+          </div>
+        )}
         {c.adiantamento && <p className="text-[12px] text-cinza">O adiantamento é lembrado no próximo pagamento a este corretor e pode ser descontado na baixa.</p>}
         {c.descontadoEm && <p className="text-[12px] text-cinza">Adiantamento já descontado em outro pagamento.</p>}
         {divisao && (
@@ -824,6 +881,8 @@ export default function Financeiro() {
                         secao === "geral" && secaoDe(c) !== "geral" && SECOES.find((x) => x.id === secaoDe(c))?.nome,
                         nomeCorretor(c.corretorId),
                         c.adiantamento && (c.descontadoEm ? "adiantamento descontado" : "adiantamento"),
+                        c.descontar &&
+                          (c.descontar.feito ? "já descontado" : `a descontar de ${c.descontar.nome || DESCONTAR_DE.find((x) => x.id === c.descontar?.de)?.nome.toLowerCase()}`),
                         nomeVenda(c.vendaId) && `venda ${nomeVenda(c.vendaId)}`,
                         nomeContrato(c.contratoId) && `contrato ${nomeContrato(c.contratoId)}`,
                       ]
@@ -848,7 +907,11 @@ export default function Financeiro() {
                     <Selo tom={SITUACAO[s].tom}>{SITUACAO[s][pagar ? "pagar" : "receber"]}</Selo>
                   </td>
                   <td className="text-right">
-                    {c.pagoEm ? null : podeQuitar(c) ? (
+                    {filtro === "descontar" && c.descontar ? (
+                      <Botao pequeno onClick={() => marcarDescontado(c)}>
+                        Marcar descontado
+                      </Botao>
+                    ) : c.pagoEm ? null : podeQuitar(c) ? (
                       <Botao pequeno tom="cheio" onClick={() => abrirBaixa(c)}>
                         {pagar ? "Marcar paga" : "Marcar recebida"}
                       </Botao>
@@ -1398,9 +1461,9 @@ function Vinculos({
   nomeContrato: (id?: string) => string;
 }) {
   const grupos = [
-    { titulo: "Por corretor", nome: nomeCorretor, linhas: resumoPorVinculo(contas, "corretorId"), adiantado: true },
-    { titulo: "Por venda", nome: nomeVenda, linhas: resumoPorVinculo(contas, "vendaId"), adiantado: false },
-    { titulo: "Por contrato de locação", nome: nomeContrato, linhas: resumoPorVinculo(contas, "contratoId"), adiantado: false },
+    { titulo: "Por corretor", nome: nomeCorretor, linhas: resumoPorVinculo(contas, "corretorId"), adiantado: true, descontar: false },
+    { titulo: "Por venda", nome: nomeVenda, linhas: resumoPorVinculo(contas, "vendaId"), adiantado: false, descontar: true },
+    { titulo: "Por contrato de locação", nome: nomeContrato, linhas: resumoPorVinculo(contas, "contratoId"), adiantado: false, descontar: true },
   ];
   if (grupos.every((g) => g.linhas.length === 0))
     return <Vazio>Nenhuma conta ligada a corretor, venda ou contrato. Ligue no lançamento, em Corretor, Venda ou Contrato de locação.</Vazio>;
@@ -1420,6 +1483,7 @@ function Vinculos({
                   <th className="n">Recebido</th>
                   <th className="n">Pago</th>
                   {g.adiantado && <th className="n">Adiantado</th>}
+                  {g.descontar && <th className="n">A descontar</th>}
                 </tr>
               </thead>
               <tbody>
@@ -1431,6 +1495,7 @@ function Vinculos({
                     <td className="n">{brl(l.recebido)}</td>
                     <td className="n">{brl(l.pago)}</td>
                     {g.adiantado && <td className={cx("n", l.adiantado > 0 && "font-medium text-alerta")}>{brl(l.adiantado)}</td>}
+                    {g.descontar && <td className={cx("n", l.aDescontar > 0 && "font-medium text-alerta")}>{brl(l.aDescontar)}</td>}
                   </tr>
                 ))}
               </tbody>

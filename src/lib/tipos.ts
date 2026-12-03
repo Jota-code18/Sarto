@@ -447,6 +447,7 @@ export interface Minuta {
 export type Secao = "geral" | "locacao" | "vendas";
 export type Repete = "unica" | "semanal" | "mensal" | "anual" | "parcelada";
 /** Conta a pagar ou a receber (a coleção guarda as duas; o nome ficou do começo) */
+export type DescontarDe = "proprietario" | "inquilino" | "comprador";
 export interface ContaPagar {
   id: string;
   /** a quem paga ou de quem recebe; vazio quando não há (imposto, tarifa, salário) */
@@ -502,6 +503,8 @@ export interface ContaPagar {
   repete?: Repete;
   /** parcela n de N; grupo é o id comum às parcelas */
   parcela?: { n: number; de: number; grupo: string };
+  /** despesa paga pela Sarto por outra pessoa, a descontar dela depois (ex.: matrícula do imóvel, do proprietário) */
+  descontar?: { de: DescontarDe; nome: string; feito?: Feito };
   /** acréscimos e desconto na baixa; total é o que saiu ou entrou */
   baixa?: { juros: number; multa: number; desconto: number; total: number };
 }
