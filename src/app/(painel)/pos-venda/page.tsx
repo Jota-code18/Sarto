@@ -9,10 +9,12 @@ import { Abas, autoCertidoes, Botao, Cabecalho, Confirmar, Copiar, cx, estiloBot
 import { useParam } from "@/componentes/uso";
 import { certidoesPadrao, cobrarCertidoes, comCertidoes, resumoDossie } from "@/lib/certidoes";
 import { agora, br, brHora, competencia, hoje } from "@/lib/datas";
+import { nomeConta, TIPOS_VENDA, tipoDe } from "@/lib/financeiro";
 import { brl, brlCurto, linkWhats, novoId, num } from "@/lib/formato";
 import { camposDaVenda, dividirComissao, ETAPAS_VENDA, etapaDaVenda, itensDaVenda, itensDoGrupo, pendenciasVenda, prazoPix, resumoNegociacao } from "@/lib/juridico";
 import { colunaDoCard } from "@/lib/quadro";
 import { pode, quemPode } from "@/lib/regras";
+import { contasDaVenda } from "@/lib/repasses";
 import { acao, useSarto } from "@/lib/store";
 import type { Parte, Venda } from "@/lib/tipos";
 
@@ -20,7 +22,7 @@ const vazia = { nome: "", doc: "", tel: "", email: "" };
 
 export default function PosVenda() {
   const { dados, regras, perfil } = useSarto();
-  const { salvar, remover, avisar, registrar } = acao();
+  const { salvar, remover, avisar, registrar, varios } = acao();
   const pv = useParam("v");
   const [ed, setEd] = useState<Venda | null>(() => dados.vendas.find((v) => v.id === pv) ?? null);
   const [aba, setAba] = useState<"etapas" | "dados" | "comissao" | "avisos">("etapas");
@@ -87,6 +89,7 @@ export default function PosVenda() {
         { k: "imovelCod", nome: "Código", col: 2 },
         { k: "valor", nome: "Valor da venda", tipo: "dinheiro", col: 2, obrigatorio: true },
         { k: "comissaoPct", nome: "Comissão (%)", tipo: "numero", col: 2 },
+        { k: "tipoVenda", nome: "Tipo de venda", tipo: "opcoes", col: 2, opcoes: TIPOS_VENDA },
         { k: "sinal", nome: "Sinal", tipo: "dinheiro", col: 2 },
         {
           k: "forma",
@@ -443,6 +446,26 @@ export default function PosVenda() {
                   </tbody>
                 </Tabela>
                 {!div.valido && <Nota tom="erro">A soma passa de 100%. Reveja os participantes.</Nota>}
+                {dados.contasPagar.some((c) => c.vendaId === ed.id) && (
+                  <section>
+                    <h3 className="mb-1 text-[13px] font-semibold uppercase tracking-wide">No financeiro</h3>
+                    <ul className="divide-y divide-linha text-[14px]">
+                      {dados.contasPagar
+                        .filter((c) => c.vendaId === ed.id)
+                        .map((c) => (
+                          <li key={c.id} className="flex flex-wrap justify-between gap-2 py-2">
+                            <span>
+                              {tipoDe(c) === "pagar" ? "A pagar" : "A receber"}: {nomeConta(c)}
+                              {c.formaReceber && <span className="text-cinza"> · {c.formaReceber}</span>}
+                            </span>
+                            <span className="tabular-nums">
+                              {brl(c.valor)} {c.pagoEm ? <Selo tom="ok">{tipoDe(c) === "pagar" ? "Paga" : "Recebida"}</Selo> : <Selo>Em aberto</Selo>}
+                            </span>
+                          </li>
+                        ))}
+                    </ul>
+                  </section>
+                )}
                 <NovoParticipante onIncluir={(p) => gravar({ ...ed, participantes: [...ed.participantes, p] })} />
                 <div className="flex flex-wrap items-center gap-2 border-t border-linha pt-4">
                   {ed.comissaoStatus === "calcular" && (
@@ -483,16 +506,11 @@ export default function PosVenda() {
                         disabled={perfil !== "locacao" && perfil !== "socios"}
                         onClick={() => {
                           gravar({ ...ed, comissaoStatus: "lancada", checklist: { ...ed.checklist, lancada: acao().feito() } });
-                          salvar("lancamentos", {
-                            id: novoId(),
-                            data: hoje(),
-                            descricao: `Comissão ${ed.imovel} (parte da Sarto)`,
-                            valor: div.linhas.find((l) => l.nome === "Sarto")?.valor ?? 0,
-                            categoria: "Comissões",
-                            origem: "comissao",
-                          });
-                          registrar("Comissão", `lançou a comissão de ${ed.imovel}`);
-                          avisar("Lançada no financeiro");
+                          // a comissão inteira a receber, ligada à venda, e o repasse de cada um a pagar
+                          const { receber, repasses } = contasDaVenda(ed, regras, nomeCor(ed.corretorId), hoje());
+                          varios("contasPagar", [receber, ...repasses]);
+                          registrar("Comissão", `lançou a comissão de ${ed.imovel} no financeiro (vendas)`);
+                          avisar(`Lançada no financeiro: ${brl(receber.valor)} a receber e ${repasses.length} repasses a pagar`);
                         }}
                       >
                         Lançar no financeiro
@@ -500,6 +518,11 @@ export default function PosVenda() {
                     </>
                   )}
                   {ed.comissaoStatus === "lancada" && <Selo tom="ok">Lançada</Selo>}
+                  {ed.comissaoStatus === "lancada" && (
+                    <Link className="inline-flex min-h-11 items-center text-[13px] underline underline-offset-4" href="/financeiro">
+                      Ver no financeiro
+                    </Link>
+                  )}
                   {existe && (
                     <a className={estiloBotao()} href={`/imprimir?tipo=comissao&id=${ed.id}`} target="_blank" rel="noreferrer">
                       Relatório

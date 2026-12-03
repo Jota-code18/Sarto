@@ -1,30 +1,115 @@
 import { type Dia, diaNoMes, diasEntre, maisComp, maisDias } from "./datas";
 import { novoId } from "./formato";
-import type { ContaPagar, Feito, Lancamento, Secao } from "./tipos";
+import type { ContaPagar, Feito, Lancamento, Repete, Secao } from "./tipos";
 
 /**
- * Financeiro (issue #63): um só, com duas seções (geral da Sarto e locação), contas a pagar e a
- * receber e a conferência com o extrato. Só registra o que foi pago: nada de calcular encargos.
+ * Financeiro (issues #63 e #75): um só, com três seções (geral da Sarto, locação e vendas),
+ * contas a pagar e a receber, saldo por conta bancária, fluxo de caixa e DRE.
  */
 export const SECOES: { id: Secao; nome: string }[] = [
   { id: "geral", nome: "Geral da Sarto" },
   { id: "locacao", nome: "Locação" },
+  { id: "vendas", nome: "Vendas" },
 ];
 
-/** Sugestões: a categoria é livre, estas só aparecem primeiro */
-const SUGESTOES: Record<"pagar" | "receber", Record<Secao, string[]>> = {
-  pagar: {
-    geral: ["Contas fixas", "Suprimentos", "RH e folha", "Prestadores de serviço", "Manutenção", "Aluguel", "Água", "Energia", "Ferramentas", "Impostos", "Marketing", "Comissões"],
-    locacao: ["RH e folha", "Tarifas Asaas", "Vistoria", "Comissão de locação", "Manutenção", "Prestadores de serviço", "Repasse a proprietário"],
-  },
+/** Tipos de venda efetuada: cada um vira uma categoria de receita da seção de vendas */
+export const TIPOS_VENDA = ["Imóvel usado", "Lançamento", "Lote", "Comercial", "Rural", "Com permuta", "Em parceria"];
+export const categoriaDaVenda = (tipo?: string) => `Comissão de venda: ${(tipo || "Imóvel usado").toLowerCase()}`;
+
+interface Categoria {
+  nome: string;
+  grupo: string;
+  /** dinheiro que só passa pela Sarto: entra no caixa, fica fora do resultado e da DRE */
+  transitoria?: boolean;
+}
+const grupo = (nome: string, itens: string[], transitoria?: boolean): Categoria[] => itens.map((i) => ({ nome: i, grupo: nome, ...(transitoria ? { transitoria } : {}) }));
+const TRANSITORIAS = [
+  "Aluguel (transitório)",
+  "Condomínio",
+  "IPTU",
+  "Água",
+  "Luz",
+  "Seguro incêndio",
+  "Seguro fiança",
+  "Fundo de reserva ou obra",
+  "Taxa de lixo",
+  "Reembolso de terceiros",
+  "Outras transitórias",
+];
+
+/** Plano de contas, revisado a partir do ERP do JetImob. A categoria continua livre. */
+const PLANO: Record<"pagar" | "receber", Record<Secao, Categoria[]>> = {
   receber: {
-    geral: ["Comissão de venda", "Intermediação", "Outras receitas"],
-    locacao: ["Taxa de administração", "1º aluguel e intermediação", "Multa e juros (parte da Sarto)", "Outras receitas"],
+    geral: [...grupo("Receitas não operacionais", ["Aporte de sócio", "Rendimento de aplicação", "Reembolso", "Outras receitas"])],
+    locacao: [
+      ...grupo("Receitas de aluguel", [
+        "Taxa de administração",
+        "Intermediação",
+        "1º aluguel e intermediação",
+        "Multa e juros (parte da Sarto)",
+        "Taxa de vistoria",
+        "Tarifa de assinatura eletrônica",
+        "Taxa de transferência bancária",
+        "Outras receitas de aluguel",
+      ]),
+      ...grupo("Entradas transitórias", ["Repasse a proprietário", ...TRANSITORIAS], true),
+    ],
+    vendas: [
+      ...grupo("Receitas de venda", [...TIPOS_VENDA.map(categoriaDaVenda), "Intermediação de venda", "Avaliação de imóvel", "Outras receitas de venda"]),
+      ...grupo("Entradas transitórias", ["Sinal a repassar", "Comissão de parceiro a repassar"], true),
+    ],
+  },
+  pagar: {
+    geral: [
+      ...grupo("Despesas fixas", ["Contas fixas", "Aluguel", "Água", "Energia", "Internet e telefone", "Ferramentas", "Contabilidade"]),
+      ...grupo("Despesas com pessoal", ["RH e folha", "Pró-labore", "Benefícios", "Comissões"]),
+      ...grupo("Despesas administrativas", ["Suprimentos", "Manutenção", "Prestadores de serviço", "Impostos", "Tarifas bancárias", "Marketing"]),
+    ],
+    locacao: [
+      ...grupo("Custos operacionais de aluguel", ["Comissão de locação", "Vistoria", "Tarifas Asaas", "Manutenção", "Prestadores de serviço", "Assinatura eletrônica"]),
+      ...grupo("Despesas com pessoal", ["RH e folha"]),
+      ...grupo("Saídas transitórias", ["Repasse a proprietário", ...TRANSITORIAS], true),
+    ],
+    vendas: [
+      ...grupo("Custos operacionais de venda", ["Repasse de comissão", "Comissão de parceiro", "Marketing de venda", "Certidões e cartório", "Avaliação", "Despesas de venda"]),
+      ...grupo("Saídas transitórias", ["Sinal repassado"], true),
+    ],
   },
 };
-export const CONTAS_BANCARIAS = ["Banco da Sarto", "Asaas", "Caixa do escritório"];
+
+const PLANO_TODO = (["pagar", "receber"] as const).flatMap((t) => (Object.keys(PLANO[t]) as Secao[]).flatMap((s) => PLANO[t][s]));
+/** Categorias antigas da locação que eram só passagem de dinheiro */
+const PASSAGEM_ANTIGA = new Set(["Aluguel", "Locação", "Aluguel recebido"]);
+/** Transitória depende da seção: água da locação é do inquilino, água do geral é do escritório */
+export const ehTransitoria = (categoria: string, tipo: "pagar" | "receber", secao: Secao) =>
+  !!PLANO[tipo][secao].find((c) => c.nome === categoria)?.transitoria || (secao === "locacao" && PASSAGEM_ANTIGA.has(categoria));
+/** O grupo do plano de contas; categoria livre cai em "Outras" */
+export function grupoDe(categoria: string, tipo: "pagar" | "receber", secao: Secao) {
+  return (
+    (PLANO[tipo][secao].find((c) => c.nome === categoria) ?? PLANO_TODO.find((c) => c.nome === categoria))?.grupo ?? (tipo === "pagar" ? "Outras despesas" : "Outras receitas")
+  );
+}
+
+export const CONTAS_BANCARIAS = ["Inter", "Sicoob", "Asaas", "Caixa do escritório"];
+/** Onde cada seção costuma movimentar */
+export const CONTA_PADRAO: Record<Secao, string> = { geral: "Inter", locacao: "Asaas", vendas: "Sicoob" };
 /** Como saiu ou entrou o dinheiro, como no Aloed */
-export const FORMAS = ["PIX", "Boleto", "Transferência", "Débito automático", "Dinheiro", "Cartão de débito", "Cartão de crédito"];
+export const FORMAS = ["PIX", "Boleto", "Transferência", "Débito automático", "Dinheiro", "Cheque", "Cartão de débito", "Cartão de crédito"];
+/** De que jeito o dinheiro chega, nas contas a receber */
+export const FORMAS_RECEBER = ["Comissão de venda", "Entrada de venda", "Parcelamento em cheque", "Parcela", "Sinal", "Aluguel", "Outra"];
+export const CENTROS = ["Comercial", "Locação", "Administrativo"];
+const CENTRO_PADRAO: Record<Secao, string> = { geral: "Administrativo", locacao: "Locação", vendas: "Comercial" };
+export const centroDe = (x: { centroCusto?: string; secao?: Secao }) => x.centroCusto || CENTRO_PADRAO[x.secao ?? "geral"];
+export const REPETE: { id: Repete; nome: string }[] = [
+  { id: "unica", nome: "Única" },
+  { id: "semanal", nome: "Semanal" },
+  { id: "mensal", nome: "Mensal" },
+  { id: "anual", nome: "Anual" },
+  { id: "parcelada", nome: "Parcelada" },
+];
+export const repeteDe = (c: Pick<ContaPagar, "repete" | "recorrente">): Repete => c.repete ?? (c.recorrente ? "mensal" : "unica");
+/** Mês a que a conta pertence: o informado ou o do vencimento */
+export const competenciaDe = (c: Pick<ContaPagar, "competencia" | "vencimento">) => c.competencia || c.vencimento.slice(0, 7);
 
 /** Nem toda conta tem fornecedor: imposto, tarifa e salário se chamam pela descrição ou categoria */
 export const nomeConta = (c: Pick<ContaPagar, "fornecedor" | "descricao" | "categoria">) => c.fornecedor?.trim() || c.descricao?.trim() || c.categoria?.trim() || "Sem nome";
@@ -58,37 +143,95 @@ export const tipoDe = (c: Pick<ContaPagar, "tipo">) => c.tipo ?? "pagar";
 export const secaoDe = (x: { secao?: Secao }) => x.secao ?? "geral";
 
 export function categoriasSugeridas(tipo: "pagar" | "receber", secao: Secao, usadas: string[] = []) {
-  return [...new Set([...SUGESTOES[tipo][secao], ...usadas.filter(Boolean)])];
+  return [...new Set([...PLANO[tipo][secao].map((c) => c.nome), ...usadas.filter(Boolean)])];
+}
+
+const centavos = (v: number) => Math.round(v * 100);
+const reais = (c: number) => c / 100;
+
+/** Valor da baixa: o da conta mais juros e multa, menos o desconto, nunca negativo */
+export function totalDaBaixa(valor: number, juros = 0, multa = 0, desconto = 0) {
+  const pos = (n: number) => Math.max(0, Number.isFinite(n) ? n : 0);
+  return reais(Math.max(0, centavos(Math.abs(valor)) + centavos(pos(juros)) + centavos(pos(multa)) - centavos(pos(desconto))));
+}
+
+/** Próximo vencimento de uma conta que repete; única e parcelada não geram a seguinte */
+export function proximoVencimento(venc: Dia, repete: Repete): Dia | null {
+  if (repete === "semanal") return maisDias(venc, 7);
+  const meses = repete === "mensal" ? 1 : repete === "anual" ? 12 : 0;
+  if (!meses) return null;
+  return diaNoMes(maisComp(venc.slice(0, 7), meses), Number(venc.slice(8)));
+}
+
+/** Divide em N parcelas mensais; os centavos que sobram vão na última */
+export function parcelar(c: ContaPagar, n: number): ContaPagar[] {
+  const de = Math.max(1, Math.min(120, Math.floor(n) || 1));
+  const total = centavos(Math.abs(c.valor));
+  const base = Math.floor(total / de);
+  const dia0 = Number(c.vencimento.slice(8));
+  return Array.from({ length: de }, (_, i) => ({
+    ...c,
+    id: i === 0 ? c.id : novoId(),
+    valor: reais(i === de - 1 ? total - base * (de - 1) : base),
+    vencimento: i === 0 ? c.vencimento : diaNoMes(maisComp(c.vencimento.slice(0, 7), i), dia0),
+    competencia: c.competencia ? maisComp(c.competencia, i) : undefined,
+    repete: "parcelada" as const,
+    recorrente: false,
+    parcela: { n: i + 1, de, grupo: c.id },
+  }));
 }
 
 /** Conta a pagar só é paga depois do sim de Pedro, Cris ou Verônica; a receber não precisa */
 export const podeQuitar = (c: Pick<ContaPagar, "tipo" | "aprovada">) => tipoDe(c) === "receber" || !!c.aprovada;
 
-/** Marcar paga (ou recebida): a conta fecha, entra um lançamento e, se repete, nasce a do mês seguinte */
-export function quitar(c: ContaPagar, dia: Dia, quem?: Feito): { conta: ContaPagar; lancamento: Lancamento; proxima?: ContaPagar } {
+export interface Baixa {
+  juros?: number;
+  multa?: number;
+  desconto?: number;
+  /** conta bancária de onde saiu ou para onde entrou */
+  conta?: string;
+  forma?: string;
+}
+
+/** Marcar paga (ou recebida): a conta fecha, entra um lançamento com o total e, se repete, nasce a seguinte */
+export function quitar(c: ContaPagar, dia: Dia, quem?: Feito, b: Baixa = {}): { conta: ContaPagar; lancamento: Lancamento; proxima?: ContaPagar } {
   const sinal = tipoDe(c) === "pagar" ? -1 : 1;
-  const conta: ContaPagar = { ...c, pagoEm: dia, ...(quem ? { quitadaPor: quem } : {}) };
+  const total = totalDaBaixa(c.valor, b.juros, b.multa, b.desconto);
+  const acrescimo = !!(b.juros || b.multa || b.desconto);
+  const contaBancaria = b.conta || c.contaBancaria;
+  const conta: ContaPagar = {
+    ...c,
+    pagoEm: dia,
+    ...(quem ? { quitadaPor: quem } : {}),
+    ...(contaBancaria ? { contaBancaria } : {}),
+    ...(b.forma ? { forma: b.forma } : {}),
+    ...(acrescimo ? { baixa: { juros: Math.max(0, b.juros ?? 0), multa: Math.max(0, b.multa ?? 0), desconto: Math.max(0, b.desconto ?? 0), total } } : {}),
+  };
   const lancamento: Lancamento = {
     id: novoId(),
     data: dia,
     descricao: [c.fornecedor?.trim(), c.descricao?.trim()].filter(Boolean).join(": ") || c.categoria,
-    valor: sinal * Math.abs(c.valor),
+    valor: sinal * total,
     categoria: c.categoria,
     origem: "manual",
     secao: secaoDe(c),
     contaId: c.id,
+    centroCusto: centroDe(c),
+    ...(contaBancaria ? { conta: contaBancaria } : {}),
   };
-  if (!c.recorrente) return { conta, lancamento };
-  const dia0 = Number(c.vencimento.slice(8));
+  const venc = proximoVencimento(c.vencimento, repeteDe(c));
+  if (!venc) return { conta, lancamento };
   const proxima: ContaPagar = {
     ...c,
     id: novoId(),
-    vencimento: diaNoMes(maisComp(c.vencimento.slice(0, 7), 1), dia0),
+    vencimento: venc,
+    competencia: c.competencia ? (proximoVencimento(`${c.competencia}-01`, repeteDe(c)) ?? venc).slice(0, 7) : undefined,
     pagoEm: undefined,
     aprovada: undefined,
     quitadaPor: undefined,
     anexos: undefined,
     conferidaCom: undefined,
+    baixa: undefined,
   };
   return { conta, lancamento, proxima };
 }
@@ -99,8 +242,6 @@ export interface Par {
   /** o lançamento feito ao marcar paga, que o extrato substitui */
   manual?: Lancamento;
 }
-
-const centavos = (v: number) => Math.round(v * 100);
 
 /**
  * Conferência com o extrato: cada conta paga (ou recebida) e ainda não conferida procura no
@@ -114,7 +255,7 @@ export function conferirExtrato(contas: ContaPagar[], lancamentos: Lancamento[],
   const semExtrato: ContaPagar[] = [];
   const abertas = contas.filter((c) => c.pagoEm && !c.conferidaCom && secaoDe(c) === secao).sort((a, b) => (a.pagoEm ?? "").localeCompare(b.pagoEm ?? ""));
   for (const c of abertas) {
-    const alvo = (tipoDe(c) === "pagar" ? -1 : 1) * centavos(Math.abs(c.valor));
+    const alvo = (tipoDe(c) === "pagar" ? -1 : 1) * centavos(c.baixa?.total ?? Math.abs(c.valor));
     const achado = livres
       .filter((l) => !usados.has(l.id) && centavos(l.valor) === alvo && Math.abs(diasEntre(c.pagoEm as Dia, l.data)) <= 5)
       .sort((a, b) => Math.abs(diasEntre(c.pagoEm as Dia, a.data)) - Math.abs(diasEntre(c.pagoEm as Dia, b.data)))[0];
@@ -138,7 +279,14 @@ export function conferirExtrato(contas: ContaPagar[], lancamentos: Lancamento[],
 export function aplicarPar(p: Par): { conta: ContaPagar; extrato: Lancamento; remover?: string } {
   return {
     conta: { ...p.conta, conferidaCom: p.extrato.id },
-    extrato: { ...p.extrato, contaId: p.conta.id, categoria: p.conta.categoria, secao: secaoDe(p.conta) },
+    extrato: {
+      ...p.extrato,
+      contaId: p.conta.id,
+      categoria: p.conta.categoria,
+      secao: secaoDe(p.conta),
+      centroCusto: centroDe(p.conta),
+      ...(p.conta.contaBancaria && !p.extrato.conta ? { conta: p.conta.contaBancaria } : {}),
+    },
     remover: p.manual?.id,
   };
 }
@@ -153,5 +301,5 @@ export function pagoPorPessoa(contas: ContaPagar[], pessoa: { id: string; nome: 
         c.pagoEm >= desde &&
         (c.pessoaId === pessoa.id || (!c.pessoaId && c.fornecedor.trim().toLowerCase() === pessoa.nome.trim().toLowerCase())),
     )
-    .reduce((a, c) => a + Math.abs(c.valor), 0);
+    .reduce((a, c) => a + (c.baixa?.total ?? Math.abs(c.valor)), 0);
 }

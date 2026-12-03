@@ -30,30 +30,44 @@ import { br, brComp, brCompLongo, brHora, competencia, diaNoMes, hoje, maisComp,
 import { categorizar, lerExtratoCsv, lerOfx } from "@/lib/extrato";
 import {
   aplicarPar,
+  type Baixa,
+  CENTROS,
+  CONTA_PADRAO,
   CONTAS_BANCARIAS,
   categoriasSugeridas,
+  centroDe,
+  competenciaDe,
   conferirExtrato,
   FORMAS,
+  FORMAS_RECEBER,
   nomeConta,
   pagoPorPessoa,
+  parcelar,
   podeQuitar,
   quitar,
+  REPETE,
+  repeteDe,
   resumoContas,
   SECOES,
   type Situacao,
   secaoDe,
   situacaoConta,
   tipoDe,
+  totalDaBaixa,
 } from "@/lib/financeiro";
-import { baixarArquivo, brl, brlCurto, csv, novoId, semAcento } from "@/lib/formato";
+import { baixarArquivo, brl, brlCurto, csv, novoId, num, semAcento } from "@/lib/formato";
 import { pode } from "@/lib/regras";
+import { dividirPrimeiroAluguel, PRIMEIRO_ALUGUEL, repassesDoPrimeiro } from "@/lib/repasses";
 import { acao, useSarto } from "@/lib/store";
 import type { ContaPagar, Lancamento, Secao } from "@/lib/tipos";
+import { AbaCaixa, AbaDre } from "./caixa";
 
-type Aba = "contas" | "lancamentos" | "conferencia" | "resumo" | "fornecedores";
+type Aba = "contas" | "lancamentos" | "conferencia" | "resumo" | "caixa" | "dre" | "fornecedores";
 type Filtro = "abertas" | "pagar" | "receber" | "vencidas" | "pagas";
-/** a conta em edição; jaPago só existe na tela, vira baixa ao salvar */
-type Edicao = ContaPagar & { jaPago?: boolean };
+/** a conta em edição; jaPago e parcelas só existem na tela, viram baixa e parcelas ao salvar */
+type Edicao = ContaPagar & { jaPago?: boolean; parcelas?: number };
+/** a baixa em andamento: data, conta bancária, forma e acréscimos */
+type EmBaixa = Required<Pick<Baixa, "juros" | "multa" | "desconto">> & { c: ContaPagar; dia: string; conta: string; forma: string };
 const DOCS = [
   { id: "nota", nome: "Boleto ou nota fiscal" },
   { id: "comprovante", nome: "Comprovante de pagamento" },
@@ -97,6 +111,11 @@ export default function Financeiro() {
   const aprova = pode(perfil, "pagamento");
   const idValor = useId();
   const idCategoria = useId();
+  const idComp = useId();
+  const idCorretor = useId();
+  const idCaptador = useId();
+  const idVenda = useId();
+  const idContaExtrato = useId();
   const [secao, setSecao] = useState<Secao>("geral");
   const [comp, setComp] = useState(competencia(hoje()));
   const [aba, setAba] = useState<Aba>("contas");
@@ -105,6 +124,8 @@ export default function Financeiro() {
   const [cp, setCp] = useState<Edicao | null>(null);
   const [la, setLa] = useState<(Lancamento & { sai: boolean }) | null>(null);
   const [apaga, setApaga] = useState(false);
+  const [bx, setBx] = useState<EmBaixa | null>(null);
+  const [contaExtrato, setContaExtrato] = useState("");
 
   const h = hoje();
   const daSecao = <T extends { secao?: Secao }>(xs: T[]) => xs.filter((x) => secaoDe(x) === secao);
@@ -114,7 +135,7 @@ export default function Financeiro() {
     .filter((l) => l.data.startsWith(comp))
     .sort((a, b) => b.data.localeCompare(a.data));
   const ent = lan.filter((l) => l.valor > 0).reduce((a, l) => a + l.valor, 0);
-  const sai = -lan.filter((l) => l.valor < 0).reduce((a, l) => a + l.valor, 0);
+  const sai = lan.filter((l) => l.valor < 0).reduce((a, l) => a - l.valor, 0);
   const cat = [...lan.filter((l) => l.valor < 0).reduce((m, l) => m.set(l.categoria, (m.get(l.categoria) ?? 0) - l.valor), new Map<string, number>())]
     .map(([nome, valor]) => ({ nome, valor, rotulo: brl(valor, false) }))
     .sort((a, b) => b.valor - a.valor);
@@ -149,8 +170,11 @@ export default function Financeiro() {
   ];
   const termo = semAcento(busca.trim());
   const lista = (FILTROS.find((f) => f.id === filtro)?.xs ?? [])
-    .filter((c) => !termo || semAcento([c.fornecedor, c.descricao, c.categoria].join(" ")).includes(termo))
+    .filter((c) => !termo || semAcento([c.fornecedor, c.descricao, c.categoria, c.documento, nomeCorretor(c.corretorId)].join(" ")).includes(termo))
     .sort((a, b) => (a.pagoEm && b.pagoEm ? b.pagoEm.localeCompare(a.pagoEm) : a.vencimento.localeCompare(b.vencimento)));
+
+  const nomeCorretor = (id?: string) => (id ? (dados.corretores.find((c) => c.id === id)?.nome ?? "") : "");
+  const nomeVenda = (id?: string) => (id ? (dados.vendas.find((v) => v.id === id)?.imovel ?? "") : "");
 
   const importar = async (f?: File) => {
     if (!f) return;
@@ -162,7 +186,9 @@ export default function Financeiro() {
     if (!ls.length) return avisar("Não reconheci o arquivo. Use OFX ou CSV com Data, Descrição e Valor.", "erro");
     const chave = (l: { data: string; descricao: string; valor: number; fitid?: string }) => l.fitid ?? `${l.data}|${l.descricao}|${l.valor}`;
     const tem = new Set(dados.lancamentos.map((l) => chave(l)));
-    const novos = ls.filter((l) => !tem.has(chave(l))).map((l): Lancamento => ({ id: novoId(), ...l, categoria: categorizar(l.descricao), origem: "extrato", secao }));
+    const novos = ls
+      .filter((l) => !tem.has(chave(l)))
+      .map((l): Lancamento => ({ id: novoId(), ...l, categoria: categorizar(l.descricao), origem: "extrato", secao, conta: contaExtrato || CONTA_PADRAO[secao] }));
     varios("lancamentos", novos);
     // o que bate com conta paga já sai conferido, sem contar duas vezes
     const pares = conferirExtrato(dados.contasPagar, [...dados.lancamentos, ...novos], secao).pares;
@@ -180,16 +206,20 @@ export default function Financeiro() {
     }
   };
 
-  const baixar = (c: ContaPagar, dia = h) => {
+  const baixar = (c: ContaPagar, dia = h, b: Baixa = {}) => {
     if (!podeQuitar(c)) return avisar("Falta a aprovação de Pedro, Cris ou Verônica", "erro");
-    const r = quitar(c, dia, feito());
+    const r = quitar(c, dia, feito(), b);
     salvar("contasPagar", r.conta);
     salvar("lancamentos", r.lancamento);
     if (r.proxima) salvar("contasPagar", r.proxima);
+    // 1º aluguel recebido: nascem os repasses da equipe, uma vez só
+    const repasses = dados.contasPagar.some((x) => x.repasseDe === c.id) ? [] : repassesDoPrimeiro(r.conta, regras, nomeCorretor, dia);
+    if (repasses.length) varios("contasPagar", repasses);
     const receber = tipoDe(c) === "receber";
-    registrar("Financeiro", `${receber ? "recebeu" : "pagou"} ${nomeConta(c)}: ${brl(c.valor)}`);
-    avisar(`${receber ? "Recebida" : "Paga"}${r.proxima ? ". A do próximo mês foi criada." : ""}`);
+    registrar("Financeiro", `${receber ? "recebeu" : "pagou"} ${nomeConta(c)}: ${brl(r.conta.baixa?.total ?? c.valor)}`);
+    avisar(`${receber ? "Recebida" : "Paga"}${r.proxima ? ". A próxima foi criada." : ""}${repasses.length ? ` ${repasses.length} repasses do 1º aluguel lançados a pagar.` : ""}`);
   };
+  const abrirBaixa = (c: ContaPagar) => setBx({ c, dia: h, conta: c.contaBancaria || CONTA_PADRAO[secaoDe(c)], forma: c.forma ?? "", juros: 0, multa: 0, desconto: 0 });
   const aprovar = (c: ContaPagar) => {
     const n = { ...c, aprovada: feito() };
     salvar("contasPagar", n);
@@ -208,13 +238,14 @@ export default function Financeiro() {
       valor: 0,
       vencimento: h,
       recorrente: false,
-      contaBancaria: secao === "locacao" ? "Asaas" : "Banco da Sarto",
+      repete: "unica",
+      contaBancaria: CONTA_PADRAO[secao],
       forma: "",
       jaPago: false,
     });
   const salva = cp ? dados.contasPagar.some((c) => c.id === cp.id) : false;
   const salvarConta = (e: Edicao) => {
-    const { jaPago, ...c } = e;
+    const { jaPago, parcelas, ...c } = e;
     const nome = c.fornecedor.trim();
     let pessoaId: string | undefined;
     if (nome) {
@@ -227,17 +258,40 @@ export default function Financeiro() {
         registrar("Pessoas", `cadastrou o fornecedor ${nome}`);
       }
     }
-    const conta: ContaPagar = { ...c, fornecedor: nome, descricao: c.descricao?.trim(), categoria: c.categoria.trim(), pessoaId };
+    const repete = repeteDe(c);
+    const conta: ContaPagar = {
+      ...c,
+      fornecedor: nome,
+      descricao: c.descricao?.trim(),
+      categoria: c.categoria.trim(),
+      documento: c.documento?.trim() || undefined,
+      doc: c.doc?.trim() || undefined,
+      pessoaId,
+      repete,
+      recorrente: repete === "semanal" || repete === "mensal" || repete === "anual",
+    };
+    // parcelada nova: uma conta por parcela, a primeira com o vencimento escolhido
+    const lista = !salva && repete === "parcelada" && (parcelas ?? 1) > 1 ? parcelar(conta, parcelas ?? 1) : [conta];
     if (jaPago && !conta.pagoEm) {
       if (tipoDe(conta) === "pagar" && !conta.aprovada) {
         if (!aprova) return avisar("Só Pedro, Cris ou Verônica lançam despesa já paga. Salve sem marcar Já paguei.", "erro");
-        conta.aprovada = feito();
+        for (const x of lista) x.aprovada = feito();
       }
-      baixar(conta, conta.vencimento);
+      if (lista.length > 1) varios("contasPagar", lista.slice(1));
+      baixar(lista[0], lista[0].vencimento, { conta: conta.contaBancaria, forma: conta.forma });
     } else {
-      salvar("contasPagar", conta);
-      registrar("Financeiro", `lançou ${tipoDe(conta) === "pagar" ? "a pagar" : "a receber"} ${nomeConta(conta)}: ${brl(conta.valor)}`);
-      avisar(tipoDe(conta) === "pagar" && !conta.aprovada ? "Lançada. Espera a aprovação de Pedro, Cris ou Verônica." : "Lançada");
+      varios("contasPagar", lista);
+      registrar(
+        "Financeiro",
+        `lançou ${tipoDe(conta) === "pagar" ? "a pagar" : "a receber"} ${nomeConta(conta)}: ${brl(conta.valor)}${lista.length > 1 ? ` em ${lista.length} parcelas` : ""}`,
+      );
+      avisar(
+        tipoDe(conta) === "pagar" && !conta.aprovada
+          ? "Lançada. Espera a aprovação de Pedro, Cris ou Verônica."
+          : lista.length > 1
+            ? `Lançada em ${lista.length} parcelas`
+            : "Lançada",
+      );
     }
     setCp(null);
   };
@@ -247,6 +301,15 @@ export default function Financeiro() {
     const muda = (p: Partial<Edicao>) => setCp({ ...c, ...p });
     const sugeridas = categoriasSugeridas(tipoDe(c), secaoDe(c), usadas(tipoDe(c), secaoDe(c)));
     const travado = !!c.pagoEm;
+    const comCorretor = secaoDe(c) !== "geral";
+    const primeiro = !pagar && c.categoria === PRIMEIRO_ALUGUEL;
+    const divisao = primeiro
+      ? dividirPrimeiroAluguel(c.valor, regras, {
+          captador: c.captadorId ? { id: c.captadorId, nome: nomeCorretor(c.captadorId) } : undefined,
+          atendente: c.corretorId ? { id: c.corretorId, nome: nomeCorretor(c.corretorId) } : undefined,
+        })
+      : null;
+    const vendas = dados.vendas.filter((v) => !v.finalizada || v.id === c.vendaId);
     return (
       <div className="space-y-6">
         {!salva && (
@@ -278,6 +341,24 @@ export default function Financeiro() {
           </label>
           <input id={idCategoria} className="campo mt-1" value={c.categoria} placeholder="Escreva para criar uma nova" onChange={(e) => muda({ categoria: e.target.value })} />
         </div>
+        {!travado && (
+          <div className="rounded-[var(--radius-cartao)] border border-linha p-4">
+            <label className="flex min-h-11 cursor-pointer items-center justify-between gap-3 font-medium">
+              {pagar ? "Já paguei" : "Já recebi"}
+              <input
+                type="checkbox"
+                className="size-5 accent-carvao"
+                checked={!!c.jaPago}
+                disabled={pagar && !aprova && !c.aprovada}
+                onChange={(e) => muda({ jaPago: e.target.checked })}
+              />
+            </label>
+            {pagar && !aprova && !c.aprovada && <p className="text-[12px] text-cinza">Despesa lançada por você espera a aprovação de Pedro, Cris ou Verônica antes de ser paga.</p>}
+            <div className="mt-3">
+              <Pilulas rotulo="Forma" opcoes={FORMAS} valor={c.forma ?? ""} onMuda={(forma) => muda({ forma })} />
+            </div>
+          </div>
+        )}
         <fieldset>
           <legend className="mb-1.5 text-[13px] font-medium">{c.jaPago ? (pagar ? "Pago em" : "Recebido em") : "Vencimento"}</legend>
           <div className="flex flex-wrap items-center gap-2">
@@ -292,7 +373,91 @@ export default function Financeiro() {
             </Botao>
             <input type="date" aria-label="Data" className="campo w-auto" value={c.vencimento} onChange={(e) => e.target.value && muda({ vencimento: e.target.value })} />
           </div>
+          {c.jaPago && <p className="mt-1 text-[12px] text-cinza">Já paga não precisa de vencimento: vale a data do pagamento.</p>}
         </fieldset>
+        {!pagar && (
+          <Pilulas
+            rotulo="Forma de recebimento"
+            opcoes={FORMAS_RECEBER}
+            valor={c.formaReceber ?? ""}
+            onMuda={(formaReceber) =>
+              muda(formaReceber === "Parcelamento em cheque" && !salva ? { formaReceber, forma: "Cheque", repete: "parcelada", parcelas: c.parcelas ?? 2 } : { formaReceber })
+            }
+          />
+        )}
+        {secaoDe(c) === "vendas" && (
+          <div>
+            <label htmlFor={idVenda} className="mb-1.5 block text-[13px] font-medium">
+              Venda
+            </label>
+            <select
+              id={idVenda}
+              className="campo"
+              value={c.vendaId ?? ""}
+              onChange={(e) => {
+                const v = dados.vendas.find((x) => x.id === e.target.value);
+                muda({ vendaId: v?.id, ...(v && !c.corretorId ? { corretorId: v.corretorId } : {}) });
+              }}
+            >
+              <option value="">Sem venda ligada</option>
+              {vendas.map((v) => (
+                <option key={v.id} value={v.id}>
+                  {v.imovel || v.imovelCod || "Venda sem nome"}
+                </option>
+              ))}
+            </select>
+            <p className="mt-1 text-[12px] text-cinza">A comissão da venda entra sozinha pelo quadro de pós-captação; aqui ligue entradas, parcelas e cheques.</p>
+          </div>
+        )}
+        {comCorretor && (
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label htmlFor={idCorretor} className="mb-1.5 block text-[13px] font-medium">
+                {primeiro ? "Corretor atendente" : "Corretor"}
+              </label>
+              <select id={idCorretor} className="campo" value={c.corretorId ?? ""} onChange={(e) => muda({ corretorId: e.target.value || undefined })}>
+                <option value="">Nenhum</option>
+                {dados.corretores.map((k) => (
+                  <option key={k.id} value={k.id}>
+                    {k.nome}
+                  </option>
+                ))}
+              </select>
+            </div>
+            {primeiro && (
+              <div>
+                <label htmlFor={idCaptador} className="mb-1.5 block text-[13px] font-medium">
+                  Corretor captador
+                </label>
+                <select id={idCaptador} className="campo" value={c.captadorId ?? ""} onChange={(e) => muda({ captadorId: e.target.value || undefined })}>
+                  <option value="">Nenhum</option>
+                  {dados.corretores.map((k) => (
+                    <option key={k.id} value={k.id}>
+                      {k.nome}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+          </div>
+        )}
+        {divisao && (
+          <div className="rounded-[var(--radius-cartao)] border border-linha p-4 text-[13px]">
+            <p className="mb-2 font-medium">Divisão do 1º aluguel, ao receber</p>
+            <ul className="space-y-1">
+              {divisao.partes.map((x) => (
+                <li key={x.papel} className="flex justify-between gap-3">
+                  <span>
+                    {x.papel} {x.nome && <span className="text-cinza">({x.nome})</span>} · {num(x.pct)}%
+                  </span>
+                  <b className="tabular-nums">{brl(x.valor)}</b>
+                </li>
+              ))}
+            </ul>
+            {!divisao.valido && <p className="mt-2 text-erro">Os percentuais em Configurações não somam 100%: os repasses não serão gerados.</p>}
+            <p className="mt-2 text-cinza">Ao marcar como recebida, a parte de cada um vira uma conta a pagar. A da Sarto fica no caixa.</p>
+          </div>
+        )}
         <Formulario
           grupos={[
             {
@@ -312,27 +477,9 @@ export default function Financeiro() {
           valor={c}
           onMuda={setCp}
         />
-        {!travado && (
-          <div className="rounded-[var(--radius-cartao)] border border-linha p-4">
-            <label className="flex min-h-11 cursor-pointer items-center justify-between gap-3 font-medium">
-              {pagar ? "Já paguei" : "Já recebi"}
-              <input
-                type="checkbox"
-                className="size-5 accent-carvao"
-                checked={!!c.jaPago}
-                disabled={pagar && !aprova && !c.aprovada}
-                onChange={(e) => muda({ jaPago: e.target.checked })}
-              />
-            </label>
-            {pagar && !aprova && !c.aprovada && <p className="text-[12px] text-cinza">Despesa lançada por você espera a aprovação de Pedro, Cris ou Verônica antes de ser paga.</p>}
-            <div className="mt-3">
-              <Pilulas rotulo="Forma" opcoes={FORMAS} valor={c.forma ?? ""} onMuda={(forma) => muda({ forma })} />
-            </div>
-          </div>
-        )}
         <details className="rounded-[var(--radius-cartao)] border border-linha px-4 py-2">
-          <summary className="flex min-h-11 cursor-pointer items-center text-[14px] font-medium">Seção, conta, repetição e observações</summary>
-          <div className="pb-3">
+          <summary className="flex min-h-11 cursor-pointer items-center text-[14px] font-medium">Seção, conta, centro de custo, repetição e documento</summary>
+          <div className="space-y-4 pb-3">
             <Formulario
               grupos={[
                 {
@@ -340,14 +487,42 @@ export default function Financeiro() {
                   campos: [
                     { k: "secao", nome: "Seção", tipo: "opcoes", col: 3, opcoes: SECOES.map((s) => ({ id: s.id, nome: s.nome })) },
                     { k: "contaBancaria", nome: pagar ? "Sai de" : "Entra em", col: 3, sugestoes: CONTAS_BANCARIAS },
-                    { k: "recorrente", nome: "Repete todo mês", tipo: "sim", col: 6 },
+                    {
+                      k: "centroCusto",
+                      nome: "Centro de custo",
+                      tipo: "opcoes",
+                      col: 3,
+                      opcoes: [{ id: "", nome: `Padrão da seção (${centroDe({ secao: c.secao })})` }, ...CENTROS.map((x) => ({ id: x, nome: x }))],
+                    },
+                    { k: "repete", nome: "Repetição", tipo: "opcoes", col: 3, opcoes: salva ? REPETE.filter((r) => r.id !== "parcelada" || c.parcela) : REPETE },
+                    { k: "parcelas", nome: "Número de parcelas", tipo: "numero", col: 3, se: (v) => v.repete === "parcelada" && !salva },
+                    { k: "documento", nome: "Nº do documento (opcional)", col: 3, dica: "Nota, boleto ou cheque" },
+                    { k: "doc", nome: pagar ? "CPF ou CNPJ de quem recebe (opcional)" : "CPF ou CNPJ de quem paga (opcional)", tipo: "doc", col: 3 },
                     { k: "obs", nome: "Observações", tipo: "area", col: 6, linhas: 2 },
                   ],
                 },
               ]}
-              valor={c}
+              valor={{ ...c, repete: repeteDe(c) }}
               onMuda={setCp}
             />
+            <div>
+              <label htmlFor={idComp} className="mb-1 block text-[12px] font-medium">
+                Competência
+              </label>
+              <input
+                id={idComp}
+                type="month"
+                className="campo w-auto"
+                value={competenciaDe(c)}
+                onChange={(e) => muda({ competencia: e.target.value && e.target.value !== c.vencimento.slice(0, 7) ? e.target.value : undefined })}
+              />
+              <p className="mt-1 text-[12px] text-cinza">Mês a que a conta pertence, para a DRE. Sem mudar, vale o do vencimento.</p>
+            </div>
+            {c.parcela && (
+              <p className="text-[13px] text-cinza">
+                Parcela {c.parcela.n} de {c.parcela.de}.
+              </p>
+            )}
           </div>
         </details>
         {pagar && (
@@ -360,6 +535,11 @@ export default function Financeiro() {
               <span className="text-cinza">Espera a aprovação de Pedro, Cris ou Verônica antes de ser paga.</span>
             )}
             {c.pagoEm && ` Paga em ${br(c.pagoEm)}${c.forma ? ` por ${c.forma}` : ""}${c.conferidaCom ? ", conferida no extrato" : ""}.`}
+          </p>
+        )}
+        {c.baixa && (
+          <p className="text-[13px]">
+            Baixa de <b>{brl(c.baixa.total)}</b>: juros {brl(c.baixa.juros)}, multa {brl(c.baixa.multa)}, desconto {brl(c.baixa.desconto)}.
           </p>
         )}
         <section>
@@ -392,6 +572,46 @@ export default function Financeiro() {
     );
   };
 
+  const exportarContas = () =>
+    baixarArquivo(
+      `contas-${secao}-${filtro}.csv`,
+      csv([
+        [
+          "Tipo",
+          "Conta",
+          "Categoria",
+          "Vencimento",
+          "Competência",
+          "Valor",
+          "Pago em",
+          "Total pago",
+          "Forma",
+          "Conta bancária",
+          "Centro de custo",
+          "Parcela",
+          "Documento",
+          "Corretor",
+        ],
+        ...lista.map((c) => [
+          tipoDe(c) === "pagar" ? "A pagar" : "A receber",
+          nomeConta(c),
+          c.categoria,
+          br(c.vencimento),
+          competenciaDe(c),
+          c.valor,
+          c.pagoEm ? br(c.pagoEm) : "",
+          c.pagoEm ? (c.baixa?.total ?? c.valor) : "",
+          c.forma ?? "",
+          c.contaBancaria ?? "",
+          centroDe(c),
+          c.parcela ? `${c.parcela.n}/${c.parcela.de}` : "",
+          c.documento ?? "",
+          nomeCorretor(c.corretorId),
+        ]),
+      ]),
+      "text/csv;charset=utf-8",
+    );
+
   const tabelaContas = () => (
     <>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
@@ -412,7 +632,12 @@ export default function Financeiro() {
             </button>
           ))}
         </fieldset>
-        <Busca valor={busca} onMuda={setBusca} placeholder="Buscar conta" />
+        <div className="flex flex-wrap items-center gap-2">
+          <Busca valor={busca} onMuda={setBusca} placeholder="Buscar conta" />
+          <Botao pequeno disabled={!lista.length} onClick={exportarContas}>
+            Exportar planilha
+          </Botao>
+        </div>
       </div>
       {lista.length === 0 ? (
         <Vazio acao={<Botao onClick={() => novo()}>Novo lançamento</Botao>}>
@@ -439,7 +664,18 @@ export default function Financeiro() {
                     <button type="button" className="text-left font-medium hover:underline" onClick={() => setCp(c)}>
                       {nomeConta(c)}
                     </button>
-                    <span className="block text-[12px] text-cinza">{[c.categoria, c.fornecedor && c.descricao, c.recorrente && "todo mês"].filter(Boolean).join(" · ")}</span>
+                    <span className="block text-[12px] text-cinza">
+                      {[
+                        c.categoria,
+                        c.fornecedor && c.descricao,
+                        c.parcela && `parcela ${c.parcela.n}/${c.parcela.de}`,
+                        !c.parcela && repeteDe(c) !== "unica" && REPETE.find((r) => r.id === repeteDe(c))?.nome.toLowerCase(),
+                        nomeCorretor(c.corretorId),
+                        nomeVenda(c.vendaId) && `venda ${nomeVenda(c.vendaId)}`,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </span>
                   </td>
                   <td>
                     {c.pagoEm ? (
@@ -453,13 +689,13 @@ export default function Financeiro() {
                       </>
                     )}
                   </td>
-                  <td className={cx("n font-medium", pagar ? "text-erro" : "text-ok")}>{brl(pagar ? -c.valor : c.valor)}</td>
+                  <td className={cx("n font-medium", pagar ? "text-erro" : "text-ok")}>{brl((pagar ? -1 : 1) * (c.baixa?.total ?? Math.abs(c.valor)))}</td>
                   <td>
                     <Selo tom={SITUACAO[s].tom}>{SITUACAO[s][pagar ? "pagar" : "receber"]}</Selo>
                   </td>
                   <td className="text-right">
                     {c.pagoEm ? null : podeQuitar(c) ? (
-                      <Botao pequeno tom="cheio" onClick={() => baixar(c)}>
+                      <Botao pequeno tom="cheio" onClick={() => abrirBaixa(c)}>
                         {pagar ? "Marcar paga" : "Marcar recebida"}
                       </Botao>
                     ) : aprova ? (
@@ -482,8 +718,18 @@ export default function Financeiro() {
       <Cabecalho
         area="GESTÃO FINANCEIRO"
         titulo="Financeiro"
-        texto="Tudo o que entra e sai da Sarto e da locação: lance em segundos, aprove, dê baixa e confira com o extrato do banco."
+        texto="Tudo o que entra e sai da Sarto, da locação e das vendas: lance em segundos, aprove, dê baixa e confira com o extrato do banco."
       >
+        <label htmlFor={idContaExtrato} className="sr-only">
+          Conta do extrato
+        </label>
+        <select id={idContaExtrato} className="campo w-auto" value={contaExtrato || CONTA_PADRAO[secao]} onChange={(e) => setContaExtrato(e.target.value)}>
+          {CONTAS_BANCARIAS.map((x) => (
+            <option key={x} value={x}>
+              Extrato do {x}
+            </option>
+          ))}
+        </select>
         <label className={cx(estiloBotao(), "cursor-pointer")}>
           <Upload size={16} /> Importar extrato
           <input type="file" accept=".ofx,.csv,.txt" className="sr-only" onChange={(e) => importar(e.target.files?.[0])} />
@@ -522,6 +768,17 @@ export default function Financeiro() {
           <Nota>O dinheiro da locação fica no Asaas: importe aqui o extrato do Asaas para conferir.</Nota>
         </div>
       )}
+      {secao === "vendas" && (
+        <div className="mb-5">
+          <Nota>
+            A comissão de cada venda entra aqui ao ser lançada no{" "}
+            <Link href="/pos-venda" className="underline underline-offset-4">
+              quadro de pós-captação
+            </Link>
+            , com os repasses da equipe a pagar.
+          </Nota>
+        </div>
+      )}
       <Numeros>
         <Numero
           valor={brlCurto(resumo.receber.total)}
@@ -551,10 +808,14 @@ export default function Financeiro() {
           { id: "lancamentos", nome: "Lançamentos", n: lan.length },
           { id: "conferencia", nome: "Conferência", n: conf.pares.length + conf.semExtrato.length },
           { id: "resumo", nome: "Resumo" },
+          { id: "caixa", nome: "Caixa" },
+          { id: "dre", nome: "DRE" },
           { id: "fornecedores", nome: "Fornecedores", n: fornecedores.length },
         ]}
       />
       {aba === "contas" && tabelaContas()}
+      {aba === "caixa" && <AbaCaixa comp={comp} podeMexer={aprova} />}
+      {aba === "dre" && <AbaDre comp={comp} />}
       {aba === "resumo" && (
         <div className="grid gap-5 lg:grid-cols-2">
           <Cartao titulo="Resultado por mês">
@@ -571,7 +832,10 @@ export default function Financeiro() {
         ) : (
           <>
             <div className="mb-3 flex flex-wrap justify-end gap-2">
-              <Botao pequeno onClick={() => setLa({ id: novoId(), data: hoje(), descricao: "", valor: 0, categoria: "", origem: "manual", secao, sai: true })}>
+              <Botao
+                pequeno
+                onClick={() => setLa({ id: novoId(), data: hoje(), descricao: "", valor: 0, categoria: "", origem: "manual", secao, conta: CONTA_PADRAO[secao], sai: true })}
+              >
                 Lançar à mão
               </Botao>
               <Botao
@@ -829,12 +1093,64 @@ export default function Financeiro() {
                     sugestoes: categoriasSugeridas(la.sai ? "pagar" : "receber", secaoDe(la), usadas(la.sai ? "pagar" : "receber", secaoDe(la))),
                   },
                   { k: "sai", nome: "É saída", tipo: "sim", col: 3 },
+                  { k: "conta", nome: "Conta bancária", col: 3, sugestoes: CONTAS_BANCARIAS },
+                  {
+                    k: "centroCusto",
+                    nome: "Centro de custo",
+                    tipo: "opcoes",
+                    col: 3,
+                    opcoes: [{ id: "", nome: `Padrão (${centroDe(la)})` }, ...CENTROS.map((x) => ({ id: x, nome: x }))],
+                  },
                 ],
               },
             ]}
             valor={la}
             onMuda={setLa}
           />
+        )}
+      </Gaveta>
+      <Gaveta
+        aberta={!!bx}
+        titulo={bx ? `${tipoDe(bx.c) === "pagar" ? "Pagar" : "Receber"} ${nomeConta(bx.c)}` : ""}
+        sub={bx ? `Valor da conta ${brl(Math.abs(bx.c.valor))} · vence ${br(bx.c.vencimento)}` : undefined}
+        onFecha={() => setBx(null)}
+        rodape={
+          bx && (
+            <Botao
+              tom="cheio"
+              onClick={() => {
+                baixar(bx.c, bx.dia, { juros: bx.juros, multa: bx.multa, desconto: bx.desconto, conta: bx.conta, forma: bx.forma });
+                setBx(null);
+              }}
+            >
+              {tipoDe(bx.c) === "pagar" ? "Confirmar pagamento" : "Confirmar recebimento"}
+            </Botao>
+          )
+        }
+      >
+        {bx && (
+          <div className="space-y-5">
+            <Formulario
+              grupos={[
+                {
+                  grupo: "",
+                  campos: [
+                    { k: "dia", nome: tipoDe(bx.c) === "pagar" ? "Pago em" : "Recebido em", tipo: "data", col: 3 },
+                    { k: "conta", nome: tipoDe(bx.c) === "pagar" ? "Saiu de" : "Entrou em", tipo: "opcoes", col: 3, opcoes: CONTAS_BANCARIAS },
+                    { k: "juros", nome: "Juros", tipo: "dinheiro", col: 2 },
+                    { k: "multa", nome: "Multa", tipo: "dinheiro", col: 2 },
+                    { k: "desconto", nome: "Desconto", tipo: "dinheiro", col: 2 },
+                  ],
+                },
+              ]}
+              valor={bx}
+              onMuda={(v) => setBx({ ...v, dia: v.dia || h })}
+            />
+            <Pilulas rotulo="Forma" opcoes={FORMAS} valor={bx.forma} onMuda={(forma) => setBx({ ...bx, forma })} />
+            <p className="text-[15px]">
+              Total {tipoDe(bx.c) === "pagar" ? "pago" : "recebido"}: <b className="tabular-nums">{brl(totalDaBaixa(bx.c.valor, bx.juros, bx.multa, bx.desconto))}</b>
+            </p>
+          </div>
         )}
       </Gaveta>
       <Confirmar
