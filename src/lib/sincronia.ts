@@ -65,6 +65,23 @@ export function validarPacote(x: unknown): Pacote | null {
   return { ops, atividades, quem: texto(x.quem, 120) };
 }
 
+/** O que dizer quando o banco não grava, pela resposta da rota */
+export function motivoDaFalha(status: number | null): string {
+  if (status === 401) return "Sua sessão acabou. Entre de novo: o que você mudou fica neste navegador e sobe depois.";
+  if (status === 403) return "Troque a senha inicial em Configurações para gravar. O que você mudou fica neste navegador.";
+  if (status === 413 || status === 400) return "Uma mudança não foi aceita pelo banco. Recarregue a página; se continuar, avise o suporte.";
+  if (status && status >= 500) return "O banco não respondeu. O que você mudar fica neste navegador e sobe sozinho em instantes.";
+  return "Sem internet. O que você mudar fica neste navegador e sobe quando a conexão voltar.";
+}
+
+/** Separa o que a pessoa pode gravar do que não pode: o permitido sobe, o resto é recusado sem travar a fila */
+export function separarPermitidas(ops: Op[], grava: (colecao: string) => boolean): { vao: Op[]; recusadas: Op[] } {
+  const vao: Op[] = [];
+  const recusadas: Op[] = [];
+  for (const o of ops) (grava(o.colecao) ? vao : recusadas).push(o);
+  return { vao, recusadas };
+}
+
 /** Várias mudanças no mesmo item viram uma: vale a última */
 export function ultimaVersao(ops: Op[]): Op[] {
   const m = new Map<string, Op>();
@@ -153,9 +170,10 @@ export function aplicarMudancas(local: Dados, m: Mudancas): { dados: Dados; regr
  * Na primeira vez que um navegador encontra o banco: o que só existe aqui sobe, o que já está lá
  * não é sobrescrito. Depois disso, o banco manda.
  */
-export function soNoNavegador(local: Partial<Dados>, banco: Partial<Dados>): Op[] {
+export function soNoNavegador(local: Partial<Dados>, banco: Partial<Dados>, grava: (colecao: string) => boolean = () => true): Op[] {
   const ops: Op[] = [];
-  for (const c of COLECOES_BANCO) {
+  // o que o perfil não grava fica de fora: um item recusado não pode travar a fila inteira
+  for (const c of COLECOES_BANCO.filter(grava)) {
     const la = new Set(((banco[c] ?? []) as { id: string }[]).map((x) => x.id));
     for (const it of (local[c] ?? []) as { id: string }[])
       if (it?.id && ID.test(it.id) && !la.has(it.id)) ops.push({ colecao: c, op: "salvar", id: it.id, dados: it as unknown as Record<string, unknown> });
