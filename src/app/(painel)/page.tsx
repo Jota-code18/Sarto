@@ -5,7 +5,6 @@ import { useCarteira } from "@/componentes/uso";
 import { melhorContato, montarGrupos, precoM2 } from "@/lib/varredura";
 import { useMemo } from "react";
 import { Barras, Cabecalho, Cartao, Colunas, Costura, Numero, Numeros, Selo, Vazio } from "@/componentes/ui";
-import { doDia } from "@/lib/agenda";
 import { brComp, brHora, competencia, diaSemana, hoje, maisComp, porExtenso } from "@/lib/datas";
 import { brl, brlInteiro, num } from "@/lib/formato";
 import { indicadores, pendenciasDe } from "@/lib/hoje";
@@ -27,7 +26,6 @@ export default function Inicio() {
   const comp = competencia(h);
   const pend = pendenciasDe(perfil, dados, regras);
   const i = indicadores(dados);
-  const agenda = doDia(dados.eventos, h);
   const serie = [-5, -4, -3, -2, -1, 0].map((m) => {
     const c = maisComp(comp, m);
     return { nome: brComp(c), valor: dados.cobrancas.filter((x) => x.comp === c && x.pagoEm).reduce((a, x) => a + (x.valorPago ?? 0), 0) };
@@ -61,7 +59,6 @@ export default function Inicio() {
           {perfil !== "comercial" && (
             <Numero valor={brlInteiro(i.recebidoLocacao)} nome="Aluguéis recebidos" nota={`de ${brl(i.faturamentoLocacao, false)} no mês`} href="/locacao/cobrancas" />
           )}
-          {perfil === "comercial" && <Numero valor={i.visitas} nome="Visitas no mês" nota={meta(i.visitas, regras.metaVisitas)} href="/agenda" />}
           {perfil === "locacao" && (
             <>
               <Numero
@@ -142,31 +139,6 @@ export default function Inicio() {
         </section>
 
         <div className="min-w-0 space-y-5">
-          <Cartao
-            titulo="Hoje na agenda"
-            acao={
-              <Link href="/agenda" className="text-[13px] underline underline-offset-4">
-                Abrir
-              </Link>
-            }
-          >
-            {agenda.length === 0 ? (
-              <p className="text-[13px] text-cinza">Nenhum compromisso hoje.</p>
-            ) : (
-              <ul className="space-y-2">
-                {agenda.map((e) => (
-                  <li key={e.id} className="flex gap-3">
-                    <span className="w-11 shrink-0 tabular-nums text-cinza">{e.inicio}</span>
-                    <span className="min-w-0">
-                      <span className="block font-medium">{e.titulo}</span>
-                      <span className="block text-[13px] text-cinza">{[e.quem, e.local].filter(Boolean).join(", ")}</span>
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Cartao>
-
           {gestor && perfil !== "comercial" && (
             <Cartao titulo="Aluguéis recebidos por mês">
               <Colunas dados={serie} formato={brlInteiro} />

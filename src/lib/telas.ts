@@ -11,14 +11,19 @@ export const MENU: { grupo: string; itens: Item[] }[] = [
     itens: [
       { href: "/", nome: "Início" },
       { href: "/aprovacoes", nome: "Aprovações", perfis: TODOS_GESTORES },
-      { href: "/agenda", nome: "Agenda" },
+    ],
+  },
+  {
+    grupo: "Captação",
+    itens: [
+      { href: "/captacao", nome: "Captação de venda", perfis: ["socios", "comercial", "corretor", "locacao"] },
+      { href: "/locacao/funil", nome: "Captação de locação", perfis: ["socios", "locacao", "comercial"] },
     ],
   },
   {
     grupo: "Comercial",
     itens: [
       { href: "/leads", nome: "Leads", perfis: ["socios", "comercial", "corretor", "marketing"] },
-      { href: "/captacao", nome: "Captação", perfis: ["socios", "comercial", "corretor", "locacao"] },
       { href: "/carteira", nome: "Carteira e nota dos anúncios", perfis: ["socios", "comercial", "corretor", "marketing"] },
       { href: "/varredura", nome: "Varredura dos portais", perfis: ["socios", "comercial"] },
       { href: "/corretores", nome: "Corretores", perfis: ["socios", "comercial", "marketing", "administrativo"] },
@@ -31,7 +36,6 @@ export const MENU: { grupo: string; itens: Item[] }[] = [
       { href: "/locacao/cobrancas", nome: "Cobranças e repasses", perfis: LOCACAO },
       { href: "/locacao/relatorios", nome: "Relatório da locação", perfis: LOCACAO },
       { href: "/locacao/resultado", nome: "Resultado da locação", perfis: ["socios", "administrativo"], acesso: "financeiro" },
-      { href: "/locacao/funil", nome: "Captação de locação", perfis: ["socios", "locacao", "comercial"] },
       { href: "/locacao/contratacao", nome: "Funil de contrato", perfis: ["socios", "locacao", "comercial", "juridico"] },
       { href: "/locacao/atendimento", nome: "Chamados e multas", perfis: LOCACAO },
       { href: "/locacao/obrigacoes", nome: "Informe e DIMOB", perfis: LOCACAO },
@@ -55,7 +59,6 @@ export const MENU: { grupo: string; itens: Item[] }[] = [
       { href: "/marketing", nome: "Marketing", perfis: ["socios", "marketing", "comercial"] },
       { href: "/rotina", nome: "Rotina do escritório" },
       { href: "/pessoas", nome: "Cadastro de pessoas", perfis: TODOS_GESTORES },
-      { href: "/registro", nome: "Registro de atividades" },
       { href: "/custos", nome: "Custos e integrações", perfis: ["socios", "administrativo"], acesso: "financeiro" },
       { href: "/pendencias", nome: "O que falta da Sarto", perfis: TODOS_GESTORES },
       { href: "/usuarios", nome: "Usuários", perfis: ["socios", "administrativo"] },

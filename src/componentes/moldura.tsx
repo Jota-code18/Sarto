@@ -1,5 +1,5 @@
 "use client";
-import { CalendarDays, Check, CircleCheck, House, KeyRound, type LucideIcon, Menu, Radar, Scale, TriangleAlert, UserPlus, Wallet, X } from "lucide-react";
+import { Check, CircleCheck, House, KeyRound, type LucideIcon, Menu, Radar, Scale, TriangleAlert, UserPlus, Wallet, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -79,7 +79,6 @@ function BarraInferior({ menu, onMenu }: { menu: boolean; onMenu: () => void }) 
     { href: "/", nome: "Início", icone: House },
     atalho,
     podeVer(perfil, "/aprovacoes", acessos) ? { href: "/aprovacoes", nome: "Aprovações", icone: CircleCheck } : null,
-    { href: "/agenda", nome: "Agenda", icone: CalendarDays },
   ].filter((x) => x !== null);
   const estilo = (on: boolean) =>
     cx(

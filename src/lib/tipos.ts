@@ -271,6 +271,8 @@ export interface FunilLocacao {
   noAr?: Feito;
   /** código do imóvel no site e no JetImob: quando aparece entre os publicados, o card sai do quadro */
   codigo?: string;
+  /** anúncio da varredura de onde o card saiu */
+  anuncioUrl?: string;
 }
 
 /** Parecer do jurídico sobre a documentação; recusa traz o que precisa ser feito */
@@ -542,7 +544,7 @@ export interface MetricaMkt {
   leadsPagos: number;
 }
 
-export interface Evento {
+interface Evento {
   id: string;
   agenda: string;
   titulo: string;

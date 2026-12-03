@@ -1,10 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { conflitosVideo, horariosLivres, ics, prazoEntrega } from "./agenda";
 import { cobrarCertidoes, comCertidoes, conferirLeitura, lerCertidao, resumoDossie, situacaoCert } from "./certidoes";
 import { faltando, leadRepetido } from "./comercial";
 import { diaNoMes, maisMeses, segundaDe } from "./datas";
 import { dadosVazios, semExemplos } from "./base";
-import { captacaoDoAnuncio, tipoDaCaptacao } from "./comercial";
+import { captacaoDoAnuncio, funilDoAnuncio, tipoDaCaptacao } from "./comercial";
 import { dadosDemo } from "./exemplo.fixture";
 import { lerCsv, lerExtratoCsv, lerOfx } from "./extrato";
 import { cnpjValido, cpfValido, csv, lerValor, linkWhats, valorExtenso } from "./formato";
@@ -13,7 +12,7 @@ import { acrescimos, alertasContrato, calcularRepasse, corContrato, gerarCobranc
 import { MODELOS_PROVISORIOS } from "./modelos";
 import { acumulado12, novoAluguel } from "./reajuste";
 import { REGRAS } from "./regras";
-import type { Certidao, Cobranca, Contrato, Evento, Parte, Venda } from "./tipos";
+import type { Certidao, Cobranca, Contrato, Parte, Venda } from "./tipos";
 
 const contrato = (p: Partial<Contrato> = {}): Contrato => ({
   id: "k",
@@ -365,39 +364,6 @@ describe("comercial", () => {
   });
 });
 
-describe("agenda", () => {
-  const ev = (p: Partial<Evento>): Evento => ({
-    id: "e",
-    agenda: "videomaker",
-    titulo: "G",
-    data: "2026-11-24",
-    inicio: "09:00",
-    fim: "10:00",
-    local: "",
-    quem: "",
-    obs: "",
-    ...p,
-  });
-  it("videomaker: choque, deslocamento, limite e horário", () => {
-    const evs = [ev({})];
-    expect(conflitosVideo(ev({ id: "n", inicio: "10:15", fim: "11:00" }), evs, REGRAS)[0]).toContain("deslocamento");
-    expect(conflitosVideo(ev({ id: "n", inicio: "10:30", fim: "11:30" }), evs, REGRAS)).toEqual([]);
-    expect(conflitosVideo(ev({ id: "n", inicio: "07:00", fim: "08:00" }), [], REGRAS)[0]).toContain("Fora do horário");
-    const cheio = [ev({ id: "1" }), ev({ id: "2", inicio: "11:00", fim: "12:00" }), ev({ id: "3", inicio: "13:00", fim: "14:00" })];
-    expect(conflitosVideo(ev({ id: "n", inicio: "16:00", fim: "17:00" }), cheio, REGRAS)[0]).toContain("Limite");
-    expect(horariosLivres("2026-11-24", 60, evs, REGRAS)[0]).toBe("10:30");
-  });
-  it("entrega pula fim de semana", () => {
-    expect(prazoEntrega("2026-11-26", 3)).toBe("2026-12-01");
-  });
-  it("gera ics semanal válido", () => {
-    const t = ics([ev({ semanal: true, titulo: "Reunião, geral" })], new Date("2026-11-24T00:00:00Z"));
-    expect(t).toContain("RRULE:FREQ=WEEKLY;BYDAY=TU");
-    expect(t).toContain("SUMMARY:Reunião\\, geral");
-    expect(t.startsWith("BEGIN:VCALENDAR\r\n")).toBe(true);
-  });
-});
-
 describe("extrato e planilha", () => {
   it("lê OFX sem tag de fechamento", () => {
     const l = lerOfx("<OFX><STMTTRN><TRNTYPE>DEBIT\n<DTPOSTED>20261110120000[-3:BRT]\n<TRNAMT>-320.50\n<FITID>A1\n<MEMO>INTERNET\n</STMTTRN></OFX>");
@@ -486,6 +452,13 @@ describe("captação a partir da varredura", () => {
     const c = captacaoDoAnuncio({ ...a, particular: false, anunciante: "Imobiliária X" }, "locacao", "2026-11-27");
     expect(c.finalidade).toBe("locacao");
     expect(c.proprietario).toMatchObject({ nome: "", tel: "" });
+  });
+  it("locação vira card da captação de locação, sem tomar preço de venda por aluguel", () => {
+    const venda = funilDoAnuncio(a, "2026-11-27", "contato");
+    expect(venda).toMatchObject({ imovel: "Casa no Anaville", bairro: "Anaville", etapa: "contato", aluguel: 0, anuncioUrl: a.url, desde: "2026-11-27" });
+    expect(venda.proprietario).toMatchObject({ nome: "Maria", tel: "62999990000" });
+    expect(funilDoAnuncio({ ...a, negocio: "aluguel", preco: 3500 }, "2026-11-27", "contato").aluguel).toBe(3500);
+    expect(funilDoAnuncio({ ...a, particular: false, anunciante: "Imobiliária X" }, "2026-11-27", "contato").proprietario).toMatchObject({ nome: "", tel: "" });
   });
   it("tipo pelo texto do anúncio", () => {
     expect(["Apartamento", "Cobertura", "Lote", "Terreno", "Sala comercial", "Galpão", "Casa", "Sobrado"].map(tipoDaCaptacao)).toEqual([
