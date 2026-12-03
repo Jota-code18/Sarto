@@ -1,7 +1,7 @@
 import { cobrarCertidoes } from "./certidoes";
 import { br, diasEntre, hoje, porExtenso } from "./datas";
 import { arred, brl, mascaraDoc, valorExtenso } from "./formato";
-import type { Contrato, Dossie, Participante, Regras, Venda } from "./tipos";
+import type { Checklist, Contrato, Dossie, Participante, Regras, Venda } from "./tipos";
 
 export const ETAPAS_VENDA: {
   n: number;
@@ -72,28 +72,38 @@ export const ETAPAS_VENDA: {
   },
 ];
 
-export const itensDaEtapa = (v: Venda) => {
-  const e = ETAPAS_VENDA[v.etapa - 1];
-  return e.itens.filter((i) => i.id !== "credito" || v.forma === "financiado");
-};
+type Grupo = (typeof ETAPAS_VENDA)[number];
+/** Itens de um grupo do checklist; crédito aprovado só vale no financiado */
+export const itensDoGrupo = (v: Pick<Venda, "forma">, e: Grupo) => e.itens.filter((i) => i.id !== "credito" || v.forma === "financiado");
+export const itensDaVenda = (v: Pick<Venda, "forma">) => ETAPAS_VENDA.flatMap((e) => itensDoGrupo(v, e));
 
-/** Travas do processo. Sem isso a venda não muda de etapa. */
-export function impedimentos(v: Venda, dossie: Dossie | undefined, minutaLiberada: boolean): string[] {
+/** Primeiro grupo com item aberto. É o andamento da venda, não a coluna do quadro. */
+export function etapaDaVenda(v: Pick<Venda, "forma">, check: Checklist): number {
+  return ETAPAS_VENDA.find((e) => itensDoGrupo(v, e).some((i) => !check[i.id]))?.n ?? ETAPAS_VENDA.length;
+}
+
+/**
+ * Tudo o que falta para finalizar a venda: as partes, o checklist inteiro, o parecer da Gabi,
+ * a minuta liberada e a comissão lançada. Não trava a coluna do quadro, só o fim.
+ */
+export function pendenciasVenda(v: Venda, dossie: Dossie | undefined, minutaLiberada: boolean): string[] {
   const p: string[] = [];
+  if (!v.corretorId) p.push("Corretor");
+  if (!v.vendedor.nome.trim()) p.push("Vendedor (dono do imóvel)");
+  if (!v.comprador.nome.trim()) p.push("Comprador");
+  if (!v.valor) p.push("Valor da venda");
   const cert = cobrarCertidoes(dossie);
-  for (const i of itensDaEtapa(v)) {
+  for (const i of itensDaVenda(v)) {
     // o item de certidões é do painel: cada certidão com o PDF guardado e dentro da validade
     if (i.id === "certidoes") {
       if (dossie && !cert.pronto) p.push(`${i.nome}: ${cert.texto}`);
     } else if (!v.checklist[i.id]) p.push(i.nome);
   }
-  if (v.etapa === 3) {
-    if (!dossie) p.push("Dossiê de certidões não foi aberto");
-    else if (dossie.risco === "a_analisar") p.push("A Gabi ainda não deu parecer no dossiê");
-    else if (dossie.risco === "travado") p.push("Dossiê travado pela Gabi");
-  }
-  if (v.etapa === 4 && !minutaLiberada) p.push("Nenhuma minuta liberada pela Gabi");
-  if (v.etapa === 6 && v.comissaoStatus !== "lancada") p.push("Comissão ainda não foi aprovada e lançada");
+  if (!dossie) p.push("Dossiê de certidões não foi aberto");
+  else if (dossie.risco === "a_analisar") p.push("A Gabi ainda não deu parecer no dossiê");
+  else if (dossie.risco === "travado") p.push("Dossiê travado pela Gabi");
+  if (!minutaLiberada) p.push("Nenhuma minuta liberada pela Gabi");
+  if (v.comissaoStatus !== "lancada") p.push("Comissão ainda não foi aprovada e lançada");
   return p;
 }
 

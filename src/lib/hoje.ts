@@ -4,8 +4,9 @@ import { CHECK_CORRETOR } from "./comercial";
 import { competencia, diasEntre, hoje, prazo } from "./datas";
 import { nomeConta } from "./financeiro";
 import { brl } from "./formato";
-import { dividirComissao, ETAPAS_VENDA, horasAte, prazoPix } from "./juridico";
+import { dividirComissao, horasAte, prazoPix } from "./juridico";
 import { alertasContrato, situacao } from "./locacao";
+import { colunaDoCard, colunasDe } from "./quadro";
 import type { Dados, Perfil, Regras } from "./tipos";
 import { dentroPadrao } from "./varredura";
 
@@ -156,7 +157,8 @@ function pendencias(d: Dados, r: Regras): Pend[] {
     });
 
   /* Jurídico */
-  for (const v of d.vendas) {
+  const colunasVenda = colunasDe(d.quadros, "vendas");
+  for (const v of d.vendas.filter((v) => !v.finalizada)) {
     const px = prazoPix(v, r);
     if (px && !v.pixEm)
       add({
@@ -169,11 +171,11 @@ function pendencias(d: Dados, r: Regras): Pend[] {
         perfis: ["socios", "comercial", "locacao"],
       });
     const parada = Math.round((Date.now() - new Date(v.desde).getTime()) / 864e5);
-    if (v.etapa < 7 && parada >= 7)
+    if (parada >= 7)
       add({
         id: `par${v.id}`,
         area: "Pós-venda",
-        texto: `Parada há ${parada} dias em ${ETAPAS_VENDA[v.etapa - 1].nome}`,
+        texto: `Parada há ${parada} dias em ${colunasVenda.find((c) => c.id === colunaDoCard(colunasVenda, v.coluna ?? String(v.etapa)))?.nome ?? ""}`,
         detalhe: v.imovel,
         href: `/pos-venda?v=${v.id}`,
         grave: true,

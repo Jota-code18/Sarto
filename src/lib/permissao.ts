@@ -23,6 +23,8 @@ export const PERMISSOES: Record<string, Perfil[]> = {
   chamados: ["locacao", "administrativo"],
   multas: ["locacao", "administrativo"],
   funil: ["locacao", "comercial"],
+  // colunas dos quadros de captação, locação e pós-captação
+  quadros: ["comercial", "corretor", "locacao", "juridico"],
   vendas: ["comercial", "juridico", "locacao"],
   dossies: ["comercial", "juridico", "locacao"],
   modelos: ["juridico"],
