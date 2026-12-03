@@ -29,6 +29,7 @@ import { apagarAnexos } from "@/lib/arquivos";
 import { br, brComp, brCompLongo, brHora, competencia, diaNoMes, hoje, maisComp, maisDias, prazo } from "@/lib/datas";
 import { categorizar, lerExtratoCsv, lerOfx } from "@/lib/extrato";
 import {
+  acompanharLancamento,
   adiantamentosEmAberto,
   aplicarPar,
   type Baixa,
@@ -47,6 +48,9 @@ import {
   pagoPorPessoa,
   parcelar,
   podeQuitar,
+  type QuemE,
+  QUEM_E,
+  quemPelaCategoria,
   quitar,
   REPETE,
   repeteDe,
@@ -60,10 +64,11 @@ import {
   totalDaBaixa,
 } from "@/lib/financeiro";
 import { baixarArquivo, brl, brlInteiro, csv, novoId, num, semAcento } from "@/lib/formato";
+import { corretorPeloNome, soNome, trocarTipo } from "@/lib/pessoas";
 import { pode } from "@/lib/regras";
 import { dividirPrimeiroAluguel, PRIMEIRO_ALUGUEL, repassesDoPrimeiro } from "@/lib/repasses";
 import { acao, useSarto } from "@/lib/store";
-import type { ContaPagar, Lancamento, Secao } from "@/lib/tipos";
+import type { ContaPagar, Lancamento, PessoaSarto, Secao } from "@/lib/tipos";
 import { AbaCaixa, AbaDre } from "./caixa";
 
 type Aba = "contas" | "lancamentos" | "conferencia" | "resumo" | "caixa" | "dre" | "vinculos" | "fornecedores";
@@ -72,7 +77,9 @@ type Filtro = "abertas" | "pagar" | "receber" | "vencidas" | "pagas";
  * a conta em edição; jaPago, pagoNoDia e parcelas só existem na tela: viram baixa (ou correção
  * da data do pagamento) e parcelas ao salvar
  */
-type Edicao = ContaPagar & { jaPago?: boolean; pagoNoDia?: string; parcelas?: number };
+type Edicao = ContaPagar & { jaPago?: boolean; pagoNoDia?: string; parcelas?: number; quem?: QuemE };
+/** Tira o que só existe na tela antes de gravar */
+const semTela = ({ jaPago: _j, pagoNoDia: _p, parcelas: _n, quem: _q, ...c }: Edicao): ContaPagar => c;
 /** a baixa em andamento: data, conta bancária, forma e acréscimos */
 type EmBaixa = Required<Pick<Baixa, "juros" | "multa" | "desconto">> & { c: ContaPagar; dia: string; conta: string; forma: string; descontar: boolean };
 const DOCS = [
@@ -187,6 +194,14 @@ export default function Financeiro() {
     .sort((a, b) => (a.pagoEm && b.pagoEm ? b.pagoEm.localeCompare(a.pagoEm) : a.vencimento.localeCompare(b.vencimento)));
 
   const nomeCorretor = (id?: string) => (id ? (dados.corretores.find((c) => c.id === id)?.nome ?? "") : "");
+  /** quem é: o escolhido na tela, o corretor do nome, o tipo da pessoa ligada ou o palpite da categoria */
+  const quemDe = (c: Edicao): QuemE | undefined => {
+    if (c.quem) return c.quem;
+    if (c.corretorId && semAcento(c.fornecedor) === semAcento(nomeCorretor(c.corretorId))) return "corretor";
+    if (corretorPeloNome(c.fornecedor, dados.corretores)) return "corretor";
+    const p = c.pessoaId ? dados.pessoas.find((x) => x.id === c.pessoaId) : undefined;
+    return p?.tipos[0] ?? quemPelaCategoria(c.categoria, tipoDe(c));
+  };
   const nomeVenda = (id?: string) => (id ? (dados.vendas.find((v) => v.id === id)?.imovel ?? "") : "");
   const nomeContrato = (id?: string) => {
     const k = id ? dados.contratos.find((x) => x.id === id) : undefined;
@@ -266,22 +281,36 @@ export default function Financeiro() {
     });
   const salva = cp ? dados.contasPagar.some((c) => c.id === cp.id) : false;
   const salvarConta = (e: Edicao) => {
-    const { jaPago, parcelas, pagoNoDia, ...c } = e;
+    const { jaPago, parcelas, pagoNoDia, quem: quemTela } = e;
+    const c = semTela(e);
     const nome = c.fornecedor.trim();
+    const corretorDoNome = nome ? corretorPeloNome(nome, dados.corretores) : undefined;
+    const quem = quemTela ?? (corretorDoNome ? "corretor" : quemPelaCategoria(c.categoria, tipoDe(c)));
     let pessoaId: string | undefined;
-    if (nome) {
+    let corretorId = c.corretorId;
+    if (nome && quem === "corretor") {
+      // corretor não vira fornecedor: a conta fica ligada a ele
+      corretorId = corretorId ?? corretorDoNome?.id;
+    } else if (nome) {
+      const tipo = quem === "corretor" ? undefined : quem;
       const achada = (c.pessoaId && dados.pessoas.find((p) => p.id === c.pessoaId)) || dados.pessoas.find((p) => semAcento(p.nome) === semAcento(nome));
       pessoaId = achada && semAcento(achada.nome) === semAcento(nome) ? achada.id : undefined;
-      // quem recebe um pagamento entra no cadastro de pessoas como fornecedor
-      if (!pessoaId && tipoDe(c) === "pagar" && gravaPessoas) {
+      if (achada && pessoaId && tipo && !achada.tipos.includes(tipo) && gravaPessoas) {
+        // quem entrou como fornecedor por engano ganha o tipo certo
+        const certa = achada.tipos.length === 1 && achada.tipos[0] === "fornecedor" ? trocarTipo(achada, "fornecedor", tipo) : { ...achada, tipos: [...achada.tipos, tipo] };
+        salvar("pessoas", certa);
+      }
+      // quem recebe ou paga entra no cadastro de pessoas com o tipo certo
+      if (!pessoaId && tipo && gravaPessoas) {
         pessoaId = novoId();
-        salvar("pessoas", { id: pessoaId, nome, tipos: ["fornecedor"], funcao: c.categoria, doc: "", email: "", tel: "", endereco: "", obs: "", criadoEm: h });
-        registrar("Pessoas", `cadastrou o fornecedor ${nome}`);
+        salvar("pessoas", { id: pessoaId, nome, tipos: [tipo], funcao: c.categoria, doc: "", email: "", tel: "", endereco: "", obs: "", criadoEm: h });
+        registrar("Pessoas", `cadastrou ${QUEM_E.find((q) => q.id === tipo)?.nome.toLowerCase()} ${nome}`);
       }
     }
     const repete = repeteDe(c);
     const conta: ContaPagar = {
       ...c,
+      corretorId,
       fornecedor: nome,
       descricao: c.descricao?.trim(),
       categoria: c.categoria.trim(),
@@ -304,22 +333,31 @@ export default function Financeiro() {
     } else {
       // conta já paga: corrigir a data do pagamento leva o lançamento do caixa junto
       const corr = salva && pagoNoDia ? corrigirPagamento(conta, dados.lancamentos, pagoNoDia) : null;
+      let lans = dados.lancamentos;
       if (corr) {
         lista[0] = corr.conta;
-        if (corr.lancamento) salvar("lancamentos", corr.lancamento);
+        const l = corr.lancamento;
+        if (l) lans = lans.map((x) => (x.id === l.id ? l : x));
         registrar("Financeiro", `corrigiu a data do pagamento de ${nomeConta(conta)} para ${br(pagoNoDia ?? "")}`);
       }
+      // conta já paga, editada: o lançamento do caixa vai junto (valor, categoria, seção, conta)
+      const ac = salva ? acompanharLancamento(lista[0], lans) : null;
+      if (ac) lista[0] = ac.conta;
+      const lan = ac?.lancamento ?? corr?.lancamento;
+      if (lan) salvar("lancamentos", lan);
       varios("contasPagar", lista);
       registrar(
         "Financeiro",
-        `lançou ${tipoDe(conta) === "pagar" ? "a pagar" : "a receber"} ${nomeConta(conta)}: ${brl(conta.valor)}${lista.length > 1 ? ` em ${lista.length} parcelas` : ""}`,
+        `${salva ? "editou" : "lançou"} ${tipoDe(conta) === "pagar" ? "a pagar" : "a receber"} ${nomeConta(conta)}: ${brl(conta.valor)}${lista.length > 1 ? ` em ${lista.length} parcelas` : ""}`,
       );
       avisar(
-        tipoDe(conta) === "pagar" && !conta.aprovada
-          ? "Lançada. Espera a aprovação de Pedro, Cris ou Verônica."
-          : lista.length > 1
-            ? `Lançada em ${lista.length} parcelas`
-            : "Lançada",
+        salva
+          ? "Alterações salvas"
+          : tipoDe(conta) === "pagar" && !conta.aprovada
+            ? "Lançada. Espera a aprovação de Pedro, Cris ou Verônica."
+            : lista.length > 1
+              ? `Lançada em ${lista.length} parcelas`
+              : "Lançada",
       );
     }
     setCp(null);
@@ -341,7 +379,7 @@ export default function Financeiro() {
     const vendas = dados.vendas.filter((v) => !v.finalizada || v.id === c.vendaId);
     return (
       <div className="space-y-6">
-        {!salva && (
+        {
           <fieldset className="grid grid-cols-2 gap-1 rounded-full bg-linho p-1">
             <legend className="sr-only">Tipo</legend>
             {(["pagar", "receber"] as const).map((t) => (
@@ -349,14 +387,14 @@ export default function Financeiro() {
                 key={t}
                 type="button"
                 aria-pressed={tipoDe(c) === t}
-                onClick={() => muda({ tipo: t, categoria: "" })}
+                onClick={() => muda(salva ? { tipo: t } : { tipo: t, categoria: "" })}
                 className={cx("min-h-11 rounded-full font-medium", tipoDe(c) === t ? (t === "pagar" ? "bg-erro text-papel" : "bg-ok text-papel") : "hover:bg-linha")}
               >
                 {t === "pagar" ? "Despesa" : "Receita"}
               </button>
             ))}
           </fieldset>
-        )}
+        }
         <div>
           <label htmlFor={idValor} className="mb-1.5 block text-[13px] font-medium">
             Valor <span className="text-erro">*</span>
@@ -409,6 +447,7 @@ export default function Financeiro() {
             />
           </div>
         </fieldset>
+        {travado && <Pilulas rotulo={pagar ? "Forma de pagamento" : "Forma de recebimento no banco"} opcoes={FORMAS} valor={c.forma ?? ""} onMuda={(forma) => muda({ forma })} />}
         {(c.jaPago || travado) && (
           <div>
             <label htmlFor={idPago} className="mb-1.5 block text-[13px] font-medium">
@@ -569,6 +608,23 @@ export default function Financeiro() {
           valor={c}
           onMuda={setCp}
         />
+        {c.fornecedor.trim() && (
+          <div>
+            <Pilulas
+              rotulo={pagar ? "Quem recebe é" : "Quem paga é"}
+              opcoes={QUEM_E.map((q) => q.nome)}
+              valor={QUEM_E.find((q) => q.id === quemDe(c))?.nome ?? ""}
+              onMuda={(nome) => muda({ quem: QUEM_E.find((q) => q.nome === nome)?.id })}
+            />
+            <p className="mt-1 text-[12px] text-cinza">
+              {quemDe(c) === "corretor"
+                ? c.corretorId
+                  ? `Fica ligada a ${nomeCorretor(c.corretorId)}, sem virar fornecedor.`
+                  : "Escolha o corretor no campo Corretor acima: a conta fica ligada a ele, sem virar fornecedor."
+                : "Entra no cadastro de pessoas com este tipo. Só fornecedor aparece na aba Fornecedores."}
+            </p>
+          </div>
+        )}
         <details className="rounded-[var(--radius-cartao)] border border-linha px-4 py-2">
           <summary className="flex min-h-11 cursor-pointer items-center text-[14px] font-medium">Seção, conta, centro de custo, repetição e documento</summary>
           <div className="space-y-4 pb-3">
@@ -637,10 +693,7 @@ export default function Financeiro() {
                     const n = { ...c, anexos };
                     setCp(n);
                     // a conta já salva guarda o anexo na hora: o arquivo não fica sem dono
-                    if (salva) {
-                      const { jaPago: _j, ...semTela } = n;
-                      salvar("contasPagar", semTela);
-                    }
+                    if (salva) salvar("contasPagar", { ...(dados.contasPagar.find((x) => x.id === n.id) ?? semTela(n)), anexos });
                   }}
                 />
               </li>
@@ -649,6 +702,25 @@ export default function Financeiro() {
         </section>
       </div>
     );
+  };
+
+  /** Quem entrou como fornecedor por engano: corretor liga as contas ao corretor; o resto troca de tipo */
+  const corrigirTipo = (p: PessoaSarto, para: QuemE) => {
+    if (para === "fornecedor") return;
+    if (para === "corretor") {
+      const k = corretorPeloNome(p.nome, dados.corretores);
+      if (!k) return avisar(`Nenhum corretor com o nome ${p.nome}. Abra a conta e escolha o corretor no campo Corretor.`, "erro");
+      const ligadas = dados.contasPagar.filter((c) => c.pessoaId === p.id).map((c) => ({ ...c, pessoaId: undefined, corretorId: c.corretorId ?? k.id }));
+      if (ligadas.length) varios("contasPagar", ligadas);
+      // nasceu de um lançamento e só tem o nome: sai do cadastro; com dados, só deixa de ser fornecedor
+      if (soNome(p)) remover("pessoas", p.id);
+      else salvar("pessoas", { ...p, tipos: p.tipos.filter((t) => t !== "fornecedor") });
+      registrar("Financeiro", `ligou ${ligadas.length} contas de ${p.nome} ao corretor ${k.nome}`);
+      return avisar(`${p.nome} agora é o corretor ${k.nome}: ${ligadas.length === 1 ? "1 conta ligada" : `${ligadas.length} contas ligadas`}.`);
+    }
+    salvar("pessoas", trocarTipo(p, "fornecedor", para));
+    registrar("Pessoas", `mudou ${p.nome} de fornecedor para ${QUEM_E.find((q) => q.id === para)?.nome.toLowerCase()}`);
+    avisar(`${p.nome} saiu dos fornecedores`);
   };
 
   const exportarContas = () =>
@@ -969,7 +1041,16 @@ export default function Financeiro() {
                   <tr key={l.id} className="clica">
                     <td>{br(l.data)}</td>
                     <td>
-                      <button type="button" className="text-left hover:underline" onClick={() => setLa({ ...l, valor: Math.abs(l.valor), sai: l.valor < 0 })}>
+                      <button
+                        type="button"
+                        className="text-left hover:underline"
+                        onClick={() => {
+                          // o que veio de uma conta abre a conta inteira: corretor, venda, contrato, quem recebe
+                          const k = l.contaId ? dados.contasPagar.find((x) => x.id === l.contaId) : undefined;
+                          if (k) setCp(k);
+                          else setLa({ ...l, valor: Math.abs(l.valor), sai: l.valor < 0 });
+                        }}
+                      >
                         {l.descricao}
                       </button>
                       <span className="block text-[12px] text-cinza">{l.origem === "extrato" ? (l.contaId ? "extrato, conferido com conta" : "extrato") : l.origem}</span>
@@ -1093,6 +1174,7 @@ export default function Financeiro() {
                   <th>O que fornece</th>
                   <th className="n">Em aberto</th>
                   <th className="n">Pago em 12 meses</th>
+                  {gravaPessoas && <th>É mesmo fornecedor?</th>}
                 </tr>
               </thead>
               <tbody>
@@ -1104,6 +1186,17 @@ export default function Financeiro() {
                       <td>{p.funcao || "—"}</td>
                       <td className="n">{ab.length ? brl(ab.reduce((a, c) => a + c.valor, 0)) : "—"}</td>
                       <td className="n">{brl(pagoPorPessoa(dados.contasPagar, p, maisDias(hoje(), -365)))}</td>
+                      {gravaPessoas && (
+                        <td>
+                          <select className="campo w-auto" aria-label={`O que ${p.nome} é`} value="fornecedor" onChange={(e) => corrigirTipo(p, e.target.value as QuemE)}>
+                            {QUEM_E.map((q) => (
+                              <option key={q.id} value={q.id}>
+                                {q.id === "fornecedor" ? "Fornecedor" : `Não: ${q.nome.toLowerCase()}`}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+                      )}
                     </tr>
                   );
                 })}
@@ -1195,6 +1288,7 @@ export default function Financeiro() {
                     sugestoes: categoriasSugeridas(la.sai ? "pagar" : "receber", secaoDe(la), usadas(la.sai ? "pagar" : "receber", secaoDe(la))),
                   },
                   { k: "sai", nome: "É saída", tipo: "sim", col: 3 },
+                  { k: "secao", nome: "Seção", tipo: "opcoes", col: 3, opcoes: SECOES.map((s) => ({ id: s.id, nome: s.nome })) },
                   { k: "conta", nome: "Conta bancária", col: 3, sugestoes: CONTAS_BANCARIAS },
                   {
                     k: "centroCusto",

@@ -84,6 +84,18 @@ export function juntarPessoas(d: Base): LinhaPessoa[] {
   return [...mapa.values()].sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
 }
 
+/**
+ * Muda o tipo de quem entrou no cadastro pelo financeiro: tira o tipo errado e põe o certo, sem
+ * mexer nos outros tipos que a pessoa já tem.
+ */
+export function trocarTipo(p: PessoaSarto, de: TipoPessoa, para: TipoPessoa): PessoaSarto {
+  const tipos = p.tipos.filter((t) => t !== de && t !== para);
+  return { ...p, tipos: [...tipos, para] };
+}
+
+/** Cadastro que só tem o nome e o tipo: nasceu de um lançamento e pode sair sem perder nada */
+export const soNome = (p: PessoaSarto) => ![p.doc, p.email, p.tel, p.endereco, p.obs].some((x) => x?.trim()) && p.tipos.length <= 1;
+
 export const pessoaNova = (tipos: TipoPessoa[] = [], hoje = ""): PessoaSarto => ({
   id: "",
   nome: "",
@@ -96,3 +108,20 @@ export const pessoaNova = (tipos: TipoPessoa[] = [], hoje = ""): PessoaSarto => 
   obs: "",
   criadoEm: hoje,
 });
+
+/**
+ * O corretor de um nome escrito à mão: o nome igual ou, se só um bater, aquele cujas palavras
+ * estão todas no nome escrito ("Igor Mendes" em "Igor Gabryell Mendes Melo").
+ */
+export function corretorPeloNome<T extends { id: string; nome: string }>(nome: string, corretores: T[]): T | undefined {
+  const palavras = (t: string) => semAcento(t).split(/ +/).filter(Boolean);
+  const n = palavras(nome);
+  if (!n.length) return undefined;
+  const igual = corretores.find((k) => palavras(k.nome).join(" ") === n.join(" "));
+  if (igual) return igual;
+  const contidos = corretores.filter((k) => {
+    const p = palavras(k.nome);
+    return p.length >= 2 && p.every((x) => n.includes(x));
+  });
+  return contidos.length === 1 ? contidos[0] : undefined;
+}

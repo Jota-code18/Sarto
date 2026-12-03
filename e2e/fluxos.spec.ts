@@ -499,6 +499,58 @@ test.describe("financeiro: pago x vencimento, Geral com tudo e adiantamentos", (
   });
 });
 
+test.describe("financeiro: editar tudo e quem é quem (issue #97)", () => {
+  test("lançamento pago abre inteiro, liga ao corretor e o caixa acompanha; fornecedor errado sai da aba", async ({ page }, info) => {
+    test.skip(info.project.name !== "computador", "uma rodada basta");
+    test.setTimeout(90_000);
+    let corretor = "";
+    await comExemplos(page, "socios", (d) => {
+      d.contasPagar = [];
+      d.lancamentos = [];
+      corretor = d.corretores[0].nome;
+    });
+    await page.goto("/financeiro");
+
+    // comissão já paga a alguém escrito à mão: o palpite é corretor e não vira fornecedor
+    await page.getByRole("button", { name: "Novo lançamento" }).first().click();
+    let g = page.getByRole("dialog");
+    await g.getByLabel(/^Valor/).fill("500");
+    await g.getByRole("button", { name: "Comissões", exact: true }).click();
+    await g.getByRole("combobox", { name: /^Pagar a/ }).fill("Recebedor da comissão");
+    await expect(g.getByRole("group", { name: "Quem recebe é" }).getByRole("button", { name: "Corretor" })).toHaveAttribute("aria-pressed", "true");
+    await g.getByRole("checkbox", { name: "Já paguei" }).check();
+    await g.getByRole("button", { name: "Lançar como paga" }).click();
+
+    // pelo lançamento do caixa, a conta abre inteira: liga ao corretor, muda valor e forma
+    await page.getByRole("tab", { name: /Lançamentos/ }).click();
+    await page.getByRole("button", { name: /Recebedor da comissão/ }).click();
+    g = page.getByRole("dialog");
+    await expect(g.getByRole("heading", { name: "Recebedor da comissão" })).toBeVisible();
+    await g.getByLabel("Corretor", { exact: true }).selectOption({ label: corretor });
+    await g.getByLabel(/^Valor/).fill("650");
+    await g.getByRole("group", { name: "Forma de pagamento" }).getByRole("button", { name: "PIX" }).click();
+    await g.getByRole("button", { name: "Salvar", exact: true }).click();
+    await expect(page.getByRole("row").filter({ hasText: "Recebedor da comissão" })).toContainText("650,00");
+    await page.getByRole("tab", { name: /Corretores e vendas/ }).click();
+    await expect(page.getByRole("row").filter({ hasText: corretor })).toContainText("650,00");
+
+    // quem entrou como fornecedor por engano troca de tipo e sai da aba
+    await page.getByRole("button", { name: "Novo lançamento" }).first().click();
+    g = page.getByRole("dialog");
+    await g.getByLabel(/^Valor/).fill("90");
+    await g.getByRole("button", { name: "Manutenção", exact: true }).click();
+    await g.getByRole("combobox", { name: /^Pagar a/ }).fill("Dono do imóvel de teste");
+    await g.getByRole("button", { name: "Lançar", exact: true }).click();
+    await page.getByRole("tab", { name: /Fornecedores/ }).click();
+    await expect(page.getByRole("row").filter({ hasText: "Recebedor da comissão" })).toHaveCount(0);
+    await page.getByLabel("O que Dono do imóvel de teste é").selectOption({ label: "Não: proprietário" });
+    await expect(page.getByRole("row").filter({ hasText: "Dono do imóvel de teste" })).toHaveCount(0);
+    await page.goto("/pessoas");
+    await page.getByRole("tab", { name: /Proprietários/ }).click();
+    await expect(page.getByRole("button", { name: /Dono do imóvel de teste/ })).toBeVisible();
+  });
+});
+
 test.describe("financeiro no jeito do ERP", () => {
   test("1º aluguel dividido, baixa com multa, transferência, DRE e parcelas em cheque nas vendas", async ({ page }, info) => {
     test.skip(info.project.name !== "computador", "uma rodada basta; o celular passa em todas as telas");
