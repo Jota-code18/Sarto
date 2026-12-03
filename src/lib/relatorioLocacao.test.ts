@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { dadosDemo } from "./exemplo.fixture";
 import { REGRAS } from "./regras";
 import { base, cob, k, rep } from "./locacao.fixture";
-import { geral, relatorioLocacao } from "./relatorioLocacao";
+import { GRUPOS_DINHEIRO, GRUPOS_RELATORIO, geral, recorte, relatorioLocacao } from "./relatorioLocacao";
 
 const REF = "2026-11-27";
 const ind = (r: ReturnType<typeof relatorioLocacao>, id: string) => r.indicadores.find((i) => i.id === id);
@@ -23,7 +23,9 @@ describe("relatório da locação", () => {
     expect(geral(r)).toBe("ok");
     expect(ind(r, "recebimento")?.estado).toBe("ok");
     expect(ind(r, "repasse_prazo")).toMatchObject({ estado: "ok", valor: expect.stringContaining("100%") });
-    expect(r.certo).toEqual(expect.arrayContaining(["Nenhum aluguel em atraso", "Todos os repasses saíram no prazo", "Todos os contratos com seguro incêndio em dia"]));
+    expect(r.certo.map((c) => c.texto)).toEqual(
+      expect.arrayContaining(["Nenhum aluguel em atraso", "Todos os repasses saíram no prazo", "Todos os contratos com seguro incêndio em dia"]),
+    );
   });
   it("acha o que o Jetimob não mostra: contrato sem cobrança, cobrança repetida, pago sem repasse", () => {
     const r = relatorioLocacao(
@@ -71,6 +73,17 @@ describe("relatório da locação", () => {
       expect.arrayContaining(["Sem seguro incêndio cadastrado", expect.stringMatching(/atrasado há 48 dias/), expect.stringMatching(/Repasse de 11\/2026 .* não feito/)]),
     );
     expect(geral(r)).toBe("fora");
+  });
+  it("dinheiro vai para o resultado e o resto fica no relatório, sem sobrar nem repetir", () => {
+    const r = relatorioLocacao(dadosDemo(), REGRAS);
+    const din = recorte(r, GRUPOS_DINHEIRO);
+    const rel = recorte(r, GRUPOS_RELATORIO);
+    expect(din.indicadores.map((i) => i.id)).toEqual(expect.arrayContaining(["recebimento", "inadimplencia", "repasse_prazo"]));
+    expect(rel.indicadores.map((i) => i.id)).not.toContain("inadimplencia");
+    expect(din.indicadores.length + rel.indicadores.length).toBe(r.indicadores.length);
+    expect(din.fora.length + rel.fora.length).toBe(r.fora.length);
+    expect(din.certo.length + rel.certo.length).toBe(r.certo.length);
+    expect(din.fora.every((f) => GRUPOS_DINHEIRO.includes(f.grupo))).toBe(true);
   });
   it("sem contratos não inventa número", () => {
     const r = relatorioLocacao(base({}), REGRAS, "2026-11", REF);

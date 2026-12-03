@@ -3,10 +3,12 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { TabelaExportavel } from "@/componentes/grafico";
+import { GruposDoMes, PontosDoMes } from "@/componentes/indicadores";
 import { Botao, Cabecalho, Cartao, Colunas, Nota, Numero, Numeros, Tabela, Vazio } from "@/componentes/ui";
 import { brComp, brCompLongo, competencia, hoje, maisComp } from "@/lib/datas";
 import { brl, num } from "@/lib/formato";
-import type { ColunaGrafico } from "@/lib/graficosLocacao";
+import { type ColunaGrafico, graficosLocacao } from "@/lib/graficosLocacao";
+import { GRUPOS_DINHEIRO, recorte, relatorioLocacao } from "@/lib/relatorioLocacao";
 import { resultadoLocacao, serieLocacao } from "@/lib/rentabilidade";
 import { useSarto } from "@/lib/store";
 
@@ -34,13 +36,16 @@ export default function ResultadoLocacao() {
   const r = useMemo(() => resultadoLocacao(dados, regras, comp), [dados, regras, comp]);
   const vazio = !r.receitas.length && !r.custos.length && r.semCategoria.qtd === 0;
   const contexto = `Locação, ${brCompLongo(comp)}`;
+  // recebimento, inadimplência e repasse, vindos do relatório da locação
+  const din = useMemo(() => recorte(relatorioLocacao(dados, regras, comp), GRUPOS_DINHEIRO), [dados, regras, comp]);
+  const graficos = useMemo(() => graficosLocacao(dados, regras, comp), [dados, regras, comp]);
 
   return (
     <>
       <Cabecalho
         area="LOCAÇÃO RESULTADO"
         titulo="Resultado da locação"
-        texto="Visão interna: o que a locação rende para a Sarto menos o que ela custa. Aluguel e repasse só passam pela Sarto e não contam."
+        texto="Visão interna: o que a locação rende para a Sarto menos o que ela custa, e como anda o recebimento, a inadimplência e o repasse. Aluguel e repasse só passam pela Sarto e não contam na receita."
       />
 
       <div className="mb-6 flex items-center gap-2">
@@ -175,6 +180,41 @@ export default function ResultadoLocacao() {
           />
         </div>
       </Cartao>
+
+      <section className="mt-10" aria-labelledby="recebimento">
+        <h2 id="recebimento" className="text-[18px] font-semibold">
+          Recebimento, inadimplência e repasse
+        </h2>
+        <p className="mb-4 mt-1 text-[13px] text-cinza">
+          O aluguel que entrou do que foi cobrado, o que está em atraso e se o repasse saiu no prazo. Clique numa barra para ver os contratos.
+        </p>
+        {din.ativos === 0 ? (
+          <Vazio
+            acao={
+              <Link href="/locacao" className="underline underline-offset-4">
+                Cadastrar ou importar contratos
+              </Link>
+            }
+          >
+            Ainda não há contrato ativo para acompanhar o recebimento.
+          </Vazio>
+        ) : (
+          <>
+            <PontosDoMes r={din} contratos={dados.contratos} />
+            <GruposDoMes r={din} graficos={graficos} grupos={GRUPOS_DINHEIRO} contexto={contexto} />
+            <div className="mt-8">
+              <Nota>
+                Enquanto a cobrança e o repasse ficam no Jetimob, mantenha aqui a baixa e o repasse de cada mês para estes números valerem. Carteira, proteção e atendimento estão
+                no{" "}
+                <Link href="/locacao/relatorios" className="underline underline-offset-4">
+                  Relatório da locação
+                </Link>
+                .
+              </Nota>
+            </div>
+          </>
+        )}
+      </section>
     </>
   );
 }

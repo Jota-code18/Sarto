@@ -778,6 +778,10 @@ test.describe("relatório e resultado da locação", () => {
     await page.goto("/locacao/relatorios");
     await expect(page.getByText(/^Fora do lugar · \d+ contratos?$/)).toBeVisible();
     await expect(page.getByText(/^Em ordem · \d+ contratos?$/)).toBeVisible();
+    // dinheiro (recebimento, inadimplência, repasse) mora no Resultado da locação
+    await expect(page.getByRole("heading", { name: "Carteira", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Dinheiro", exact: true })).toHaveCount(0);
+    await expect(page.getByText("Inadimplência", { exact: true })).toHaveCount(0);
 
     const cartao = page
       .locator("section")
@@ -820,7 +824,13 @@ test.describe("relatório e resultado da locação", () => {
     await expect(page.getByText(/salário da Verônica ainda não está nos custos/)).toBeVisible();
     await expect(page.getByText("Receita por contrato")).toBeVisible();
     await expect(page.getByText("Taxa de administração").first()).toBeVisible();
-    const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Baixar Excel" }).last().click()]);
+    // recebimento, inadimplência e repasse vieram do relatório
+    await expect(page.getByRole("heading", { name: "Recebimento, inadimplência e repasse" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Dinheiro", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Repasse", exact: true })).toBeVisible();
+    await expect(page.getByText("Inadimplência", { exact: true })).toBeVisible();
+    const serie = page.getByText("Resultado da locação por mês").locator("xpath=ancestor::*[.//button[normalize-space()='Baixar Excel']][1]");
+    const [download] = await Promise.all([page.waitForEvent("download"), serie.getByRole("button", { name: "Baixar Excel" }).click()]);
     const linhas = await lerXlsx(await readFile(await download.path()));
     expect(linhas).toHaveLength(6);
   });

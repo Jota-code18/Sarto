@@ -9,9 +9,13 @@ import type { Chamado, Cobranca, ContaInquilino, Contrato, FunilLocacao, MultaPr
  * os contratos, chamado resolvido em até 3 dias) e podem ser ajustadas aqui.
  */
 export type Estado = "ok" | "atencao" | "fora" | "sem_dado";
-export interface Indicador {
+export type GrupoRelatorio = "Dinheiro" | "Repasse" | "Carteira" | "Proteção" | "Atendimento";
+/** O que é dinheiro (recebimento, inadimplência, repasse) fica no Resultado da locação; o resto, no Relatório */
+export const GRUPOS_DINHEIRO: GrupoRelatorio[] = ["Dinheiro", "Repasse"];
+export const GRUPOS_RELATORIO: GrupoRelatorio[] = ["Carteira", "Proteção", "Atendimento"];
+interface Indicador {
   id: string;
-  grupo: "Dinheiro" | "Repasse" | "Carteira" | "Proteção" | "Atendimento";
+  grupo: GrupoRelatorio;
   nome: string;
   valor: string;
   meta: string;
@@ -20,6 +24,7 @@ export interface Indicador {
   conta: string;
 }
 interface Pendencia {
+  grupo: GrupoRelatorio;
   gravidade: "fora" | "atencao";
   contratoId?: string;
   imovel: string;
@@ -30,7 +35,7 @@ export interface Relatorio {
   ativos: number;
   indicadores: Indicador[];
   fora: Pendencia[];
-  certo: string[];
+  certo: { grupo: GrupoRelatorio; texto: string }[];
 }
 
 export interface Base {
@@ -57,7 +62,8 @@ export function relatorioLocacao(b: Base, r: Regras, comp: string = competencia(
   const nome = (id?: string) => (id && porContrato.get(id)?.imovel) || "Contrato não encontrado";
   const ind: Indicador[] = [];
   const fora: Pendencia[] = [];
-  const certo: string[] = [];
+  const certo: Relatorio["certo"] = [];
+  const ok = (grupo: GrupoRelatorio, texto: string) => certo.push({ grupo, texto });
   const add = (i: Indicador) => ind.push(i);
 
   // ---------- Dinheiro
@@ -121,6 +127,7 @@ export function relatorioLocacao(b: Base, r: Regras, comp: string = competencia(
     const n = diasEntre(c.vencimento, ref);
     faixas[n <= 15 ? "até 15 dias" : n <= 30 ? "16 a 30 dias" : "mais de 30 dias"] += totalCobranca(c);
     fora.push({
+      grupo: "Dinheiro",
       gravidade: n > 15 ? "fora" : "atencao",
       contratoId: c.contratoId,
       imovel: nome(c.contratoId),
@@ -175,6 +182,7 @@ export function relatorioLocacao(b: Base, r: Regras, comp: string = competencia(
     if (!rp) {
       if (dias > 5 && porContrato.get(c.contratoId)?.status !== "encerrado")
         fora.push({
+          grupo: "Repasse",
           gravidade: dias > 10 ? "fora" : "atencao",
           contratoId: c.contratoId,
           imovel: nome(c.contratoId),
@@ -189,6 +197,7 @@ export function relatorioLocacao(b: Base, r: Regras, comp: string = competencia(
       if (rp.pagoEm <= rp.previsto) noPrazo++;
     } else if (rp.previsto < ref)
       fora.push({
+        grupo: "Repasse",
         gravidade: "fora",
         contratoId: rp.contratoId,
         imovel: nome(rp.contratoId),
@@ -242,7 +251,7 @@ export function relatorioLocacao(b: Base, r: Regras, comp: string = competencia(
     estado: pendentes.some((x) => x.previsto < ref) ? "fora" : pendentes.length ? "atencao" : "ok",
     conta: "Repasses calculados ou aprovados que ainda não foram pagos",
   });
-  if (comRepasse && !pendentes.length && feitos === noPrazo) certo.push("Todos os repasses saíram no prazo");
+  if (comRepasse && !pendentes.length && feitos === noPrazo) ok("Repasse", "Todos os repasses saíram no prazo");
 
   // ---------- Carteira
   add({
@@ -259,9 +268,10 @@ export function relatorioLocacao(b: Base, r: Regras, comp: string = competencia(
   for (const c of doMes) temCob.set(c.contratoId, (temCob.get(c.contratoId) ?? 0) + 1);
   const semCob = ativos.filter((k) => vigente(k) && !temCob.has(k.id));
   const duplas = [...temCob].filter(([, n]) => n > 1);
-  for (const k of semCob) fora.push({ gravidade: "fora", contratoId: k.id, imovel: k.imovel, texto: `Contrato ativo sem cobrança de ${comp.slice(5)}/${comp.slice(0, 4)}` });
+  for (const k of semCob)
+    fora.push({ grupo: "Carteira", gravidade: "fora", contratoId: k.id, imovel: k.imovel, texto: `Contrato ativo sem cobrança de ${comp.slice(5)}/${comp.slice(0, 4)}` });
   for (const [id, n] of duplas)
-    fora.push({ gravidade: "fora", contratoId: id, imovel: nome(id), texto: `${n} cobranças na mesma competência ${comp.slice(5)}/${comp.slice(0, 4)}` });
+    fora.push({ grupo: "Carteira", gravidade: "fora", contratoId: id, imovel: nome(id), texto: `${n} cobranças na mesma competência ${comp.slice(5)}/${comp.slice(0, 4)}` });
   add({
     id: "cobranca_mes",
     grupo: "Carteira",
@@ -271,7 +281,7 @@ export function relatorioLocacao(b: Base, r: Regras, comp: string = competencia(
     estado: !ativos.length ? "sem_dado" : semCob.length || duplas.length ? "fora" : "ok",
     conta: "Contratos vigentes com exatamente uma cobrança na competência",
   });
-  if (ativos.length && !semCob.length && !duplas.length) certo.push("Todo contrato vigente tem uma cobrança no mês, sem repetição");
+  if (ativos.length && !semCob.length && !duplas.length) ok("Carteira", "Todo contrato vigente tem uma cobrança no mês, sem repetição");
   const ano = maisComp(comp, -11);
   const encerrados12 = b.contratos.filter((k) => k.status === "encerrado" && competencia(k.fim) >= ano);
   add({
@@ -309,7 +319,7 @@ export function relatorioLocacao(b: Base, r: Regras, comp: string = competencia(
     conta: "Média de dias desde a entrada no funil de locação",
   });
   for (const f of funilAtivo.filter((x) => diasEntre(x.criadoEm, ref) > 60))
-    fora.push({ gravidade: "atencao", imovel: f.imovel, texto: `No funil há ${diasEntre(f.criadoEm, ref)} dias: rever preço ou anúncio` });
+    fora.push({ grupo: "Carteira", gravidade: "atencao", imovel: f.imovel, texto: `No funil há ${diasEntre(f.criadoEm, ref)} dias: rever preço ou anúncio` });
 
   // ---------- Proteção: seguro, garantia, reajuste, fim e checklist (alertas por contrato)
   const alertas = ativos.flatMap((k) => alertasContrato(k, [], b.contasInquilino, r, ref).map((a) => ({ ...a, imovel: k.imovel })));
@@ -325,7 +335,7 @@ export function relatorioLocacao(b: Base, r: Regras, comp: string = competencia(
     conta: "Contratos com data de vencimento do seguro no futuro",
   });
   for (const k of semSeguro)
-    fora.push({ gravidade: "fora", contratoId: k.id, imovel: k.imovel, texto: k.seguroVence ? "Seguro incêndio vencido" : "Sem seguro incêndio cadastrado" });
+    fora.push({ grupo: "Proteção", gravidade: "fora", contratoId: k.id, imovel: k.imovel, texto: k.seguroVence ? "Seguro incêndio vencido" : "Sem seguro incêndio cadastrado" });
   const garantia = conta("garantia");
   add({
     id: "garantia",
@@ -367,9 +377,9 @@ export function relatorioLocacao(b: Base, r: Regras, comp: string = competencia(
     conta: "Itens do checklist do contrato e comprovantes de contas em aberto",
   });
   for (const a of [...garantia, ...reaj, ...fim, ...check].filter((x) => !(x.tipo === "seguro")))
-    fora.push({ gravidade: a.cor === "vermelho" ? "fora" : "atencao", contratoId: a.contratoId, imovel: a.imovel, texto: a.texto });
-  if (ativos.length && !semSeguro.length) certo.push("Todos os contratos com seguro incêndio em dia");
-  if (ativos.length && !reaj.some((a) => a.cor === "vermelho")) certo.push("Nenhum reajuste atrasado");
+    fora.push({ grupo: "Proteção", gravidade: a.cor === "vermelho" ? "fora" : "atencao", contratoId: a.contratoId, imovel: a.imovel, texto: a.texto });
+  if (ativos.length && !semSeguro.length) ok("Proteção", "Todos os contratos com seguro incêndio em dia");
+  if (ativos.length && !reaj.some((a) => a.cor === "vermelho")) ok("Proteção", "Nenhum reajuste atrasado");
 
   // ---------- Atendimento
   const abertos = b.chamados.filter((c) => c.status !== "concluido");
@@ -385,6 +395,7 @@ export function relatorioLocacao(b: Base, r: Regras, comp: string = competencia(
   });
   for (const c of velhos)
     fora.push({
+      grupo: "Atendimento",
       gravidade: diasEntre(c.abertoEm, ref) > 10 ? "fora" : "atencao",
       contratoId: c.contratoId,
       imovel: nome(c.contratoId),
@@ -400,8 +411,8 @@ export function relatorioLocacao(b: Base, r: Regras, comp: string = competencia(
     estado: multas.some((m) => diasEntre(m.criadaEm, ref) > 7) ? "atencao" : "ok",
     conta: "Multas propostas ainda sem aprovação ou recusa",
   });
-  if (doMes.length && !atrasadas.length) certo.push("Nenhum aluguel em atraso");
-  if (!velhos.length && abertos.length) certo.push("Chamados dentro do prazo");
+  if (doMes.length && !atrasadas.length) ok("Dinheiro", "Nenhum aluguel em atraso");
+  if (!velhos.length && abertos.length) ok("Atendimento", "Chamados dentro do prazo");
 
   const peso = { fora: 0, atencao: 1 };
   fora.sort((x, y) => peso[x.gravidade] - peso[y.gravidade] || x.imovel.localeCompare(y.imovel));
@@ -410,3 +421,9 @@ export function relatorioLocacao(b: Base, r: Regras, comp: string = competencia(
 
 /** Situação geral: o pior dos indicadores que têm dado */
 export const geral = (r: Relatorio): Estado => r.indicadores.filter((i) => i.estado !== "sem_dado").reduce<Estado>((a, i) => pior(a, i.estado), "ok");
+
+/** Só os grupos pedidos: indicadores, pontos fora do lugar e o que está certo */
+export function recorte(r: Relatorio, grupos: GrupoRelatorio[]): Relatorio {
+  const tem = (x: { grupo: GrupoRelatorio }) => grupos.includes(x.grupo);
+  return { ...r, indicadores: r.indicadores.filter(tem), fora: r.fora.filter(tem), certo: r.certo.filter(tem) };
+}
