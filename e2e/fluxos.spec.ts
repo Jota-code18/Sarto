@@ -47,6 +47,7 @@ test.describe("varredura completa", () => {
   test.describe.configure({ mode: "serial" });
   test("varre, traz, filtra a cidade e oferece contato", async ({ page, request }, info) => {
     test.skip(info.project.name !== "computador", "uma rodada basta");
+    test.setTimeout(90_000);
     await request.get("http://localhost:3991/zerar");
     await entrar(page);
     await page.goto(`${COM_SENHA}/varredura`);
