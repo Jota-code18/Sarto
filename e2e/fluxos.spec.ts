@@ -102,9 +102,16 @@ test.describe("varredura completa", () => {
     // recarregar não duplica
     await page.reload();
     await expect(page.getByRole("button", { name: "Casa de teste em condomínio" })).toHaveCount(1);
-    // captado sai de "Abordar" e vai para "Em andamento"
-    await page.getByRole("tab", { name: /Em andamento/ }).click();
-    await expect(page.getByRole("button", { name: "Sobrado de teste no Anavile" })).toHaveCount(1);
+    // uma lista só: o captado continua nela, com a situação marcada; sem incluir anúncio à mão
+    await expect(page.getByRole("tab")).toHaveText([/Da varredura/, /Já é da Sarto/]);
+    await expect(page.getByRole("row").filter({ hasText: "Sobrado de teste no Anavile" }).getByLabel("Situação")).toHaveValue("captado");
+    await expect(page.getByRole("button", { name: /Incluir/ })).toHaveCount(0);
+    // o que está no padrão vem antes; o restante fica abaixo
+    const linhas = await page.getByRole("row").allInnerTexts();
+    const fora = linhas.findIndex((t) => t.startsWith("Fora do padrão da Sarto"));
+    const anavile = linhas.findIndex((t) => t.includes("Sobrado de teste no Anavile"));
+    expect(anavile).toBeGreaterThan(0);
+    if (fora > 0) expect(anavile).toBeLessThan(fora);
   });
   test("a API não devolve texto do anúncio nem dado a mais", async ({ page }, info) => {
     test.skip(info.project.name !== "computador", "uma rodada basta");
