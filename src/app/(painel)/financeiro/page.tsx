@@ -29,6 +29,7 @@ import { apagarAnexos } from "@/lib/arquivos";
 import { br, brComp, brCompLongo, brHora, competencia, diaNoMes, hoje, maisComp, maisDias, prazo } from "@/lib/datas";
 import { categorizar, lerExtratoCsv, lerOfx } from "@/lib/extrato";
 import {
+  adiantamentosEmAberto,
   aplicarPar,
   type Baixa,
   CENTROS,
@@ -38,6 +39,8 @@ import {
   centroDe,
   competenciaDe,
   conferirExtrato,
+  corrigirPagamento,
+  descontarAdiantamentos,
   FORMAS,
   FORMAS_RECEBER,
   nomeConta,
@@ -48,6 +51,7 @@ import {
   REPETE,
   repeteDe,
   resumoContas,
+  resumoPorVinculo,
   SECOES,
   type Situacao,
   secaoDe,
@@ -55,19 +59,22 @@ import {
   tipoDe,
   totalDaBaixa,
 } from "@/lib/financeiro";
-import { baixarArquivo, brl, brlCurto, csv, novoId, num, semAcento } from "@/lib/formato";
+import { baixarArquivo, brl, brlInteiro, csv, novoId, num, semAcento } from "@/lib/formato";
 import { pode } from "@/lib/regras";
 import { dividirPrimeiroAluguel, PRIMEIRO_ALUGUEL, repassesDoPrimeiro } from "@/lib/repasses";
 import { acao, useSarto } from "@/lib/store";
 import type { ContaPagar, Lancamento, Secao } from "@/lib/tipos";
 import { AbaCaixa, AbaDre } from "./caixa";
 
-type Aba = "contas" | "lancamentos" | "conferencia" | "resumo" | "caixa" | "dre" | "fornecedores";
+type Aba = "contas" | "lancamentos" | "conferencia" | "resumo" | "caixa" | "dre" | "vinculos" | "fornecedores";
 type Filtro = "abertas" | "pagar" | "receber" | "vencidas" | "pagas";
-/** a conta em edição; jaPago e parcelas só existem na tela, viram baixa e parcelas ao salvar */
-type Edicao = ContaPagar & { jaPago?: boolean; parcelas?: number };
+/**
+ * a conta em edição; jaPago, pagoNoDia e parcelas só existem na tela: viram baixa (ou correção
+ * da data do pagamento) e parcelas ao salvar
+ */
+type Edicao = ContaPagar & { jaPago?: boolean; pagoNoDia?: string; parcelas?: number };
 /** a baixa em andamento: data, conta bancária, forma e acréscimos */
-type EmBaixa = Required<Pick<Baixa, "juros" | "multa" | "desconto">> & { c: ContaPagar; dia: string; conta: string; forma: string };
+type EmBaixa = Required<Pick<Baixa, "juros" | "multa" | "desconto">> & { c: ContaPagar; dia: string; conta: string; forma: string; descontar: boolean };
 const DOCS = [
   { id: "nota", nome: "Boleto ou nota fiscal" },
   { id: "comprovante", nome: "Comprovante de pagamento" },
@@ -115,8 +122,12 @@ export default function Financeiro() {
   const idCorretor = useId();
   const idCaptador = useId();
   const idVenda = useId();
+  const idContrato = useId();
+  const idPago = useId();
+  const idCentro = useId();
   const idContaExtrato = useId();
   const [secao, setSecao] = useState<Secao>("geral");
+  const [centro, setCentro] = useState("");
   const [comp, setComp] = useState(competencia(hoje()));
   const [aba, setAba] = useState<Aba>("contas");
   const [filtro, setFiltro] = useState<Filtro>("abertas");
@@ -128,7 +139,9 @@ export default function Financeiro() {
   const [contaExtrato, setContaExtrato] = useState("");
 
   const h = hoje();
-  const daSecao = <T extends { secao?: Secao }>(xs: T[]) => xs.filter((x) => secaoDe(x) === secao);
+  // o Geral é a Sarto inteira (administrativo, locação e vendas); Locação e Vendas são recortes
+  const daSecao = <T extends { secao?: Secao; centroCusto?: string }>(xs: T[]) =>
+    xs.filter((x) => (secao === "geral" || secaoDe(x) === secao) && (!centro || centroDe(x) === centro));
   const contas = daSecao(dados.contasPagar);
   const resumo = resumoContas(contas, h);
   const lan = daSecao(dados.lancamentos)
@@ -149,7 +162,7 @@ export default function Financeiro() {
       ),
     };
   });
-  const conf = conferirExtrato(dados.contasPagar, dados.lancamentos, secao);
+  const conf = conferirExtrato(dados.contasPagar, dados.lancamentos, secao === "geral" ? undefined : secao);
   const fornecedores = dados.pessoas.filter((p) => p.tipos.includes("fornecedor")).sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
   /** categorias já usadas neste tipo e nesta seção: despesa não sugere categoria de receita */
   const usadas = (tipo: "pagar" | "receber", sec: Secao) => [
@@ -175,6 +188,10 @@ export default function Financeiro() {
 
   const nomeCorretor = (id?: string) => (id ? (dados.corretores.find((c) => c.id === id)?.nome ?? "") : "");
   const nomeVenda = (id?: string) => (id ? (dados.vendas.find((v) => v.id === id)?.imovel ?? "") : "");
+  const nomeContrato = (id?: string) => {
+    const k = id ? dados.contratos.find((x) => x.id === id) : undefined;
+    return k ? `${k.codigo} ${k.imovel}` : "";
+  };
 
   const importar = async (f?: File) => {
     if (!f) return;
@@ -191,7 +208,7 @@ export default function Financeiro() {
       .map((l): Lancamento => ({ id: novoId(), ...l, categoria: categorizar(l.descricao), origem: "extrato", secao, conta: contaExtrato || CONTA_PADRAO[secao] }));
     varios("lancamentos", novos);
     // o que bate com conta paga já sai conferido, sem contar duas vezes
-    const pares = conferirExtrato(dados.contasPagar, [...dados.lancamentos, ...novos], secao).pares;
+    const pares = conferirExtrato(dados.contasPagar, [...dados.lancamentos, ...novos], secao === "geral" ? undefined : secao).pares;
     confirmar(pares);
     registrar("Financeiro", `importou ${novos.length} lançamentos do extrato (${SECOES.find((s) => s.id === secao)?.nome})`);
     avisar(`${novos.length} novos, ${ls.length - novos.length} já existiam${pares.length ? `, ${pares.length} conferidos com contas pagas` : ""}`);
@@ -219,7 +236,11 @@ export default function Financeiro() {
     registrar("Financeiro", `${receber ? "recebeu" : "pagou"} ${nomeConta(c)}: ${brl(r.conta.baixa?.total ?? c.valor)}`);
     avisar(`${receber ? "Recebida" : "Paga"}${r.proxima ? ". A próxima foi criada." : ""}${repasses.length ? ` ${repasses.length} repasses do 1º aluguel lançados a pagar.` : ""}`);
   };
-  const abrirBaixa = (c: ContaPagar) => setBx({ c, dia: h, conta: c.contaBancaria || CONTA_PADRAO[secaoDe(c)], forma: c.forma ?? "", juros: 0, multa: 0, desconto: 0 });
+  const abrirBaixa = (c: ContaPagar) =>
+    setBx({ c, dia: h, conta: c.contaBancaria || CONTA_PADRAO[secaoDe(c)], forma: c.forma ?? "", juros: 0, multa: 0, desconto: 0, descontar: false });
+  /** adiantamentos do corretor que podem ser descontados nesta conta */
+  const paraDescontar = (c: ContaPagar) =>
+    tipoDe(c) === "pagar" && !c.adiantamento ? descontarAdiantamentos(c, adiantamentosEmAberto(dados.contasPagar, c.corretorId)) : { desconto: 0, marcados: [] };
   const aprovar = (c: ContaPagar) => {
     const n = { ...c, aprovada: feito() };
     salvar("contasPagar", n);
@@ -245,7 +266,7 @@ export default function Financeiro() {
     });
   const salva = cp ? dados.contasPagar.some((c) => c.id === cp.id) : false;
   const salvarConta = (e: Edicao) => {
-    const { jaPago, parcelas, ...c } = e;
+    const { jaPago, parcelas, pagoNoDia, ...c } = e;
     const nome = c.fornecedor.trim();
     let pessoaId: string | undefined;
     if (nome) {
@@ -278,8 +299,16 @@ export default function Financeiro() {
         for (const x of lista) x.aprovada = feito();
       }
       if (lista.length > 1) varios("contasPagar", lista.slice(1));
-      baixar(lista[0], lista[0].vencimento, { conta: conta.contaBancaria, forma: conta.forma });
+      // o caixa usa o dia do pagamento; vencimento e mês de referência ficam como foram lançados
+      baixar(lista[0], pagoNoDia || h, { conta: conta.contaBancaria, forma: conta.forma });
     } else {
+      // conta já paga: corrigir a data do pagamento leva o lançamento do caixa junto
+      const corr = salva && pagoNoDia ? corrigirPagamento(conta, dados.lancamentos, pagoNoDia) : null;
+      if (corr) {
+        lista[0] = corr.conta;
+        if (corr.lancamento) salvar("lancamentos", corr.lancamento);
+        registrar("Financeiro", `corrigiu a data do pagamento de ${nomeConta(conta)} para ${br(pagoNoDia ?? "")}`);
+      }
       varios("contasPagar", lista);
       registrar(
         "Financeiro",
@@ -301,7 +330,7 @@ export default function Financeiro() {
     const muda = (p: Partial<Edicao>) => setCp({ ...c, ...p });
     const sugeridas = categoriasSugeridas(tipoDe(c), secaoDe(c), usadas(tipoDe(c), secaoDe(c)));
     const travado = !!c.pagoEm;
-    const comCorretor = secaoDe(c) !== "geral";
+    const adiant = pagar && !c.adiantamento ? adiantamentosEmAberto(dados.contasPagar, c.corretorId) : [];
     const primeiro = !pagar && c.categoria === PRIMEIRO_ALUGUEL;
     const divisao = primeiro
       ? dividirPrimeiroAluguel(c.valor, regras, {
@@ -360,7 +389,7 @@ export default function Financeiro() {
           </div>
         )}
         <fieldset>
-          <legend className="mb-1.5 text-[13px] font-medium">{c.jaPago ? (pagar ? "Pago em" : "Recebido em") : "Vencimento"}</legend>
+          <legend className="mb-1.5 text-[13px] font-medium">Vencimento</legend>
           <div className="flex flex-wrap items-center gap-2">
             <Botao pequeno tom={c.vencimento === h ? "cheio" : "linha"} onClick={() => muda({ vencimento: h })}>
               Hoje
@@ -371,10 +400,48 @@ export default function Financeiro() {
             <Botao pequeno tom="linha" onClick={() => muda({ vencimento: diaNoMes(competencia(maisDias(h, 1)), regras.diaFornecedores) })}>
               Dia {regras.diaFornecedores}
             </Botao>
-            <input type="date" aria-label="Data" className="campo w-auto" value={c.vencimento} onChange={(e) => e.target.value && muda({ vencimento: e.target.value })} />
+            <input
+              type="date"
+              aria-label="Data do vencimento"
+              className="campo w-auto"
+              value={c.vencimento}
+              onChange={(e) => e.target.value && muda({ vencimento: e.target.value })}
+            />
           </div>
-          {c.jaPago && <p className="mt-1 text-[12px] text-cinza">Já paga não precisa de vencimento: vale a data do pagamento.</p>}
         </fieldset>
+        {(c.jaPago || travado) && (
+          <div>
+            <label htmlFor={idPago} className="mb-1.5 block text-[13px] font-medium">
+              {pagar ? "Pago em" : "Recebido em"}
+            </label>
+            <input
+              id={idPago}
+              type="date"
+              className="campo w-auto"
+              value={c.pagoNoDia ?? c.pagoEm ?? h}
+              disabled={!!c.conferidaCom}
+              onChange={(e) => e.target.value && muda({ pagoNoDia: e.target.value })}
+            />
+            <p className="mt-1 text-[12px] text-cinza">
+              {c.conferidaCom
+                ? "Conferida no extrato: vale a data do banco."
+                : "O caixa usa esta data. O vencimento e o mês de referência ficam como estão: a conta de novembro paga em dezembro sai do caixa de dezembro."}
+            </p>
+          </div>
+        )}
+        <div>
+          <label htmlFor={idComp} className="mb-1.5 block text-[13px] font-medium">
+            Mês de referência
+          </label>
+          <input
+            id={idComp}
+            type="month"
+            className="campo w-auto"
+            value={competenciaDe(c)}
+            onChange={(e) => muda({ competencia: e.target.value && e.target.value !== c.vencimento.slice(0, 7) ? e.target.value : undefined })}
+          />
+          <p className="mt-1 text-[12px] text-cinza">Mês a que a conta pertence, para a DRE por competência. Sem mudar, vale o do vencimento.</p>
+        </div>
         {!pagar && (
           <Pilulas
             rotulo="Forma de recebimento"
@@ -385,37 +452,69 @@ export default function Financeiro() {
             }
           />
         )}
-        {secaoDe(c) === "vendas" && (
+        <div>
+          <label htmlFor={idVenda} className="mb-1.5 block text-[13px] font-medium">
+            Venda
+          </label>
+          <select
+            id={idVenda}
+            className="campo"
+            value={c.vendaId ?? ""}
+            onChange={(e) => {
+              const v = dados.vendas.find((x) => x.id === e.target.value);
+              muda({ vendaId: v?.id, ...(v && !c.corretorId ? { corretorId: v.corretorId } : {}) });
+            }}
+          >
+            <option value="">Sem venda ligada</option>
+            {vendas.map((v) => (
+              <option key={v.id} value={v.id}>
+                {v.imovel || v.imovelCod || "Venda sem nome"}
+              </option>
+            ))}
+          </select>
+          <p className="mt-1 text-[12px] text-cinza">
+            A comissão da venda entra sozinha pelo funil de contrato de venda; aqui ligue entradas, parcelas, cheques e o que for daquela venda.
+          </p>
+        </div>
+        <div>
+          <label htmlFor={idContrato} className="mb-1.5 block text-[13px] font-medium">
+            Contrato de locação
+          </label>
+          <select id={idContrato} className="campo" value={c.contratoId ?? ""} onChange={(e) => muda({ contratoId: e.target.value || undefined })}>
+            <option value="">Sem contrato ligado</option>
+            {dados.contratos.map((k) => (
+              <option key={k.id} value={k.id}>
+                {k.codigo} {k.imovel}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
-            <label htmlFor={idVenda} className="mb-1.5 block text-[13px] font-medium">
-              Venda
+            <label htmlFor={idCorretor} className="mb-1.5 block text-[13px] font-medium">
+              {primeiro ? "Corretor atendente" : "Corretor"}
             </label>
-            <select
-              id={idVenda}
-              className="campo"
-              value={c.vendaId ?? ""}
-              onChange={(e) => {
-                const v = dados.vendas.find((x) => x.id === e.target.value);
-                muda({ vendaId: v?.id, ...(v && !c.corretorId ? { corretorId: v.corretorId } : {}) });
-              }}
-            >
-              <option value="">Sem venda ligada</option>
-              {vendas.map((v) => (
-                <option key={v.id} value={v.id}>
-                  {v.imovel || v.imovelCod || "Venda sem nome"}
+            <select id={idCorretor} className="campo" value={c.corretorId ?? ""} onChange={(e) => muda({ corretorId: e.target.value || undefined })}>
+              <option value="">Nenhum</option>
+              {dados.corretores.map((k) => (
+                <option key={k.id} value={k.id}>
+                  {k.nome}
                 </option>
               ))}
             </select>
-            <p className="mt-1 text-[12px] text-cinza">A comissão da venda entra sozinha pelo quadro de pós-captação; aqui ligue entradas, parcelas e cheques.</p>
           </div>
-        )}
-        {comCorretor && (
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {pagar && c.corretorId && (
+            <label className="flex min-h-11 cursor-pointer items-center gap-3 self-end text-[14px]">
+              <input type="checkbox" className="size-5 accent-carvao" checked={!!c.adiantamento} onChange={(e) => muda({ adiantamento: e.target.checked || undefined })} />
+              Adiantamento ao corretor
+            </label>
+          )}
+          {primeiro && (
             <div>
-              <label htmlFor={idCorretor} className="mb-1.5 block text-[13px] font-medium">
-                {primeiro ? "Corretor atendente" : "Corretor"}
+              <label htmlFor={idCaptador} className="mb-1.5 block text-[13px] font-medium">
+                Corretor captador
               </label>
-              <select id={idCorretor} className="campo" value={c.corretorId ?? ""} onChange={(e) => muda({ corretorId: e.target.value || undefined })}>
+              <select id={idCaptador} className="campo" value={c.captadorId ?? ""} onChange={(e) => muda({ captadorId: e.target.value || undefined })}>
                 <option value="">Nenhum</option>
                 {dados.corretores.map((k) => (
                   <option key={k.id} value={k.id}>
@@ -424,23 +523,16 @@ export default function Financeiro() {
                 ))}
               </select>
             </div>
-            {primeiro && (
-              <div>
-                <label htmlFor={idCaptador} className="mb-1.5 block text-[13px] font-medium">
-                  Corretor captador
-                </label>
-                <select id={idCaptador} className="campo" value={c.captadorId ?? ""} onChange={(e) => muda({ captadorId: e.target.value || undefined })}>
-                  <option value="">Nenhum</option>
-                  {dados.corretores.map((k) => (
-                    <option key={k.id} value={k.id}>
-                      {k.nome}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-          </div>
+          )}
+        </div>
+        {adiant.length > 0 && (
+          <Nota tom="alerta">
+            {nomeCorretor(c.corretorId)} tem {brl(adiant.reduce((a, x) => a + (x.baixa?.total ?? Math.abs(x.valor)), 0))} em{" "}
+            {adiant.length === 1 ? "1 adiantamento" : `${adiant.length} adiantamentos`} ainda não descontados. Na baixa desta conta dá para descontar.
+          </Nota>
         )}
+        {c.adiantamento && <p className="text-[12px] text-cinza">O adiantamento é lembrado no próximo pagamento a este corretor e pode ser descontado na baixa.</p>}
+        {c.descontadoEm && <p className="text-[12px] text-cinza">Adiantamento já descontado em outro pagamento.</p>}
         {divisao && (
           <div className="rounded-[var(--radius-cartao)] border border-linha p-4 text-[13px]">
             <p className="mb-2 font-medium">Divisão do 1º aluguel, ao receber</p>
@@ -505,19 +597,6 @@ export default function Financeiro() {
               valor={{ ...c, repete: repeteDe(c) }}
               onMuda={setCp}
             />
-            <div>
-              <label htmlFor={idComp} className="mb-1 block text-[12px] font-medium">
-                Competência
-              </label>
-              <input
-                id={idComp}
-                type="month"
-                className="campo w-auto"
-                value={competenciaDe(c)}
-                onChange={(e) => muda({ competencia: e.target.value && e.target.value !== c.vencimento.slice(0, 7) ? e.target.value : undefined })}
-              />
-              <p className="mt-1 text-[12px] text-cinza">Mês a que a conta pertence, para a DRE. Sem mudar, vale o do vencimento.</p>
-            </div>
             {c.parcela && (
               <p className="text-[13px] text-cinza">
                 Parcela {c.parcela.n} de {c.parcela.de}.
@@ -670,8 +749,11 @@ export default function Financeiro() {
                         c.fornecedor && c.descricao,
                         c.parcela && `parcela ${c.parcela.n}/${c.parcela.de}`,
                         !c.parcela && repeteDe(c) !== "unica" && REPETE.find((r) => r.id === repeteDe(c))?.nome.toLowerCase(),
+                        secao === "geral" && secaoDe(c) !== "geral" && SECOES.find((x) => x.id === secaoDe(c))?.nome,
                         nomeCorretor(c.corretorId),
+                        c.adiantamento && (c.descontadoEm ? "adiantamento descontado" : "adiantamento"),
                         nomeVenda(c.vendaId) && `venda ${nomeVenda(c.vendaId)}`,
+                        nomeContrato(c.contratoId) && `contrato ${nomeContrato(c.contratoId)}`,
                       ]
                         .filter(Boolean)
                         .join(" · ")}
@@ -754,6 +836,19 @@ export default function Financeiro() {
           ))}
         </fieldset>
         <div className="flex items-center gap-2">
+          <label htmlFor={idCentro} className="text-[13px] font-medium">
+            Centro de custo
+          </label>
+          <select id={idCentro} className="campo w-auto" value={centro} onChange={(e) => setCentro(e.target.value)}>
+            <option value="">Todos</option>
+            {CENTROS.map((x) => (
+              <option key={x} value={x}>
+                {x}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="flex items-center gap-2">
           <Botao pequeno aria-label="Mês anterior" onClick={() => setComp(maisComp(comp, -1))}>
             <ChevronLeft size={16} />
           </Botao>
@@ -763,6 +858,11 @@ export default function Financeiro() {
           </Botao>
         </div>
       </div>
+      {secao === "geral" && (
+        <div className="mb-5">
+          <Nota>O Geral é a Sarto inteira: administrativo, locação e vendas. Locação e Vendas mostram só o que é daquela seção.</Nota>
+        </div>
+      )}
       {secao === "locacao" && (
         <div className="mb-5">
           <Nota>O dinheiro da locação fica no Asaas: importe aqui o extrato do Asaas para conferir.</Nota>
@@ -772,8 +872,8 @@ export default function Financeiro() {
         <div className="mb-5">
           <Nota>
             A comissão de cada venda entra aqui ao ser lançada no{" "}
-            <Link href="/pos-venda" className="underline underline-offset-4">
-              quadro de pós-captação
+            <Link href="/pos-venda/contrato" className="underline underline-offset-4">
+              funil de contrato de venda
             </Link>
             , com os repasses da equipe a pagar.
           </Nota>
@@ -781,21 +881,21 @@ export default function Financeiro() {
       )}
       <Numeros>
         <Numero
-          valor={brlCurto(resumo.receber.total)}
+          valor={brlInteiro(resumo.receber.total)}
           nome="A receber"
           nota={resumo.receber.nVencido ? `vencido ${brl(resumo.receber.vencido, false)} (${resumo.receber.nVencido})` : "nada vencido"}
         />
         <Numero
-          valor={brlCurto(resumo.pagar.total)}
+          valor={brlInteiro(resumo.pagar.total)}
           nome="A pagar"
           nota={resumo.pagar.nVencido ? `vencido ${brl(resumo.pagar.vencido, false)} (${resumo.pagar.nVencido})` : "nada vencido"}
         />
         <Numero
-          valor={brlCurto(resumo.semana.entra - resumo.semana.sai)}
+          valor={brlInteiro(resumo.semana.entra - resumo.semana.sai)}
           nome="Próximos 7 dias"
           nota={`entra ${brl(resumo.semana.entra, false)} · sai ${brl(resumo.semana.sai, false)}`}
         />
-        <Numero valor={brlCurto(ent - sai)} nome={`Resultado de ${brComp(comp)}`} nota={`entrou ${brl(ent, false)} · saiu ${brl(sai, false)}`} />
+        <Numero valor={brlInteiro(ent - sai)} nome={`Resultado de ${brComp(comp)}`} nota={`entrou ${brl(ent, false)} · saiu ${brl(sai, false)}`} />
       </Numeros>
       <p className="-mt-4 mb-6 text-[13px] text-cinza">
         Hoje: receber <b className="text-carvao">{brl(resumo.hoje.receber)}</b> · pagar <b className="text-carvao">{brl(resumo.hoje.pagar)}</b>
@@ -810,6 +910,7 @@ export default function Financeiro() {
           { id: "resumo", nome: "Resumo" },
           { id: "caixa", nome: "Caixa" },
           { id: "dre", nome: "DRE" },
+          { id: "vinculos", nome: "Corretores e vendas" },
           { id: "fornecedores", nome: "Fornecedores", n: fornecedores.length },
         ]}
       />
@@ -819,7 +920,7 @@ export default function Financeiro() {
       {aba === "resumo" && (
         <div className="grid gap-5 lg:grid-cols-2">
           <Cartao titulo="Resultado por mês">
-            <Colunas dados={serie} formato={brlCurto} />
+            <Colunas dados={serie} formato={brlInteiro} />
           </Cartao>
           <Cartao titulo={`Saídas por categoria em ${brComp(comp)}`}>
             <Barras dados={cat.slice(0, 10)} vazio="Sem saídas neste mês." />
@@ -972,6 +1073,7 @@ export default function Financeiro() {
           )}
         </div>
       )}
+      {aba === "vinculos" && <Vinculos contas={contas} nomeCorretor={nomeCorretor} nomeVenda={nomeVenda} nomeContrato={nomeContrato} />}
       {aba === "fornecedores" &&
         (fornecedores.length === 0 ? (
           <Vazio>Nenhum fornecedor. Eles entram ao lançar uma despesa com "Pagar a" preenchido ou pelo Cadastro de pessoas.</Vazio>
@@ -1119,7 +1221,12 @@ export default function Financeiro() {
             <Botao
               tom="cheio"
               onClick={() => {
-                baixar(bx.c, bx.dia, { juros: bx.juros, multa: bx.multa, desconto: bx.desconto, conta: bx.conta, forma: bx.forma });
+                const ad = bx.descontar && podeQuitar(bx.c) ? paraDescontar(bx.c) : { desconto: 0, marcados: [] };
+                if (ad.marcados.length) {
+                  varios("contasPagar", ad.marcados);
+                  registrar("Financeiro", `descontou ${brl(ad.desconto)} de adiantamento no pagamento de ${nomeConta(bx.c)}`);
+                }
+                baixar(bx.c, bx.dia, { juros: bx.juros, multa: bx.multa, desconto: bx.desconto + ad.desconto, conta: bx.conta, forma: bx.forma });
                 setBx(null);
               }}
             >
@@ -1147,8 +1254,20 @@ export default function Financeiro() {
               onMuda={(v) => setBx({ ...v, dia: v.dia || h })}
             />
             <Pilulas rotulo="Forma" opcoes={FORMAS} valor={bx.forma} onMuda={(forma) => setBx({ ...bx, forma })} />
+            {adiantamentosEmAberto(dados.contasPagar, bx.c.corretorId).length > 0 &&
+              tipoDe(bx.c) === "pagar" &&
+              !bx.c.adiantamento &&
+              (paraDescontar(bx.c).desconto > 0 ? (
+                <label className="flex min-h-11 cursor-pointer items-center gap-3 text-[14px]">
+                  <input type="checkbox" className="size-5 accent-carvao" checked={bx.descontar} onChange={(e) => setBx({ ...bx, descontar: e.target.checked })} />
+                  Descontar adiantamento de {nomeCorretor(bx.c.corretorId)} ({brl(paraDescontar(bx.c).desconto)})
+                </label>
+              ) : (
+                <Nota tom="alerta">{nomeCorretor(bx.c.corretorId)} tem adiantamento em aberto maior que esta conta. Ele continua lembrado.</Nota>
+              ))}
             <p className="text-[15px]">
-              Total {tipoDe(bx.c) === "pagar" ? "pago" : "recebido"}: <b className="tabular-nums">{brl(totalDaBaixa(bx.c.valor, bx.juros, bx.multa, bx.desconto))}</b>
+              Total {tipoDe(bx.c) === "pagar" ? "pago" : "recebido"}:{" "}
+              <b className="tabular-nums">{brl(totalDaBaixa(bx.c.valor, bx.juros, bx.multa, bx.desconto + (bx.descontar ? paraDescontar(bx.c).desconto : 0)))}</b>
             </p>
           </div>
         )}
@@ -1169,5 +1288,61 @@ export default function Financeiro() {
         }}
       />
     </>
+  );
+}
+
+/** Quanto entrou, saiu e está em aberto por corretor, por venda e por contrato */
+function Vinculos({
+  contas,
+  nomeCorretor,
+  nomeVenda,
+  nomeContrato,
+}: {
+  contas: ContaPagar[];
+  nomeCorretor: (id?: string) => string;
+  nomeVenda: (id?: string) => string;
+  nomeContrato: (id?: string) => string;
+}) {
+  const grupos = [
+    { titulo: "Por corretor", nome: nomeCorretor, linhas: resumoPorVinculo(contas, "corretorId"), adiantado: true },
+    { titulo: "Por venda", nome: nomeVenda, linhas: resumoPorVinculo(contas, "vendaId"), adiantado: false },
+    { titulo: "Por contrato de locação", nome: nomeContrato, linhas: resumoPorVinculo(contas, "contratoId"), adiantado: false },
+  ];
+  if (grupos.every((g) => g.linhas.length === 0))
+    return <Vazio>Nenhuma conta ligada a corretor, venda ou contrato. Ligue no lançamento, em Corretor, Venda ou Contrato de locação.</Vazio>;
+  return (
+    <div className="space-y-8">
+      {grupos
+        .filter((g) => g.linhas.length > 0)
+        .map((g) => (
+          <section key={g.titulo}>
+            <h3 className="mb-2 text-[13px] font-semibold uppercase tracking-wide">{g.titulo}</h3>
+            <Tabela className="md:min-w-[720px]">
+              <thead>
+                <tr>
+                  <th>Nome</th>
+                  <th className="n">A receber</th>
+                  <th className="n">A pagar</th>
+                  <th className="n">Recebido</th>
+                  <th className="n">Pago</th>
+                  {g.adiantado && <th className="n">Adiantado</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {g.linhas.map((l) => (
+                  <tr key={l.id}>
+                    <td className="font-medium">{g.nome(l.id) || "Removido"}</td>
+                    <td className="n">{brl(l.receberAberto)}</td>
+                    <td className="n">{brl(l.pagarAberto)}</td>
+                    <td className="n">{brl(l.recebido)}</td>
+                    <td className="n">{brl(l.pago)}</td>
+                    {g.adiantado && <td className={cx("n", l.adiantado > 0 && "font-medium text-alerta")}>{brl(l.adiantado)}</td>}
+                  </tr>
+                ))}
+              </tbody>
+            </Tabela>
+          </section>
+        ))}
+    </div>
   );
 }

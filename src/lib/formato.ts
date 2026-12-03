@@ -8,11 +8,8 @@ export const brl = (v: number | null | undefined, centavos = true) =>
         maximumFractionDigits: centavos ? 2 : 0,
       });
 
-export function brlCurto(v: number) {
-  if (Math.abs(v) >= 1e6) return `R$ ${(v / 1e6).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} mi`;
-  if (Math.abs(v) >= 1e4) return `R$ ${Math.round(v / 1e3).toLocaleString("pt-BR")} mil`;
-  return brl(v, false);
-}
+/** Valor inteiro, sem centavos e nunca abreviado (nada de "mil" ou "mi"): pedido da Sarto */
+export const brlInteiro = (v: number) => brl(v, false);
 
 export const num = (v: number, casas = 0) => v.toLocaleString("pt-BR", { minimumFractionDigits: casas, maximumFractionDigits: casas });
 

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { Botao, Busca, Cabecalho, Numero, Numeros, Tabela, Vazio } from "@/componentes/ui";
 import { br } from "@/lib/datas";
-import { baixarArquivo, brl, brlCurto, csv, semAcento } from "@/lib/formato";
+import { baixarArquivo, brl, brlInteiro, csv, semAcento } from "@/lib/formato";
 import { useSarto } from "@/lib/store";
 
 /** Vendas finalizadas na assinatura, no funil de contrato de venda */
@@ -45,8 +45,8 @@ export default function Vendidos() {
       <Numeros>
         <Numero valor={todas.length} nome="Vendidos" />
         <Numero valor={doAno.length} nome={`Vendidos em ${ano}`} />
-        <Numero valor={brlCurto(doAno.reduce((a, v) => a + v.valor, 0))} nome={`VGV de ${ano}`} />
-        <Numero valor={brlCurto(doAno.reduce((a, v) => a + comissao(v), 0))} nome={`Comissão de ${ano}`} />
+        <Numero valor={brlInteiro(doAno.reduce((a, v) => a + v.valor, 0))} nome={`VGV de ${ano}`} />
+        <Numero valor={brlInteiro(doAno.reduce((a, v) => a + comissao(v), 0))} nome={`Comissão de ${ano}`} />
       </Numeros>
       {todas.length > 0 && (
         <div className="mb-3">

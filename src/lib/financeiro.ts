@@ -247,13 +247,15 @@ export interface Par {
  * Conferência com o extrato: cada conta paga (ou recebida) e ainda não conferida procura no
  * extrato uma linha com o mesmo valor, na mesma direção, até 5 dias de distância.
  */
-export function conferirExtrato(contas: ContaPagar[], lancamentos: Lancamento[], secao: Secao) {
-  const extrato = lancamentos.filter((l) => l.origem === "extrato" && secaoDe(l) === secao);
+/** Sem seção, confere a Sarto inteira (a visão Geral) */
+export function conferirExtrato(contas: ContaPagar[], lancamentos: Lancamento[], secao?: Secao) {
+  const naSecao = (x: { secao?: Secao }) => !secao || secaoDe(x) === secao;
+  const extrato = lancamentos.filter((l) => l.origem === "extrato" && naSecao(l));
   const livres = extrato.filter((l) => !l.contaId);
   const usados = new Set<string>();
   const pares: Par[] = [];
   const semExtrato: ContaPagar[] = [];
-  const abertas = contas.filter((c) => c.pagoEm && !c.conferidaCom && secaoDe(c) === secao).sort((a, b) => (a.pagoEm ?? "").localeCompare(b.pagoEm ?? ""));
+  const abertas = contas.filter((c) => c.pagoEm && !c.conferidaCom && naSecao(c)).sort((a, b) => (a.pagoEm ?? "").localeCompare(b.pagoEm ?? ""));
   for (const c of abertas) {
     const alvo = (tipoDe(c) === "pagar" ? -1 : 1) * centavos(c.baixa?.total ?? Math.abs(c.valor));
     const achado = livres
@@ -271,7 +273,7 @@ export function conferirExtrato(contas: ContaPagar[], lancamentos: Lancamento[],
     semExtrato,
     /** linhas do extrato sem conta: revisar a categoria ou criar a conta */
     soNoExtrato: livres.filter((l) => !usados.has(l.id)),
-    conferidas: contas.filter((c) => c.conferidaCom && secaoDe(c) === secao),
+    conferidas: contas.filter((c) => c.conferidaCom && naSecao(c)),
   };
 }
 
@@ -302,4 +304,81 @@ export function pagoPorPessoa(contas: ContaPagar[], pessoa: { id: string; nome: 
         (c.pessoaId === pessoa.id || (!c.pessoaId && c.fornecedor.trim().toLowerCase() === pessoa.nome.trim().toLowerCase())),
     )
     .reduce((a, c) => a + (c.baixa?.total ?? Math.abs(c.valor)), 0);
+}
+
+/**
+ * Corrige a data em que a conta foi paga: o lançamento do caixa vai junto, porque o dinheiro
+ * saiu (ou entrou) nesse dia. Vencimento e mês de referência não mudam. Conta conferida no
+ * extrato não muda: vale a data do banco.
+ */
+export function corrigirPagamento(c: ContaPagar, lancamentos: Lancamento[], dia: Dia): { conta: ContaPagar; lancamento?: Lancamento } | null {
+  if (!c.pagoEm || c.conferidaCom || !/^\d{4}-\d{2}-\d{2}$/.test(dia) || dia === c.pagoEm) return null;
+  const l = lancamentos.find((x) => x.contaId === c.id && x.origem === "manual");
+  return { conta: { ...c, pagoEm: dia }, ...(l ? { lancamento: { ...l, data: dia } } : {}) };
+}
+
+/** Adiantamentos pagos ao corretor que ainda não foram descontados, do mais antigo ao mais novo */
+export function adiantamentosEmAberto(contas: ContaPagar[], corretorId: string | undefined): ContaPagar[] {
+  if (!corretorId) return [];
+  return contas
+    .filter((c) => c.adiantamento && c.corretorId === corretorId && c.pagoEm && !c.descontadoEm && tipoDe(c) === "pagar")
+    .sort((a, b) => (a.pagoEm ?? "").localeCompare(b.pagoEm ?? ""));
+}
+
+/**
+ * Desconta adiantamentos no pagamento ao corretor: entram inteiros, do mais antigo, até o valor
+ * da conta. Devolve o desconto e os adiantamentos marcados com a conta em que foram descontados.
+ */
+export function descontarAdiantamentos(conta: ContaPagar, adiantamentos: ContaPagar[]): { desconto: number; marcados: ContaPagar[] } {
+  let resta = centavos(Math.abs(conta.valor));
+  const marcados: ContaPagar[] = [];
+  for (const a of adiantamentos) {
+    if (a.id === conta.id || conta.adiantamento) continue;
+    const v = centavos(a.baixa?.total ?? Math.abs(a.valor));
+    if (v <= 0 || v > resta) continue;
+    resta -= v;
+    marcados.push({ ...a, descontadoEm: conta.id });
+  }
+  return { desconto: reais(centavos(Math.abs(conta.valor)) - resta), marcados };
+}
+
+export interface Vinculo {
+  id: string;
+  receberAberto: number;
+  pagarAberto: number;
+  recebido: number;
+  pago: number;
+  /** adiantamentos pagos e ainda não descontados */
+  adiantado: number;
+  contas: number;
+}
+
+/** Quanto entrou, saiu e está em aberto por corretor, venda ou contrato */
+export function resumoPorVinculo(contas: ContaPagar[], chave: "corretorId" | "vendaId" | "contratoId"): Vinculo[] {
+  const m = new Map<string, Vinculo>();
+  for (const c of contas) {
+    const id = c[chave];
+    if (!id) continue;
+    const v = m.get(id) ?? { id, receberAberto: 0, pagarAberto: 0, recebido: 0, pago: 0, adiantado: 0, contas: 0 };
+    const valor = centavos(c.pagoEm ? (c.baixa?.total ?? Math.abs(c.valor)) : Math.abs(c.valor));
+    const receber = tipoDe(c) === "receber";
+    if (!c.pagoEm) {
+      if (receber) v.receberAberto += valor;
+      else v.pagarAberto += valor;
+    } else if (receber) v.recebido += valor;
+    else v.pago += valor;
+    if (c.adiantamento && c.pagoEm && !c.descontadoEm) v.adiantado += valor;
+    v.contas++;
+    m.set(id, v);
+  }
+  return [...m.values()]
+    .map((v) => ({
+      ...v,
+      receberAberto: reais(v.receberAberto),
+      pagarAberto: reais(v.pagarAberto),
+      recebido: reais(v.recebido),
+      pago: reais(v.pago),
+      adiantado: reais(v.adiantado),
+    }))
+    .sort((a, b) => b.receberAberto + b.pagarAberto - (a.receberAberto + a.pagarAberto));
 }

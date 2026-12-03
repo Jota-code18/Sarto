@@ -6,7 +6,7 @@ import { agora } from "./datas";
 import { dadosVazios, semExemplos } from "./base";
 import { novoId } from "./formato";
 import { PERFIS, REGRAS } from "./regras";
-import { type Atividade, aplicarMudancas, COLECOES_BANCO, type Mudancas, montarDados, type Op, type Registro, soNoNavegador, vaiProBanco } from "./sincronia";
+import { type Atividade, aplicarMudancas, COLECOES_BANCO, type Mudancas, montarDados, type Op, type Registro, juntarPorId, soNoNavegador, vaiProBanco } from "./sincronia";
 import type { Anuncio, Colecao, Dados, Feito, Perfil, Regras, Sessao } from "./tipos";
 
 /**
@@ -182,7 +182,7 @@ export const useSarto = create<Estado>()(
         mandar([{ colecao: c, op: "remover", id }]);
       },
       varios: (c, itens) => {
-        set((s) => ({ dados: { ...s.dados, [c]: [...(itens as ComId[]), ...(s.dados[c] as ComId[])] } }));
+        set((s) => ({ dados: { ...s.dados, [c]: juntarPorId(s.dados[c] as ComId[], itens as ComId[]) } }));
         mandar(itens.map((it) => salvarOp(c, it)));
       },
       setRegras: (p) => {

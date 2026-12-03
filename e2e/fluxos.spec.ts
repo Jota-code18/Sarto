@@ -383,6 +383,93 @@ test.describe("financeiro", () => {
   });
 });
 
+test.describe("financeiro: pago x vencimento, Geral com tudo e adiantamentos", () => {
+  test("conta de um mês paga no outro, correção da data, Geral soma as seções e adiantamento descontado", async ({ page }, info) => {
+    test.skip(info.project.name !== "computador", "uma rodada basta; o celular passa em todas as telas");
+    test.setTimeout(90_000);
+    let corretor = "";
+    await comExemplos(page, "socios", (d) => {
+      d.contasPagar = [];
+      d.lancamentos = [];
+      corretor = d.corretores[0].nome;
+    });
+    const hojeSp = new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
+    const [a, m] = hojeSp.split("-").map(Number);
+    const mesPassado = `${m === 1 ? a - 1 : a}-${String(m === 1 ? 12 : m - 1).padStart(2, "0")}`;
+    const ontem = new Date(Date.now() - 864e5).toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
+    await page.goto("/financeiro");
+
+    // água do mês passado paga hoje: vencimento e mês de referência ficam, o caixa usa o dia do pagamento
+    await page.getByRole("button", { name: "Novo lançamento" }).first().click();
+    let g = page.getByRole("dialog");
+    await g.getByLabel(/^Valor/).fill("120");
+    await g.getByLabel("Outra categoria").fill("Água");
+    await g.getByLabel("Data do vencimento").fill(`${mesPassado}-20`);
+    await g.getByRole("checkbox", { name: "Já paguei" }).check();
+    await expect(g.getByLabel("Pago em")).toHaveValue(hojeSp);
+    await expect(g.getByLabel("Mês de referência")).toHaveValue(mesPassado);
+    await g.getByRole("button", { name: "Lançar como paga" }).click();
+    await page.getByRole("button", { name: /^Quitadas em/ }).click();
+    const agua = page.getByRole("row").filter({ hasText: "Água" });
+    await expect(agua).toContainText(`pago ${hojeSp.split("-").reverse().join("/")}`);
+
+    // corrigir a data do pagamento move o lançamento do caixa junto
+    await agua.getByRole("button", { name: "Água" }).click();
+    g = page.getByRole("dialog");
+    await expect(g.getByLabel("Data do vencimento")).toHaveValue(`${mesPassado}-20`);
+    await g.getByLabel("Pago em").fill(ontem);
+    await g.getByRole("button", { name: "Salvar", exact: true }).click();
+    if (ontem.slice(0, 7) === hojeSp.slice(0, 7)) {
+      await page.getByRole("tab", { name: /Lançamentos/ }).click();
+      await expect(page.getByRole("row").filter({ hasText: "Água" })).toContainText(ontem.split("-").reverse().join("/"));
+      await page.getByRole("tab", { name: /Contas/ }).click();
+    }
+
+    // o que é lançado na Locação aparece no Geral; a Locação não mostra o do Geral
+    await page.getByRole("group", { name: "Seção" }).getByRole("button", { name: "Locação" }).click();
+    await page.getByRole("button", { name: "Novo lançamento" }).first().click();
+    g = page.getByRole("dialog");
+    await g.getByLabel(/^Valor/).fill("75");
+    await g.getByLabel("Outra categoria").fill("Chaveiro da locação");
+    await g.getByRole("button", { name: "Lançar", exact: true }).click();
+    await page.getByRole("button", { name: /^Em aberto/ }).click();
+    await expect(page.getByRole("row").filter({ hasText: "Chaveiro da locação" })).toHaveCount(1);
+    await page.getByRole("group", { name: "Seção" }).getByRole("button", { name: "Geral" }).click();
+    await expect(page.getByRole("row").filter({ hasText: "Chaveiro da locação" })).toContainText("Locação");
+    await page.getByLabel("Centro de custo").first().selectOption("Administrativo");
+    await expect(page.getByRole("row").filter({ hasText: "Chaveiro da locação" })).toHaveCount(0);
+    await page.getByLabel("Centro de custo").first().selectOption("");
+
+    // adiantamento ao corretor é lembrado e descontado no pagamento seguinte
+    await page.getByRole("button", { name: "Novo lançamento" }).first().click();
+    g = page.getByRole("dialog");
+    await g.getByLabel(/^Valor/).fill("200");
+    await g.getByLabel("Outra categoria").fill("Adiantamento de comissão");
+    await g.getByLabel("Corretor", { exact: true }).selectOption({ label: corretor });
+    await g.getByRole("checkbox", { name: "Adiantamento ao corretor" }).check();
+    await g.getByRole("checkbox", { name: "Já paguei" }).check();
+    await g.getByRole("button", { name: "Lançar como paga" }).click();
+    await page.getByRole("button", { name: "Novo lançamento" }).first().click();
+    g = page.getByRole("dialog");
+    await g.getByLabel(/^Valor/).fill("1000");
+    await g.getByLabel("Outra categoria").fill("Comissão do corretor");
+    await g.getByLabel("Corretor", { exact: true }).selectOption({ label: corretor });
+    await expect(g.getByText(/em 1 adiantamento ainda não descontados/)).toBeVisible();
+    await g.getByRole("button", { name: "Lançar", exact: true }).click();
+    const com = page.getByRole("row").filter({ hasText: "Comissão do corretor" });
+    if (await com.getByRole("button", { name: "Aprovar" }).count()) await com.getByRole("button", { name: "Aprovar" }).click();
+    await com.getByRole("button", { name: "Marcar paga" }).click();
+    g = page.getByRole("dialog");
+    await g.getByRole("checkbox", { name: /^Descontar adiantamento de/ }).check();
+    await expect(g.getByText(/Total pago:/)).toContainText("800,00");
+    await g.getByRole("button", { name: "Confirmar pagamento" }).click();
+    await page.getByRole("tab", { name: /Corretores e vendas/ }).click();
+    const linha = page.getByRole("row").filter({ hasText: corretor });
+    await expect(linha).toContainText("1.000,00");
+    await expect(linha.getByRole("cell").last()).toHaveText(/R\$\s0,00/);
+  });
+});
+
 test.describe("financeiro no jeito do ERP", () => {
   test("1º aluguel dividido, baixa com multa, transferência, DRE e parcelas em cheque nas vendas", async ({ page }, info) => {
     test.skip(info.project.name !== "computador", "uma rodada basta; o celular passa em todas as telas");
