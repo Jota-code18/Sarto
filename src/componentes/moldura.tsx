@@ -201,18 +201,33 @@ function SemPermissao() {
 function Aviso() {
   const a = useSarto((s) => s.aviso);
   const [vis, setVis] = useState(false);
+  const r = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!a) return;
     setVis(true);
     const t = setTimeout(() => setVis(false), a.tom === "erro" ? 6500 : 3200);
     return () => clearTimeout(t);
   }, [a]);
+  // a gaveta aberta fica na camada de cima da página: o aviso entra nessa camada depois dela, por cima
+  useEffect(() => {
+    const el = r.current;
+    if (!el || typeof el.showPopover !== "function") return;
+    if (el.matches(":popover-open")) el.hidePopover();
+    if (a && vis) el.showPopover();
+  }, [a, vis]);
   return (
-    <div aria-live="polite" className="pointer-events-none fixed inset-x-0 bottom-[calc(84px+env(safe-area-inset-bottom))] z-50 flex justify-center px-4 lg:bottom-5">
+    <div
+      ref={r}
+      popover="manual"
+      aria-live="polite"
+      className="pointer-events-none fixed inset-x-0 top-auto bottom-[calc(84px+env(safe-area-inset-bottom))] m-0 w-full overflow-visible border-0 bg-transparent p-0 lg:bottom-5"
+    >
       {a && vis && (
-        <div className={cx("flex items-center gap-2 rounded-full px-5 py-2.5 text-papel shadow-[var(--shadow-flutua)]", a.tom === "erro" ? "bg-erro" : "bg-carvao")}>
-          {a.tom === "erro" ? <TriangleAlert size={16} /> : <Check size={16} />}
-          {a.texto}
+        <div className="flex justify-center px-4">
+          <div className={cx("flex items-center gap-2 rounded-full px-5 py-2.5 text-papel shadow-[var(--shadow-flutua)]", a.tom === "erro" ? "bg-erro" : "bg-carvao")}>
+            {a.tom === "erro" ? <TriangleAlert size={16} /> : <Check size={16} />}
+            {a.texto}
+          </div>
         </div>
       )}
     </div>

@@ -231,6 +231,8 @@ export function Gaveta({
       aria-labelledby={id}
       className={cx("gaveta", larga && "larga")}
       onCancel={(e) => {
+        // o "cancel" de um campo de arquivo (escolha cancelada) sobe até aqui: só o Esc da própria gaveta fecha
+        if (e.target !== r.current) return;
         e.preventDefault();
         onFecha();
       }}
@@ -274,6 +276,7 @@ export function Confirmar({ aberta, titulo, texto, sim, onSim, onNao }: { aberta
       ref={r}
       className="caixa"
       onCancel={(e) => {
+        if (e.target !== r.current) return;
         e.preventDefault();
         onNao();
       }}

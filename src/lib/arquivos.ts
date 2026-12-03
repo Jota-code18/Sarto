@@ -12,20 +12,32 @@ const loja = () => createStore("sarto-arquivos", "arquivos");
 const NUVEM = "nuvem:";
 const PASTAS = ["cert", "foto", "modelo", "doc", "contrato", "venda", "captdoc", "conta"];
 
+/** O que a Vercel aceita por pedido, com folga para o resto do formulário */
+const LIMITE_NUVEM = 4 * 1024 * 1024;
+
 /** Sobe para o banco. Devolve null quando o banco está desligado; erro de verdade vira exceção. */
 async function enviar(b: Blob, prefixo: string) {
   if (!PASTAS.includes(prefixo)) return null;
+  if (b.size > LIMITE_NUVEM) throw new Error("Arquivo acima de 4 MB. Reduza o PDF ou mande uma foto menor e tente de novo.");
   const form = new FormData();
   form.set("arquivo", b);
   form.set("pasta", prefixo);
   const r = await fetch("/api/arquivos", { method: "POST", body: form });
   if (r.status === 503 || r.status === 404) return null;
   const j = (await r.json().catch(() => ({}))) as { chave?: string; erro?: string };
-  if (!r.ok || !j.chave) throw new Error(j.erro ?? "Não consegui guardar o arquivo");
+  if (r.status === 413) throw new Error("Arquivo acima de 4 MB. Reduza o PDF ou mande uma foto menor e tente de novo.");
+  if (!r.ok || !j.chave) throw new Error(j.erro ?? "Não consegui guardar o arquivo. Tente de novo.");
   return j.chave;
 }
 
-export async function guardar(b: Blob, prefixo = "arq") {
+/** Foto do celular passa de 4 MB fácil: chega reduzida. PDF e .docx vão como estão. */
+async function caber(b: Blob): Promise<Blob> {
+  if (b.size <= LIMITE_NUVEM || !/^image\/(jpeg|png|webp)$/.test(b.type)) return b;
+  return reduzirFoto(b).catch(() => b);
+}
+
+export async function guardar(arquivo: Blob, prefixo = "arq") {
+  const b = await caber(arquivo);
   const nuvem = await enviar(b, prefixo);
   if (nuvem) return nuvem;
   const k = `${prefixo}_${novoId()}`;
@@ -94,7 +106,7 @@ export async function abrir(k: string, nome = "arquivo") {
 }
 
 /** Reduz a foto antes de guardar: o navegador não é lugar para arquivo original. */
-export async function reduzirFoto(f: File, lado = 1600) {
+export async function reduzirFoto(f: Blob, lado = 1600) {
   const img = await createImageBitmap(f);
   const e = Math.min(1, lado / Math.max(img.width, img.height));
   const c = document.createElement("canvas");
