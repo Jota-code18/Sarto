@@ -1,4 +1,4 @@
-import { faltaAniversario, doDia } from "./agenda";
+import { faltaAniversario } from "./agenda";
 import { resumoDossie } from "./certidoes";
 import { CHECK_CORRETOR } from "./comercial";
 import { atraso, ETAPAS_CONTRATO } from "./contratacao";
@@ -289,12 +289,7 @@ function pendencias(d: Dados, r: Regras): Pend[] {
       perfis: ["comercial", "marketing"],
     });
 
-  /* Agenda, financeiro, rotina */
-  for (const e of d.eventos.filter((e) => e.agenda === "videomaker" && e.entrega && !e.entregue)) {
-    const n = diasEntre(h, e.entrega as string);
-    if (n <= 1)
-      add({ id: `ent${e.id}`, area: "Videomaker", texto: `Entrega ${prazo(e.entrega as string)}: ${e.titulo}`, href: "/agenda", grave: n < 0, perfis: ["marketing", "comercial"] });
-  }
+  /* Financeiro, rotina */
   const semSim = d.contasPagar.filter((c) => !c.pagoEm && c.tipo !== "receber" && !c.aprovada);
   if (semSim.length)
     add({
@@ -358,17 +353,10 @@ export function indicadores(d: Dados, comp = competencia(hoje())) {
   const cob = d.cobrancas.filter((c) => c.comp === comp);
   const tot = (xs: typeof cob) => xs.reduce((a, c) => a + c.aluguel + c.encargos + c.extra, 0);
   const lan = d.lancamentos.filter((l) => doMes(l.data));
-  const visitas = [...Array(31)].flatMap((_, i) =>
-    doDia(
-      d.eventos.filter((e) => e.agenda === "visitas"),
-      `${comp}-${String(i + 1).padStart(2, "0")}`,
-    ),
-  ).length;
   return {
     leads: d.leads.filter((l) => doMes(l.criadoEm)).length,
     porCanal: [...porCanal].map(([nome, valor]) => ({ nome, valor })).sort((a, b) => b.valor - a.valor),
     atendimentos: d.leads.filter((l) => l.status !== "novo" && l.status !== "perdido" && doMes(l.atualizadoEm)).length,
-    visitas,
     vgv: d.vendas.filter((v) => doMes(v.criadaEm)).reduce((a, v) => a + v.valor, 0),
     vendas: d.vendas.filter((v) => doMes(v.criadaEm)).length,
     captacoes: d.captacoes.filter((c) => doMes(c.criadoEm)).length,

@@ -88,22 +88,11 @@ const GRUPOS: GrupoDef[] = [
     ],
   },
   {
-    grupo: "Videomaker",
-    campos: [
-      c("videoPorDia", "Gravações por dia", "numero"),
-      c("videoDeslocamentoMin", "Deslocamento (min)", "numero"),
-      c("videoEntregaDias", "Entrega (dias úteis)", "numero"),
-      c("videoInicio", "Começa", "hora", 3),
-      c("videoFim", "Termina", "hora", 3),
-    ],
-  },
-  {
     grupo: "Metas e limites",
     campos: [
       c("metaVgv", "VGV do mês", "dinheiro"),
       c("metaCaptacoes", "Captações", "numero"),
       c("metaLeads", "Leads", "numero"),
-      c("metaVisitas", "Visitas", "numero"),
       c("limiteCustos", "Limite de custo do sistema", "dinheiro"),
       c("diaFornecedores", "Dia de pagar fornecedores", "numero"),
     ],

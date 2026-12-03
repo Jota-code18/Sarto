@@ -224,16 +224,6 @@ export default function Pagina() {
         { k: "titulo", nome: "Título", col: 6, dica: "Ex.: Casa térrea com piscina" },
         { k: "tipo", nome: "Tipo", tipo: "opcoes", col: 2, opcoes: Object.entries(TIPOS_IMOVEL).map(([id, nome]) => ({ id, nome })) },
         {
-          k: "finalidade",
-          nome: "Finalidade",
-          tipo: "opcoes",
-          col: 2,
-          opcoes: [
-            { id: "venda", nome: "Venda" },
-            { id: "locacao", nome: "Locação" },
-          ],
-        },
-        {
           k: "exclusividade",
           nome: "Exclusividade",
           tipo: "opcoes",
@@ -330,7 +320,11 @@ export default function Pagina() {
 
   return (
     <>
-      <Cabecalho area="COMERCIAL CAPTAÇÃO" titulo="Captação" texto="Do primeiro contato à publicação, com o checklist do manual de captação.">
+      <Cabecalho
+        area="CAPTAÇÃO VENDA"
+        titulo="Captação de venda"
+        texto="Do primeiro contato à publicação, com o checklist do manual de captação. A captação de locação tem a tela dela."
+      >
         <Botao onClick={() => setPuxar(true)}>
           <Radar size={16} /> Puxar da varredura
         </Botao>
@@ -635,6 +629,7 @@ export default function Pagina() {
                         </Botao>
                       ) : (
                         <BotoesCaptar
+                          soVenda
                           a={a}
                           onCaptou={(c) => {
                             avisar(`Na captação de ${c.finalidade === "venda" ? "venda" : "locação"}`);

@@ -93,11 +93,19 @@ test.describe("varredura completa", () => {
     await page.getByRole("dialog").getByRole("button", { name: "Captar para venda" }).click();
     await expect(page).toHaveURL(/\/captacao\?c=/);
     await expect(page.getByRole("dialog").getByText("Sobrado de teste no Anavile").first()).toBeVisible();
+    // a captação de venda só capta para venda
     await page.goto(`${COM_SENHA}/captacao`);
+    await expect(page.getByRole("heading", { name: "Captação de venda" })).toBeVisible();
     await page.getByRole("button", { name: "Puxar da varredura" }).click();
     await page.getByLabel("Buscar na varredura").fill("Belas Artes");
-    await page.getByRole("dialog").getByRole("button", { name: "Captar para locação" }).first().click();
     await expect(page.getByRole("dialog").getByText("Casa de teste no Belas Artes").first()).toBeVisible();
+    await expect(page.getByRole("dialog").getByRole("button", { name: "Captar para locação" })).toHaveCount(0);
+    // locação vai para a captação de locação, com o card aberto
+    await page.goto(`${COM_SENHA}/varredura`);
+    await page.getByRole("button", { name: "Casa de teste em condomínio" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Captar para locação" }).click();
+    await expect(page).toHaveURL(/\/locacao\/funil\?c=/);
+    await expect(page.getByRole("dialog").getByText("Casa de teste em condomínio").first()).toBeVisible();
     await page.goto(`${COM_SENHA}/varredura`);
     // recarregar não duplica
     await page.reload();

@@ -1,7 +1,7 @@
 import { soDigitos } from "./formato";
 import { novoId } from "./formato";
 import type { Dia } from "./datas";
-import type { Anuncio, Captacao, Lead, TipoImovel } from "./tipos";
+import type { Anuncio, Captacao, FunilLocacao, Lead, TipoImovel } from "./tipos";
 
 export const TIPOS_IMOVEL: Record<TipoImovel, string> = {
   casa_rua: "Casa de rua",
@@ -170,5 +170,25 @@ export function captacaoDoAnuncio(a: Anuncio, finalidade: Captacao["finalidade"]
     origem: "Varredura",
     anuncioUrl: a.url || undefined,
     criadoEm: dia,
+  };
+}
+
+/** Card da captação de locação a partir do anúncio da varredura */
+export function funilDoAnuncio(a: Anuncio, dia: Dia, etapa: string): FunilLocacao {
+  const vazia = { nome: "", doc: "", tel: "", email: "" };
+  return {
+    id: novoId(),
+    imovel: a.titulo,
+    bairro: a.empreendimento || a.bairro,
+    proprietario: { ...vazia, nome: a.particular && a.anunciante !== "Proprietário" ? a.anunciante : "", tel: a.particular ? (a.telefone ?? "") : "" },
+    interessado: vazia,
+    // preço de venda não é aluguel
+    aluguel: a.negocio === "aluguel" ? a.preco : 0,
+    etapa,
+    checklist: {},
+    desde: dia,
+    obs: "Veio da varredura dos portais.",
+    criadoEm: dia,
+    anuncioUrl: a.url || undefined,
   };
 }

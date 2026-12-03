@@ -6,7 +6,7 @@ import { usePosso } from "@/componentes/ficha";
 import { CAMPOS_PESSOA, Formulario, type GrupoDef } from "@/componentes/formulario";
 import { Finalizar, Kanban, SeletorColuna, useColunas } from "@/componentes/quadro";
 import { Abas, Botao, Cabecalho, Confirmar, Fita, Gaveta, Itens, Nota, Selo, Tabela, Vazio } from "@/componentes/ui";
-import { useCarteira } from "@/componentes/uso";
+import { useCarteira, useParam } from "@/componentes/uso";
 import { agora, br, hoje } from "@/lib/datas";
 import { brl, novoId } from "@/lib/formato";
 import { ETAPAS_FUNIL, publicadosNoSite } from "@/lib/locacao";
@@ -46,7 +46,8 @@ const novo = (etapa: string): FunilLocacao => ({
 export default function CaptacaoLocacao() {
   const { dados, regras } = useSarto();
   const { salvar, remover, avisar, registrar, feito } = acao();
-  const [ed, setEd] = useState<FunilLocacao | null>(null);
+  const pc = useParam("c");
+  const [ed, setEd] = useState<FunilLocacao | null>(() => dados.funil.find((f) => f.id === pc) ?? null);
   const [aba, setAba] = useState<"quadro" | "noar">("quadro");
   const [apaga, setApaga] = useState(false);
   const colunas = useColunas("captacaoLocacao");
