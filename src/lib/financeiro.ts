@@ -124,10 +124,9 @@ export function resultadoDoMes(contas: ContaPagar[], mes: string) {
   return { receitas, despesas, resultado: receitas - despesas, emAberto, contas: doMes };
 }
 
-/** Nem toda conta tem fornecedor: imposto, tarifa e salário se chamam pela descrição ou categoria */
 /** Como a conta aparece no caixa: quem recebe e o que é */
-const descricaoDaConta = (c: Pick<ContaPagar, "fornecedor" | "descricao" | "categoria">) =>
-  [c.fornecedor?.trim(), c.descricao?.trim()].filter(Boolean).join(": ") || c.categoria;
+const descricaoDaConta = (c: Pick<ContaPagar, "fornecedor" | "descricao" | "categoria">) => [c.fornecedor?.trim(), c.descricao?.trim()].filter(Boolean).join(": ") || c.categoria;
+/** Nem toda conta tem fornecedor: imposto, tarifa e salário se chamam pela descrição ou categoria */
 export const nomeConta = (c: Pick<ContaPagar, "fornecedor" | "descricao" | "categoria">) => c.fornecedor?.trim() || c.descricao?.trim() || c.categoria?.trim() || "Sem nome";
 
 export type Situacao = "paga" | "espera" | "atrasada" | "pendente";
