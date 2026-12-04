@@ -110,7 +110,7 @@ const GRUPOS: GrupoDef[] = [
           { id: "no_boleto", nome: "Somados ao aluguel no boleto" },
           { id: "inclusos", nome: "Inclusos no aluguel (a Sarto paga)" },
         ],
-        dica: "Inclusos: saem do repasse e não pagam taxa",
+        dica: "Inclusos: a Sarto paga e tira do repasse",
       },
       {
         k: "pagamento",
@@ -235,8 +235,8 @@ function Renovar({ k, r, onRenovar }: { k: Contrato; r: Regras; onRenovar: (n: C
         </Botao>
       </div>
       <p className="pb-2 text-[12px] text-cinza">
-        A taxa de renovação ({num(k.taxaRenovacaoPct || r.taxaRenovacao)}% do aluguel) sai do repasse do 1º aluguel do novo período. Pelo funil de contrato (operação Renovação) o
-        jurídico redige o termo e o painel renova ao finalizar.
+        A taxa de renovação ({num(k.taxaRenovacaoPct || r.taxaRenovacao)}% do aluguel) sai do repasse do 1º aluguel do novo período, somada à de administração. Pelo funil de
+        contrato (operação Renovação) o jurídico redige o termo e o painel renova ao finalizar.
       </p>
     </details>
   );
