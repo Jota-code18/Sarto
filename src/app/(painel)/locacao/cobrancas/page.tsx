@@ -208,7 +208,7 @@ export default function Cobrancas() {
                         {r.tipoTaxa === "captacao" || (!r.tipoTaxa && r.taxaPct === 100)
                           ? "1º aluguel"
                           : r.tipoTaxa === "renovacao"
-                            ? `Renovação ${num(r.taxaPct)}%`
+                            ? `${num(r.taxaPct)}% com renovação`
                             : `${num(r.taxaPct)}%`}
                       </span>
                     </td>

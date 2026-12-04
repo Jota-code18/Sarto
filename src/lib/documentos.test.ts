@@ -56,7 +56,7 @@ describe("contrato de administração e taxas", () => {
     expect(taxaAdm(contrato({ taxaAdmPct: 6 }), REGRAS)).toBe(6);
     expect(taxaAdm(contrato({ taxaAdmPct: 0 }), REGRAS)).toBe(10);
   });
-  it("1º aluguel é captação; o 1º depois da renovação paga a taxa de renovação", () => {
+  it("1º aluguel é captação; o 1º depois da renovação paga a de renovação somada à de administração", () => {
     const k = renovar(contrato(), "2028-01-19", 3300, f);
     expect(k.fim).toBe("2028-01-19");
     expect(k.renovacoes?.[0].em).toBe("2027-01-20");
@@ -65,18 +65,19 @@ describe("contrato de administração e taxas", () => {
     expect(cap.taxaPct).toBe(100);
     const ren = calcularRepasse(cobranca({ comp: "2027-02", aluguel: 3300 }), k, REGRAS, 0, "", "r");
     expect(ren.tipoTaxa).toBe("renovacao");
-    expect(ren.taxa).toBe(1650);
-    expect(ren.liquido).toBe(1650);
+    expect(ren.taxaPct).toBe(60);
+    expect(ren.taxa).toBe(1980);
+    expect(ren.liquido).toBe(1320);
     const adm = calcularRepasse(cobranca({ comp: "2027-03", aluguel: 3300 }), k, REGRAS, 0, "", "r");
     expect(adm.tipoTaxa).toBe("adm");
     expect(adm.taxa).toBe(330);
   });
-  it("encargos inclusos: a Sarto paga condomínio e IPTU e tira do repasse, sem taxa sobre eles", () => {
+  it("encargos inclusos: a Sarto paga condomínio e IPTU e tira do repasse; a taxa incide sobre o aluguel cheio", () => {
     const k = contrato({ encargos: "inclusos", aluguel: 3600 });
     const r = calcularRepasse(cobranca({ comp: "2026-04", aluguel: 3600 }), k, REGRAS, 0, "", "r");
     expect(r.encargos).toBe(600);
-    expect(r.taxa).toBe(300);
-    expect(r.liquido).toBe(2700);
+    expect(r.taxa).toBe(360);
+    expect(r.liquido).toBe(2640);
     // nenhuma cobrança soma encargos ao boleto
     expect(gerarCobrancas([k], [], "2026-04", () => "x")[0].encargos).toBe(0);
   });

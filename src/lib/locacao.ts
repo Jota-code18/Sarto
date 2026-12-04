@@ -102,15 +102,17 @@ const primeiraDaRenovacao = (c: Cobranca, k: Contrato) => (k.renovacoes ?? []).s
 
 /**
  * Repasse só nasce de cobrança paga. O 1º aluguel fica com a imobiliária (captação); o 1º aluguel
- * depois de uma renovação paga a taxa de renovação no lugar da de administração. Encargos
- * inclusos no aluguel saem do repasse (a Sarto paga condomínio e IPTU) e não pagam taxa. Multa
+ * depois de uma renovação paga a taxa de renovação somada à de administração. Encargos inclusos
+ * no aluguel saem do repasse (a Sarto paga condomínio e IPTU), e a taxa de administração incide
+ * sobre o aluguel cheio, com eles. Multa
  * rescisória: a parte do proprietário entra no repasse, a da Sarto fica com ela.
  */
 export function calcularRepasse(c: Cobranca, k: Contrato, r: Regras, descontos: number, descontoMotivo: string, id: string): Repasse {
   const tipoTaxa: Repasse["tipoTaxa"] = c.comp === primeiraComp(k) ? "captacao" : primeiraDaRenovacao(c, k) ? "renovacao" : "adm";
   const encargos = modoEncargos(k) === "inclusos" ? Math.min(c.aluguel, arred(k.condominio + k.iptuMensal)) : 0;
-  const taxaPct = tipoTaxa === "captacao" ? k.taxaCaptacaoPct || r.taxaCaptacao : tipoTaxa === "renovacao" ? k.taxaRenovacaoPct || r.taxaRenovacao : taxaAdm(k, r);
-  const taxa = arred(((c.aluguel - encargos) * taxaPct) / 100);
+  const adm = taxaAdm(k, r);
+  const taxaPct = tipoTaxa === "captacao" ? k.taxaCaptacaoPct || r.taxaCaptacao : tipoTaxa === "renovacao" ? adm + (k.taxaRenovacaoPct || r.taxaRenovacao) : adm;
+  const taxa = arred((c.aluguel * taxaPct) / 100);
   const rescisoria = /^multa rescis/i.test(c.extraMotivo ?? "") ? c.extra : 0;
   const rescisoriaSarto = arred((rescisoria * r.parteSartoRescisoria) / 100);
   const bruto = arred(c.aluguel + rescisoria - rescisoriaSarto);

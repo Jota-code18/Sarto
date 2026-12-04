@@ -535,7 +535,7 @@ export default function FunilContrato() {
                   op === "nova"
                     ? "Contrato assinado. Ao ativar, garantia, vistoria e chaves que faltarem vão para o checklist do contrato."
                     : op === "renovacao"
-                      ? "Termo assinado. Ao aplicar, o contrato ganha o novo prazo e o novo valor, e a taxa de renovação sai do 1º aluguel do período."
+                      ? "Termo assinado. Ao aplicar, o contrato ganha o novo prazo e o novo valor, e a taxa de renovação soma à de administração no 1º aluguel do período."
                       : op === "distrato"
                         ? "Distrato assinado. Ao aplicar, o contrato entra em saída."
                         : "Aditivo assinado. Ao aplicar, ele fica anotado no contrato com os documentos do card."
