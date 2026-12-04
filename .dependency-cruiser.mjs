@@ -14,6 +14,12 @@ export default {
       { path: "^src/lib/apify[.]ts$" },
     ),
     proibido(
+      "clicksign-so-no-servidor",
+      "Só rota de servidor fala com o ClickSign (a chave fica na Vercel)",
+      { path: "^src", pathNot: "^src/(app/api|lib/clicksign|.*[.]test[.]ts$)" },
+      { path: "^src/lib/clicksign[.]ts$" },
+    ),
+    proibido(
       "banco-so-no-servidor",
       "Só rota de servidor fala com o banco da Sarto",
       { path: "^src", pathNot: "^src/(app/api|lib/banco|.*[.]test[.]ts$)" },

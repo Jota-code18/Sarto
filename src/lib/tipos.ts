@@ -267,6 +267,10 @@ export interface Contrato {
   /** documentos do checklist que não se aplicam a este contrato */
   docsDispensados?: Checklist;
   status: "ativo" | "encerrando" | "encerrado";
+  /** ausente: administração. Intermediação: a Sarto fez a locação e o proprietário cuida do resto (sem cobrança nem repasse) */
+  modalidade?: "administracao" | "intermediacao";
+  /** honorários da intermediação, cobrados uma vez */
+  honorarios?: number;
   checklist: Checklist;
   saida: Checklist;
   anexos?: Anexos;
@@ -434,6 +438,31 @@ export interface Documento {
   validade?: Dia;
   obs?: string;
   criadoEm: Dia;
+}
+
+/** Quem assina no ClickSign e por onde recebe o pedido */
+export type PapelAssinante = "proprietario" | "inquilino" | "fiador" | "testemunha" | "sarto" | "vistoriador" | "outro";
+export type CanalAssinatura = "email" | "whatsapp";
+/**
+ * Um envio ao ClickSign (issue #81): um envelope com um PDF do card. Só o servidor grava: a rota
+ * de envio cria, e o webhook (ou o "Conferir agora") marca assinado, cancelado ou recusado.
+ */
+export interface Assinatura {
+  /** o id do envelope no ClickSign */
+  id: string;
+  documentoId: string;
+  contratacaoId: string;
+  doc: "contrato" | "vistoria";
+  /** o PDF enviado, do bucket do painel */
+  arquivo: { chave: string; nome: string };
+  assinantes: { nome: string; papel: PapelAssinante; canal: CanalAssinatura }[];
+  status: "enviado" | "assinado" | "cancelado";
+  enviado: Feito;
+  concluido?: Feito;
+  /** o PDF assinado, guardado em documentos */
+  documentoAssinado?: string;
+  /** o pedido saiu, mas o aviso aos assinantes não: reenviar pelo ClickSign */
+  semAviso?: boolean;
 }
 
 export interface Chamado {
@@ -852,6 +881,7 @@ export interface Dados {
   funil: FunilLocacao[];
   contratacoes: ContratacaoLocacao[];
   documentos: Documento[];
+  assinaturas: Assinatura[];
   quadros: ColunasDoQuadro[];
   chamados: Chamado[];
   multas: MultaProposta[];

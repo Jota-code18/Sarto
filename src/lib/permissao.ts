@@ -27,6 +27,8 @@ export const PERMISSOES: Record<string, Perfil[]> = {
   contratacoes: ["locacao", "comercial", "juridico"],
   // documentos das partes, do imóvel e do contrato: quem monta, analisa e administra a locação
   documentos: ["locacao", "comercial", "juridico", "administrativo"],
+  // envios ao ClickSign: quem cuida do funil lê; só o servidor grava (ver SO_SERVIDOR)
+  assinaturas: ["locacao", "comercial", "juridico"],
   // colunas dos quadros de captação, locação e pós-captação
   quadros: ["comercial", "corretor", "locacao", "juridico"],
   vendas: ["comercial", "juridico", "locacao"],
@@ -49,6 +51,8 @@ export const PERMISSOES: Record<string, Perfil[]> = {
 
 /** Coleções que o acesso "financeiro" abre para quem não é sócio nem administrativo */
 const FINANCEIRO = new Set(["contasPagar", "lancamentos", "custos", "fichas"]);
+/** O navegador só lê: quem grava é a rota do servidor (envio ao ClickSign e o webhook) */
+const SO_SERVIDOR = new Set(["assinaturas"]);
 /** Regras do painel: todos leem, só sócios mudam */
 const SO_LEITURA = new Set(["config"]);
 
@@ -58,6 +62,7 @@ export interface Quem {
 }
 
 export function posso(q: Quem, colecao: string, gravar: boolean): boolean {
+  if (gravar && SO_SERVIDOR.has(colecao)) return false;
   if (q.perfil === "socios") return true;
   if (SO_LEITURA.has(colecao)) return !gravar;
   if (FINANCEIRO.has(colecao) && q.acessos.includes("financeiro")) return true;
