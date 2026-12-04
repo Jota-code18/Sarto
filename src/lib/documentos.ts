@@ -45,6 +45,8 @@ export interface Partes {
   garantiaTipo?: TipoGarantia;
   mobiliado?: boolean;
   adm?: { anterior?: string };
+  /** intermediação: sem contrato de administração, procuração nem Pix do repasse */
+  modalidade?: Contrato["modalidade"];
   renovacoes?: unknown[];
   status?: Contrato["status"];
   docsDispensados?: Checklist;
@@ -56,7 +58,7 @@ export interface Partes {
 const pj = (p?: Pessoa) => soDigitos(p?.doc ?? "").length === 14;
 const contato = (p?: Pessoa) => !!(p?.tel?.trim() || p?.email?.trim());
 
-function daPessoa(dono: "proprietario" | "inquilino" | "fiador", p?: Pessoa): ItemDoc[] {
+function daPessoa(dono: "proprietario" | "inquilino" | "fiador", p?: Pessoa, semPix = false): ItemDoc[] {
   const it = (tipo: string, nome: string, extra: Partial<ItemDoc> = {}): ItemDoc => ({ id: `${dono}:${tipo}`, tipo, nome, dono, ...extra });
   const base = pj(p)
     ? [it("contrato_social", "Contrato social e última alteração"), it("cartao_cnpj", "Cartão CNPJ"), it("identidade", "Documento com foto do representante")]
@@ -67,7 +69,7 @@ function daPessoa(dono: "proprietario" | "inquilino" | "fiador", p?: Pessoa): It
       ];
   if (dono === "fiador") return [...base, it("renda", "Comprovantes de renda"), it("matricula_fiador", "Matrícula de um imóvel quitado do fiador")];
   const contatoItem = it("contato", "E-mail e telefone", { dado: (x) => contato(x[dono]) });
-  if (dono === "proprietario") return [...base, contatoItem, it("pix", "Dados bancários com chave Pix", { dado: (x) => !!x.proprietario.pix?.trim() })];
+  if (dono === "proprietario") return [...base, contatoItem, ...(semPix ? [] : [it("pix", "Dados bancários com chave Pix", { dado: (x) => !!x.proprietario.pix?.trim() })])];
   return [
     ...base,
     contatoItem,
@@ -96,14 +98,18 @@ export function documentosExigidos(p: Partes): ItemDoc[] {
   const garantia: ItemDoc[] =
     g === "fiador" ? daPessoa("fiador", p.fiador) : g === "sem" ? [] : [it("fiador", ...(DA_GARANTIA[g ?? "outra"] ?? ["garantia", "Documento da garantia"]))];
   const lista: ItemDoc[] = [
-    ...daPessoa("proprietario", p.proprietario),
+    ...daPessoa("proprietario", p.proprietario, p.modalidade === "intermediacao"),
     it("imovel", "matricula", "Matrícula atualizada"),
     it("imovel", "iptu", "IPTU"),
     it("imovel", "endereco_imovel", "Comprovante de endereço do imóvel"),
     ...(p.mobiliado ? [it("imovel", "moveis", "Relação de móveis")] : []),
-    it("imovel", "contrato_adm", "Contrato de administração assinado"),
-    it("imovel", "procuracao", "Procuração do proprietário"),
-    ...(p.adm?.anterior?.trim() ? [it("imovel", "aditivo_adm", "Aditivo do contrato de administração (veio de outra administradora)")] : []),
+    ...(p.modalidade === "intermediacao"
+      ? []
+      : [
+          it("imovel", "contrato_adm", "Contrato de administração assinado"),
+          it("imovel", "procuracao", "Procuração do proprietário"),
+          ...(p.adm?.anterior?.trim() ? [it("imovel", "aditivo_adm", "Aditivo do contrato de administração (veio de outra administradora)")] : []),
+        ]),
     ...daPessoa("inquilino", p.inquilino),
     ...garantia,
     it("contrato", "contrato_locacao", "Contrato de locação assinado"),

@@ -6,7 +6,7 @@ import { competencia, diasEntre, hoje, prazo } from "./datas";
 import { aDescontar, DESCONTAR_DE, nomeConta } from "./financeiro";
 import { brl } from "./formato";
 import { dividirComissao, ETAPAS_VENDA, emContrato, horasAte, prazoPix } from "./juridico";
-import { alertasContrato, situacao } from "./locacao";
+import { alertasContrato, intermediacao, situacao } from "./locacao";
 import { colunaDoCard, colunasDe } from "./quadro";
 import type { Dados, Perfil, Regras } from "./tipos";
 import { dentroPadrao } from "./varredura";
@@ -111,7 +111,7 @@ function pendencias(d: Dados, r: Regras): Pend[] {
     });
 
   /* Locação */
-  for (const k of d.contratos)
+  for (const k of d.contratos.filter((x) => !intermediacao(x)))
     for (const [i, a] of alertasContrato(k, d.cobrancas, d.contasInquilino, r).entries())
       if (a.cor === "vermelho")
         add({
