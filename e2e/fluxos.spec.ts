@@ -405,7 +405,9 @@ test.describe("financeiro", () => {
     await expect(page.getByText("1 conta conferida nesta seção.")).toBeVisible();
     await page.getByRole("tab", { name: /Lançamentos/ }).click();
     await expect(page.getByText("extrato, conferido com conta")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Fornecedor de energia" })).toHaveCount(0);
+    // uma linha só (o lançamento manual saiu), com a descrição da Sarto e o texto do banco embaixo
+    await expect(page.getByRole("button", { name: "Fornecedor de energia" })).toHaveCount(1);
+    await expect(page.getByText("no banco: PAG ENERGIA")).toBeVisible();
     await expect(page.getByText(/saiu R\$\s411/)).toBeVisible();
 
     await page.goto("/pessoas");
