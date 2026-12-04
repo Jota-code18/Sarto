@@ -25,6 +25,8 @@ export const PERMISSOES: Record<string, Perfil[]> = {
   funil: ["locacao", "comercial"],
   // funil de contrato de locação: o jurídico dá o parecer e redige o contrato
   contratacoes: ["locacao", "comercial", "juridico"],
+  // documentos das partes, do imóvel e do contrato: quem monta, analisa e administra a locação
+  documentos: ["locacao", "comercial", "juridico", "administrativo"],
   // colunas dos quadros de captação, locação e pós-captação
   quadros: ["comercial", "corretor", "locacao", "juridico"],
   vendas: ["comercial", "juridico", "locacao"],

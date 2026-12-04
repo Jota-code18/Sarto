@@ -204,10 +204,18 @@ export default function Cobrancas() {
                     <td className="n">{brl(r.bruto)}</td>
                     <td className="n">
                       {brl(r.taxa)}
-                      <span className="block text-[12px] text-cinza">{r.taxaPct === 100 ? "1º aluguel" : `${num(r.taxaPct)}%`}</span>
+                      <span className="block text-[12px] text-cinza">
+                        {r.tipoTaxa === "captacao" || (!r.tipoTaxa && r.taxaPct === 100)
+                          ? "1º aluguel"
+                          : r.tipoTaxa === "renovacao"
+                            ? `Renovação ${num(r.taxaPct)}%`
+                            : `${num(r.taxaPct)}%`}
+                      </span>
                     </td>
-                    <td className="n" title={r.descontoMotivo}>
-                      {r.descontos ? brl(r.descontos) : "—"}
+                    <td className="n" title={[r.descontoMotivo, r.encargos ? `Condomínio e IPTU inclusos: ${brl(r.encargos)}` : ""].filter(Boolean).join(" · ")}>
+                      {r.descontos || r.encargos ? brl((r.descontos ?? 0) + (r.encargos ?? 0)) : "—"}
+                      {r.encargos ? <span className="block text-[12px] text-cinza">com condomínio e IPTU</span> : null}
+                      {r.rescisoriaSarto ? <span className="block text-[12px] text-cinza">multa rescisória: Sarto {brl(r.rescisoriaSarto)}</span> : null}
                     </td>
                     <td className="n font-semibold">{brl(r.liquido)}</td>
                     <td>{br(r.previsto)}</td>

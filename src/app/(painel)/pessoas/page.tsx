@@ -4,7 +4,9 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { FichaRH, fichaVazia, usePosso } from "@/componentes/ficha";
 import { Formulario, type GrupoDef, obrigatoriosVazios } from "@/componentes/formulario";
+import { DocumentosDaPessoa } from "@/componentes/documentos";
 import { Abas, Botao, Busca, Cabecalho, Confirmar, Gaveta, Nota, Selo, Vazio } from "@/componentes/ui";
+import { documentosDaPessoa } from "@/lib/documentos";
 import { apagarAnexos } from "@/lib/arquivos";
 import { hoje } from "@/lib/datas";
 import { mascaraDoc, mascaraTel, novoId, semAcento, soDigitos } from "@/lib/formato";
@@ -207,6 +209,7 @@ export default function Pessoas() {
               <dd className="break-all">{ver.email || "Não informado"}</dd>
             </dl>
             <Origens linha={ver} />
+            <DocumentosDaPessoa docs={documentosDaPessoa(ver, dados.documentos)} />
             {!ver.pessoaId && <Nota>Estes dados vêm de onde a pessoa aparece. Completar o cadastro guarda função, endereço, observações e, para o RH, banco e documentos.</Nota>}
           </div>
         )}
@@ -270,6 +273,7 @@ export default function Pessoas() {
             {interno(ed as unknown as Record<string, unknown>) && !ficha && <Nota>CPF, endereço, banco e documentos da equipe ficam na ficha de RH, que você não vê.</Nota>}
             {ficha && <FichaRH valor={ficha} onMuda={setFicha} docs={DOCS} />}
             {linhaDe(ed) && <Origens linha={linhaDe(ed) as LinhaPessoa} />}
+            {!interno(ed as unknown as Record<string, unknown>) && <DocumentosDaPessoa docs={documentosDaPessoa(ed, dados.documentos)} />}
           </div>
         )}
       </Gaveta>

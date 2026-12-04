@@ -1,4 +1,5 @@
 "use client";
+import { ChecklistDocumentos } from "@/componentes/documentos";
 import { FinanceiroLigado } from "@/componentes/financeiroLigado";
 import { apagarAnexos } from "@/lib/arquivos";
 import { FileText, Plus, Upload } from "lucide-react";
@@ -30,14 +31,37 @@ import { useParam } from "@/componentes/uso";
 import { br, brComp, hoje, lerData, maisMeses, prazo } from "@/lib/datas";
 import { lerCsv } from "@/lib/extrato";
 import { baixarArquivo, brl, csv, lerValor, mascaraDoc, mascaraTel, novoId, num, semAcento } from "@/lib/formato";
-import { alertasContrato, CHECK_CONTRATO, chavesTravadasNoContrato, CHECK_SAIDA, corContrato, proximoReajuste, situacao, taxaAdm } from "@/lib/locacao";
+import { resumoDocumentos, situacaoDocumentos } from "@/lib/documentos";
+import {
+  alertasContrato,
+  CHECK_CONTRATO,
+  CHECK_SAIDA,
+  caucaoADevolver,
+  chavesTravadasNoContrato,
+  corContrato,
+  fimAdministracao,
+  modoEncargos,
+  multaRescisoria,
+  NOMES_GARANTIA,
+  proximoReajuste,
+  renovar,
+  situacao,
+  taxaAdm,
+  tipoGarantia,
+} from "@/lib/locacao";
 import { acumulado12, buscarIndice, novoAluguel } from "@/lib/reajuste";
 import { pode } from "@/lib/regras";
 import { acao, useSarto } from "@/lib/store";
-import type { ContaInquilino, ContaTipo, Contrato } from "@/lib/tipos";
+import type { ContaInquilino, ContaTipo, Contrato, Regras } from "@/lib/tipos";
 
 const COR = { verde: "ok", amarelo: "alerta", vermelho: "erro" } as const;
 const NOME_COR = { verde: "Em dia", amarelo: "Atenção", vermelho: "Resolver" };
+
+const GARANTIAS = Object.entries(NOMES_GARANTIA).map(([id, nome]) => ({ id, nome }));
+const comGarantia =
+  (...t: string[]) =>
+  (v: Record<string, unknown>) =>
+    t.includes(String(v.garantiaTipo ?? ""));
 
 const GRUPOS: GrupoDef[] = [
   {
@@ -47,6 +71,8 @@ const GRUPOS: GrupoDef[] = [
       { k: "imovel", nome: "Imóvel", col: 4, obrigatorio: true },
       { k: "endereco", nome: "Endereço completo", col: 4 },
       { k: "bairro", nome: "Bairro", col: 2 },
+      { k: "mobiliado", nome: "Mobiliado", tipo: "sim", col: 2 },
+      { k: "moveis", nome: "Relação de móveis", tipo: "area", col: 6, linhas: 3, se: (v) => !!v.mobiliado },
     ],
   },
   {
@@ -57,22 +83,72 @@ const GRUPOS: GrupoDef[] = [
       { k: "imoveisDoDono", nome: "Imóveis na Sarto", tipo: "numero", col: 2, dica: "3 ou mais usa a taxa reduzida" },
     ],
   },
+  {
+    grupo: "Contrato de administração",
+    campos: [
+      { k: "adm.inicio", nome: "Assinado em", tipo: "data", col: 2 },
+      { k: "adm.meses", nome: "Vigência (meses)", tipo: "numero", col: 2, dica: "Vazio: o de Configurações" },
+      { k: "adm.avisoDias", nome: "Aviso para não renovar (dias)", tipo: "numero", col: 2, dica: "Vazio: o de Configurações" },
+      { k: "adm.renovaAuto", nome: "Renova sozinho no fim", tipo: "sim", col: 2 },
+      { k: "adm.anterior", nome: "Veio de outra administradora? Qual", col: 4, dica: "Preenchido, os documentos pedem o aditivo" },
+    ],
+  },
   { grupo: "Inquilino", campos: CAMPOS_PESSOA("inquilino", "Nome", true) },
   {
-    grupo: "Valores",
+    grupo: "Valores e pagamento",
     campos: [
       { k: "aluguel", nome: "Aluguel", tipo: "dinheiro", col: 2, obrigatorio: true },
       { k: "condominio", nome: "Condomínio", tipo: "dinheiro", col: 2 },
       { k: "iptuMensal", nome: "IPTU por mês", tipo: "dinheiro", col: 2 },
-      { k: "encargosNoBoleto", nome: "Condomínio e IPTU no boleto", tipo: "sim", col: 3 },
-      { k: "diaVencimento", nome: "Dia do vencimento", tipo: "numero", col: 1 },
-      { k: "diaRepasse", nome: "Dia do repasse", tipo: "numero", col: 2 },
+      {
+        k: "encargos",
+        nome: "Condomínio e IPTU",
+        tipo: "opcoes",
+        col: 3,
+        opcoes: [
+          { id: "separados", nome: "O inquilino paga direto" },
+          { id: "no_boleto", nome: "Somados ao aluguel no boleto" },
+          { id: "inclusos", nome: "Inclusos no aluguel (a Sarto paga)" },
+        ],
+        dica: "Inclusos: saem do repasse e não pagam taxa",
+      },
+      {
+        k: "pagamento",
+        nome: "Pagamento",
+        tipo: "opcoes",
+        col: 3,
+        opcoes: [
+          { id: "vencido", nome: "Vencido: paga o mês usado" },
+          { id: "antecipado", nome: "Antecipado: 1º aluguel na assinatura" },
+        ],
+      },
+      { k: "diaVencimento", nome: "Dia do vencimento", tipo: "numero", col: 2 },
       { k: "multaPct", nome: "Multa por atraso (%)", tipo: "numero", col: 2 },
       { k: "jurosMes", nome: "Juros ao mês (%)", tipo: "numero", col: 2 },
     ],
   },
   {
-    grupo: "Prazos e garantia",
+    grupo: "Taxas da Sarto e repasse",
+    campos: [
+      { k: "taxaAdmPct", nome: "Administração (%)", tipo: "numero", col: 2, dica: "Vazio: a regra (10% ou 8%)" },
+      { k: "taxaCaptacaoPct", nome: "1º aluguel (%)", tipo: "numero", col: 2, dica: "Vazio: o de Configurações" },
+      { k: "taxaRenovacaoPct", nome: "Renovação (% do aluguel)", tipo: "numero", col: 2, dica: "Vazio: o de Configurações" },
+      {
+        k: "repasseModo",
+        nome: "Repasse",
+        tipo: "opcoes",
+        col: 3,
+        opcoes: [
+          { id: "dias_uteis", nome: "Dias úteis depois do pagamento" },
+          { id: "dia_fixo", nome: "Dia fixo do mês" },
+        ],
+      },
+      { k: "repasseDiasUteis", nome: "Dias úteis", tipo: "numero", col: 3, dica: "Vazio: o de Configurações", se: (v) => v.repasseModo === "dias_uteis" },
+      { k: "diaRepasse", nome: "Dia do repasse", tipo: "numero", col: 3, se: (v) => v.repasseModo !== "dias_uteis" },
+    ],
+  },
+  {
+    grupo: "Prazos",
     campos: [
       { k: "inicio", nome: "Início", tipo: "data", col: 2, obrigatorio: true },
       { k: "fim", nome: "Fim", tipo: "data", col: 2, obrigatorio: true },
@@ -90,12 +166,124 @@ const GRUPOS: GrupoDef[] = [
       { k: "indice", nome: "Índice de reajuste", tipo: "opcoes", col: 2, opcoes: ["IGP-M", "IPCA", "INPC"] },
       { k: "ultimoReajuste", nome: "Último reajuste ou início", tipo: "data", col: 2 },
       { k: "seguroVence", nome: "Seguro incêndio vence", tipo: "data", col: 2 },
-      { k: "garantia", nome: "Garantia", col: 4 },
-      { k: "garantiaVence", nome: "Garantia vence", tipo: "data", col: 2 },
+      {
+        k: "rescisoriaModo",
+        nome: "Multa rescisória",
+        tipo: "opcoes",
+        col: 3,
+        opcoes: [
+          { id: "pct_restante", nome: "% dos aluguéis que faltam" },
+          { id: "alugueis", nome: "Aluguéis proporcionais ao que falta" },
+        ],
+      },
+      { k: "rescisoriaValor", nome: "% ou nº de aluguéis", tipo: "numero", col: 3, dica: "Vazio: o % de Configurações ou 3 aluguéis" },
+    ],
+  },
+  {
+    grupo: "Garantia",
+    campos: [
+      { k: "garantiaTipo", nome: "Tipo", tipo: "opcoes", col: 3, opcoes: GARANTIAS },
+      {
+        k: "garantiaValor",
+        nome: "Valor",
+        tipo: "dinheiro",
+        col: 3,
+        se: comGarantia("caucao", "titulo", "seguro_fianca", "fianca_empresa", "outra"),
+        dica: "Caução é do inquilino: fica à parte, a devolver",
+      },
+      { k: "garantiaEmpresa", nome: "Seguradora ou empresa", col: 3, se: comGarantia("seguro_fianca", "fianca_empresa", "titulo", "outra") },
+      { k: "garantiaApolice", nome: "Nº da apólice, proposta ou título", col: 3, se: comGarantia("seguro_fianca", "fianca_empresa", "titulo", "outra") },
+      { k: "garantiaLimite", nome: "Limite de cobertura", tipo: "dinheiro", col: 3, se: comGarantia("seguro_fianca", "fianca_empresa") },
+      { k: "garantiaVence", nome: "Garantia vence", tipo: "data", col: 3, se: comGarantia("seguro_fianca", "fianca_empresa", "titulo", "outra") },
+      ...CAMPOS_PESSOA("fiador", "Fiador").map((c) => ({ ...c, se: comGarantia("fiador") })),
+      { k: "garantia", nome: "Detalhes da garantia", col: 6 },
       { k: "obs", nome: "Observações", tipo: "area", col: 6, linhas: 3 },
     ],
   },
 ];
+
+/** Contrato antigo abre com os campos novos já lidos do que ele tinha */
+const comPadroes = (k: Contrato): Contrato => ({
+  ...k,
+  encargos: modoEncargos(k),
+  pagamento: k.pagamento ?? "vencido",
+  repasseModo: k.repasseModo ?? "dia_fixo",
+  garantiaTipo: tipoGarantia(k),
+  rescisoriaModo: k.rescisoriaModo ?? "pct_restante",
+  adm: { renovaAuto: true, ...k.adm },
+});
+
+/** Renovação assinada: novo prazo e novo valor. A taxa de renovação sai do 1º aluguel do novo período. */
+function Renovar({ k, r, onRenovar }: { k: Contrato; r: Regras; onRenovar: (n: Contrato) => void }) {
+  const [fim, setFim] = useState(maisMeses(k.fim, 12));
+  const [valor, setValor] = useState(String(k.aluguel));
+  const feito = acao().feito;
+  return (
+    <details className="rounded-xl border border-linha px-4 py-2">
+      <summary className="flex min-h-11 cursor-pointer items-center text-[13px] font-semibold uppercase tracking-wide">Renovar contrato</summary>
+      <div className="flex flex-wrap items-end gap-3 pb-2">
+        <label className="text-[12px] font-medium">
+          Novo fim
+          <input type="date" className="campo mt-1" value={fim} onChange={(e) => setFim(e.target.value)} />
+        </label>
+        <label className="text-[12px] font-medium">
+          Novo aluguel
+          <input className="campo mt-1 tabular-nums" inputMode="decimal" value={valor} onChange={(e) => setValor(e.target.value)} />
+        </label>
+        <Botao disabled={!fim || fim <= k.fim || !(lerValor(valor) > 0)} onClick={() => onRenovar(renovar(k, fim, lerValor(valor), feito()))}>
+          Registrar renovação
+        </Botao>
+      </div>
+      <p className="pb-2 text-[12px] text-cinza">
+        A taxa de renovação ({num(k.taxaRenovacaoPct || r.taxaRenovacao)}% do aluguel) sai do repasse do 1º aluguel do novo período. Pelo funil de contrato (operação Renovação) o
+        jurídico redige o termo e o painel renova ao finalizar.
+      </p>
+    </details>
+  );
+}
+
+/** Multa rescisória pela saída antes do fim, com a parte da Sarto e a do proprietário */
+function Rescisoria({ k }: { k: Contrato }) {
+  const { dados, regras } = useSarto();
+  const { salvar, avisar, registrar } = acao();
+  const [dia, setDia] = useState(hoje());
+  const m = multaRescisoria(k, dia, regras);
+  const aberta = dados.cobrancas.filter((c) => c.contratoId === k.id && !c.pagoEm).sort((a, b) => b.comp.localeCompare(a.comp))[0];
+  const livre = aberta && (!aberta.extra || /^multa rescis/i.test(aberta.extraMotivo));
+  return (
+    <section className="space-y-3">
+      <h3 className="text-[13px] font-semibold uppercase tracking-wide">Multa rescisória</h3>
+      <label className="block max-w-56 text-[12px] font-medium">
+        Data da saída
+        <input type="date" className="campo mt-1" value={dia} onChange={(e) => setDia(e.target.value)} />
+      </label>
+      <ListaInfo
+        itens={[
+          ["Faltam", `${m.faltam} dias (${num(m.mesesFaltam)} meses)`],
+          ["Multa", brl(m.valor)],
+          ["Fica com a Sarto", `${num(regras.parteSartoRescisoria)}% = ${brl(m.sarto)}`],
+          ["Vai ao proprietário", brl(m.proprietario)],
+        ]}
+      />
+      <p className="text-[12px] text-cinza">
+        Proporcional ao tempo que falta, como manda a Lei do Inquilinato. Combinado diferente (outro %, aluguéis, isenção)? Ajuste em Dados do contrato ou dispense no checklist.
+      </p>
+      <Botao
+        pequeno
+        disabled={!m.valor || !livre}
+        title={!aberta ? "Gere a cobrança do mês em Cobranças primeiro" : !livre ? "A cobrança aberta já tem outro valor extra" : undefined}
+        onClick={() => {
+          if (!aberta) return;
+          salvar("cobrancas", { ...aberta, extra: m.valor, extraMotivo: "Multa rescisória" });
+          registrar("Locação", `lançou multa rescisória de ${brl(m.valor)} em ${k.imovel}`);
+          avisar("Multa lançada na cobrança aberta. Na baixa, a parte do proprietário entra no repasse.");
+        }}
+      >
+        Cobrar na cobrança aberta
+      </Botao>
+    </section>
+  );
+}
 
 function Reajuste({ k, onAplicar }: { k: Contrato; onAplicar: (valor: number, data: string) => void }) {
   const [st, setSt] = useState<"" | "buscando" | "erro">("");
@@ -238,9 +426,10 @@ export default function Locacao() {
   const pc = useParam("c");
   const [aberto, setAberto] = useState<string | null>(pc);
   const [ed, setEd] = useState<Contrato | null>(null);
-  const [aba, setAba] = useState<"visao" | "contas" | "dados" | "saida">("visao");
+  const [aba, setAba] = useState<"visao" | "documentos" | "contas" | "dados" | "saida">("visao");
   const [q, setQ] = useState("");
   const [f, setF] = useState<"" | "vermelho" | "amarelo" | "verde">("");
+  const [fd, setFd] = useState<"" | "faltando" | "completos">("");
   const [apaga, setApaga] = useState(false);
 
   const novo = (): Contrato => ({
@@ -255,8 +444,13 @@ export default function Locacao() {
     condominio: 0,
     iptuMensal: 0,
     encargosNoBoleto: false,
+    encargos: "separados",
+    pagamento: "vencido",
     diaVencimento: 10,
     diaRepasse: 15,
+    repasseModo: "dias_uteis",
+    adm: { inicio: hoje(), renovaAuto: true },
+    rescisoriaModo: "pct_restante",
     inicio: hoje(),
     fim: maisMeses(hoje(), 30),
     indice: "IPCA",
@@ -276,22 +470,25 @@ export default function Locacao() {
   const linhas = useMemo(
     () =>
       dados.contratos.map((k) => {
-        const al = alertasContrato(k, dados.cobrancas, dados.contasInquilino, regras);
-        return { k, al, cor: corContrato(al) };
+        const al = alertasContrato(k, dados.cobrancas, dados.contasInquilino, regras, hoje(), dados.repasses);
+        const docs = resumoDocumentos(situacaoDocumentos({ ...k, contratoId: k.id }, dados.documentos));
+        return { k, al, cor: corContrato(al), docs };
       }),
-    [dados.contratos, dados.cobrancas, dados.contasInquilino, regras],
+    [dados.contratos, dados.cobrancas, dados.contasInquilino, dados.repasses, dados.documentos, regras],
   );
   const vivos = linhas.filter((l) => l.k.status !== "encerrado");
+  const caucoes = dados.contratos.reduce((a, k) => a + caucaoADevolver(k), 0);
   const t = semAcento(q);
   const lista = linhas
     .filter((l) => !f || l.cor === f)
+    .filter((l) => !fd || (fd === "faltando" ? l.docs.faltam > 0 : l.docs.faltam === 0))
     .filter((l) => !t || semAcento(`${l.k.codigo} ${l.k.imovel} ${l.k.inquilino.nome} ${l.k.proprietario.nome}`).includes(t))
     .sort((a, b) => ["vermelho", "amarelo", "verde"].indexOf(a.cor) - ["vermelho", "amarelo", "verde"].indexOf(b.cor));
   const ver = linhas.find((l) => l.k.id === aberto);
 
   const abrir = (k: Contrato, a: typeof aba = "visao") => {
     setAberto(k.id);
-    setEd(k);
+    setEd(comPadroes(k));
     setAba(a);
   };
   const atual = ed ?? ver?.k ?? null;
@@ -372,8 +569,9 @@ export default function Locacao() {
           "Seguro",
           "Situação",
           "Alertas",
+          "Documentos faltando",
         ],
-        ...lista.map(({ k, al, cor }) => [
+        ...lista.map(({ k, al, cor, docs }) => [
           k.codigo,
           k.imovel,
           k.endereco,
@@ -392,6 +590,7 @@ export default function Locacao() {
           br(k.seguroVence),
           NOME_COR[cor],
           al.map((a) => a.texto).join("; "),
+          docs.nomes.join("; "),
         ]),
       ]),
       "text/csv;charset=utf-8",
@@ -421,6 +620,8 @@ export default function Locacao() {
         <Numero valor={vivos.filter((l) => l.cor === "vermelho").length} nome="Para resolver" />
         <Numero valor={vivos.filter((l) => l.al.some((a) => a.tipo === "reajuste")).length} nome="Reajuste em 45 dias" />
         <Numero valor={vivos.filter((l) => l.al.some((a) => a.tipo === "seguro" || a.tipo === "garantia" || a.tipo === "fim")).length} nome="Seguro, garantia ou fim" />
+        <Numero valor={vivos.filter((l) => l.docs.faltam > 0).length} nome="Com documento faltando" />
+        {caucoes > 0 && <Numero valor={brl(caucoes, false)} nome="Cauções a devolver" nota="dinheiro dos inquilinos, não é receita" />}
       </Numeros>
       <div className="mb-4 flex flex-wrap gap-3">
         <Busca valor={q} onMuda={setQ} placeholder="Imóvel, inquilino ou proprietário" />
@@ -433,6 +634,16 @@ export default function Locacao() {
             { id: "vermelho", nome: "Para resolver" },
             { id: "amarelo", nome: "Atenção" },
             { id: "verde", nome: "Em dia" },
+          ]}
+        />
+        <Escolha
+          rotulo="Documentos"
+          valor={fd}
+          onMuda={setFd}
+          opcoes={[
+            { id: "", nome: "Todos" },
+            { id: "faltando", nome: "Com documento faltando" },
+            { id: "completos", nome: "Documentação completa" },
           ]}
         />
       </div>
@@ -448,12 +659,13 @@ export default function Locacao() {
               <th>Inquilino</th>
               <th className="n">Aluguel</th>
               <th>Checklist</th>
+              <th>Documentos</th>
               <th>O que está fora do lugar</th>
               <th>Situação</th>
             </tr>
           </thead>
           <tbody>
-            {lista.map(({ k, al, cor }) => (
+            {lista.map(({ k, al, cor, docs }) => (
               <tr key={k.id} className="clica">
                 <td>
                   <button type="button" className="text-left font-medium hover:underline" onClick={() => abrir(k)}>
@@ -477,6 +689,14 @@ export default function Locacao() {
                   <span className="mt-1 block text-[12px] text-cinza">
                     {CHECK_CONTRATO.filter((c) => k.checklist[c.id]).length} de {CHECK_CONTRATO.length}
                   </span>
+                </td>
+                <td>
+                  <button type="button" className="min-h-11 text-left text-[13px] hover:underline" title={docs.nomes.join("\n")} onClick={() => abrir(k, "documentos")}>
+                    {docs.faltam === 0 ? <Selo tom="ok">Completos</Selo> : `Faltam ${docs.faltam}`}
+                    <span className="block text-[12px] text-cinza">
+                      {docs.ok} de {docs.total} ok
+                    </span>
+                  </button>
                 </td>
                 <td className="max-w-[300px]">
                   {al.slice(0, 2).map((a) => (
@@ -538,6 +758,7 @@ export default function Locacao() {
               onMuda={setAba}
               itens={[
                 { id: "visao", nome: "Visão geral" },
+                { id: "documentos", nome: "Documentos" },
                 { id: "contas", nome: "Contas do inquilino" },
                 { id: "dados", nome: "Dados do contrato" },
                 { id: "saida", nome: "Saída" },
@@ -556,15 +777,40 @@ export default function Locacao() {
                   </ul>
                 )}
                 {ver && ver.al.length === 0 && <Nota tom="ok">Contrato em dia.</Nota>}
+                {caucaoADevolver(atual) > 0 && (
+                  <Nota>
+                    Caução de {brl(caucaoADevolver(atual))}: é dinheiro do inquilino, guardado à parte, com o rendimento dele. Volta na saída, depois da vistoria, como o contrato
+                    mandar. Não entra como receita.
+                  </Nota>
+                )}
                 <div className="grid gap-6 sm:grid-cols-2">
                   <ListaInfo
                     itens={[
                       ["Aluguel", brl(atual.aluguel)],
                       ["Taxa da Sarto", `${num(taxaAdm(atual, regras))}% = ${brl((atual.aluguel * taxaAdm(atual, regras)) / 100)}`],
-                      ["Vencimento", `dia ${atual.diaVencimento}`],
+                      ["Vencimento", `dia ${atual.diaVencimento}, ${atual.pagamento === "antecipado" ? "antecipado" : "vencido"}`],
+                      [
+                        "Repasse",
+                        atual.repasseModo === "dias_uteis" ? `${atual.repasseDiasUteis || regras.repasseDiasUteis} dias úteis após o pagamento` : `dia ${atual.diaRepasse}`,
+                      ],
                       ["Vigência", `${br(atual.inicio)} a ${br(atual.fim)}`],
-                      ["Garantia", atual.garantia],
+                      [
+                        "Garantia",
+                        [
+                          tipoGarantia(atual) && NOMES_GARANTIA[tipoGarantia(atual) as keyof typeof NOMES_GARANTIA],
+                          atual.garantiaValor ? brl(atual.garantiaValor) : "",
+                          atual.garantia,
+                        ]
+                          .filter(Boolean)
+                          .join(", "),
+                      ],
                       ["Seguro", br(atual.seguroVence)],
+                      [
+                        "Administração",
+                        fimAdministracao(atual, regras)
+                          ? `${atual.adm?.renovaAuto === false ? "vence" : "renova"} em ${br(fimAdministracao(atual, regras))}`
+                          : "sem data: preencha em Dados",
+                      ],
                     ]}
                   />
                   <ListaInfo
@@ -605,6 +851,18 @@ export default function Locacao() {
                     }}
                   />
                 </div>
+                {existe && atual.status === "ativo" && (
+                  <Renovar
+                    k={atual}
+                    r={regras}
+                    onRenovar={(n) => {
+                      salvar("contratos", n);
+                      setEd(n);
+                      registrar("Locação", `renovou ${atual.imovel} até ${br(n.fim)}`);
+                      avisar("Renovação registrada. Anexe o termo assinado em Documentos.");
+                    }}
+                  />
+                )}
                 {existe && (
                   <Reajuste
                     k={atual}
@@ -641,6 +899,19 @@ export default function Locacao() {
                 {existe && <FinanceiroLigado por="contratoId" id={atual.id} />}
               </div>
             )}
+            {aba === "documentos" &&
+              (existe ? (
+                <ChecklistDocumentos
+                  partes={{ ...atual, contratoId: atual.id }}
+                  onDispensar={(docsDispensados) => {
+                    const n = { ...atual, docsDispensados };
+                    setEd(n);
+                    salvar("contratos", n);
+                  }}
+                />
+              ) : (
+                <Nota>Salve o contrato antes de anexar os documentos.</Nota>
+              ))}
             {aba === "contas" && (existe ? <Contas k={atual} /> : <Nota>Salve o contrato antes de controlar as contas.</Nota>)}
             {aba === "dados" && <Formulario grupos={GRUPOS} valor={atual} onMuda={setEd} />}
             {aba === "saida" && (
@@ -668,6 +939,7 @@ export default function Locacao() {
                         if (existe) salvar("contratos", n);
                       }}
                     />
+                    {existe && <Rescisoria k={atual} />}
                     <Botao
                       tom="cheio"
                       disabled={!CHECK_SAIDA.every((c) => atual.saida[c.id]) || !pode(perfil, "reajuste")}

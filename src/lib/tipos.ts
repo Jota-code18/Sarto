@@ -184,6 +184,34 @@ export interface Pessoa {
   tel: string;
   email: string;
 }
+/** Garantia locatícia: o mercado usa várias, e "outra" cobre o que não está na lista */
+export type TipoGarantia = "fiador" | "seguro_fianca" | "fianca_empresa" | "caucao" | "titulo" | "sem" | "outra";
+/** Vencido: paga o mês usado. Antecipado: paga o mês que vai usar (o 1º aluguel sai na assinatura). */
+type ModoPagamento = "vencido" | "antecipado";
+/** Separados: o inquilino paga condomínio e IPTU direto. No boleto: somam ao aluguel. Inclusos: o aluguel já cobre, e a Sarto paga e desconta do repasse. */
+export type ModoEncargos = "separados" | "no_boleto" | "inclusos";
+
+/** Contrato de administração com o proprietário (adesão e procuração) */
+interface Administracao {
+  inicio?: Dia;
+  /** vigência em meses; o comum é 12 */
+  meses?: number;
+  renovaAuto?: boolean;
+  /** aviso para não renovar, em dias */
+  avisoDias?: number;
+  /** imóvel que veio de outra administradora: entra por aditivo */
+  anterior?: string;
+}
+
+/** Renovação assinada: novo prazo e novo valor */
+export interface Renovacao {
+  /** início do novo período */
+  em: Dia;
+  fim: Dia;
+  aluguel: number;
+  feito?: Feito;
+}
+
 export interface Contrato {
   id: string;
   codigo: string;
@@ -202,12 +230,42 @@ export interface Contrato {
   fim: Dia;
   indice: "IGP-M" | "IPCA" | "INPC";
   ultimoReajuste: Dia;
+  /** texto livre da garantia (detalhe do que o tipo não diz) */
   garantia: string;
   garantiaVence: Dia;
+  garantiaTipo?: TipoGarantia;
+  /** valor da caução, do título ou da cobertura */
+  garantiaValor?: number;
+  /** seguradora, empresa de fiança ou banco do título */
+  garantiaEmpresa?: string;
+  /** número da apólice, da proposta ou do título */
+  garantiaApolice?: string;
+  /** limite de cobertura do seguro fiança */
+  garantiaLimite?: number;
+  fiador?: Pessoa;
   seguroVence: Dia;
   imoveisDoDono: number;
   multaPct: number;
   jurosMes: number;
+  /** sem valor, valem as regras de Configurações */
+  taxaAdmPct?: number;
+  taxaCaptacaoPct?: number;
+  taxaRenovacaoPct?: number;
+  pagamento?: ModoPagamento;
+  /** ausente: lê encargosNoBoleto, dos contratos antigos */
+  encargos?: ModoEncargos;
+  /** dia fixo do mês ou N dias úteis depois de o aluguel cair */
+  repasseModo?: "dia_fixo" | "dias_uteis";
+  repasseDiasUteis?: number;
+  adm?: Administracao;
+  /** multa rescisória: % dos aluguéis que faltam ou N aluguéis proporcionais ao tempo que falta */
+  rescisoriaModo?: "pct_restante" | "alugueis";
+  rescisoriaValor?: number;
+  mobiliado?: boolean;
+  moveis?: string;
+  renovacoes?: Renovacao[];
+  /** documentos do checklist que não se aplicam a este contrato */
+  docsDispensados?: Checklist;
   status: "ativo" | "encerrando" | "encerrado";
   checklist: Checklist;
   saida: Checklist;
@@ -253,6 +311,12 @@ export interface Repasse {
   status: "calculado" | "aprovado" | "pago";
   aprovado?: Feito;
   pagoEm?: Dia;
+  /** de onde vem a taxa: administração, 1º aluguel (captação) ou renovação */
+  tipoTaxa?: "adm" | "captacao" | "renovacao";
+  /** condomínio e IPTU inclusos no aluguel, pagos pela Sarto e tirados do repasse */
+  encargos?: number;
+  /** multa rescisória recebida: a parte do proprietário entra no bruto, a da Sarto fica aqui */
+  rescisoriaSarto?: number;
 }
 
 export interface FunilLocacao {
@@ -281,8 +345,15 @@ export interface Parecer extends Feito {
   obs: string;
 }
 /** Card do funil de contrato de locação: da proposta fechada à entrega das chaves */
+/** O que o card do funil de contrato faz: locação nova ou mudança num contrato que já existe */
+export type Operacao = "nova" | "renovacao" | "aditivo" | "distrato";
+
 export interface ContratacaoLocacao {
   id: string;
+  /** ausente: locação nova */
+  operacao?: Operacao;
+  /** contrato que a renovação, o aditivo ou o distrato muda */
+  contratoId?: string;
   imovel: string;
   bairro: string;
   /** código do imóvel no JetImob */
@@ -302,7 +373,66 @@ export interface ContratacaoLocacao {
   corretorId?: string;
   /** captação de onde veio o imóvel */
   captacaoId?: string;
+  /** ficha-resumo que vai ao jurídico; tudo opcional, o card antigo segue valendo */
+  ficha?: FichaLocacao;
+  /** documentos que não se aplicam a este card */
+  docsDispensados?: Checklist;
   obs: string;
+  criadoEm: Dia;
+}
+
+/** Ficha-resumo da locação: o que o jurídico precisa para redigir o contrato */
+interface FichaLocacao {
+  garantiaTipo?: TipoGarantia;
+  garantiaValor?: number;
+  garantiaEmpresa?: string;
+  fiador?: Pessoa;
+  inicio?: Dia;
+  meses?: number;
+  diaVencimento?: number;
+  pagamento?: ModoPagamento;
+  condominio?: number;
+  iptuMensal?: number;
+  encargos?: ModoEncargos;
+  finalidade?: "residencial" | "comercial";
+  ocupantes?: string;
+  animais?: string;
+  mobiliado?: boolean;
+  moveis?: string;
+  avisoPrevioDias?: number;
+  rescisoriaModo?: "pct_restante" | "alugueis";
+  rescisoriaValor?: number;
+  /** pintura e limpeza na devolução, como o contrato pedir */
+  entrega?: string;
+  clausulas?: string;
+  /** renovação: novo fim e novo valor */
+  novoFim?: Dia;
+  novoAluguel?: number;
+  /** distrato: data de saída combinada */
+  saidaEm?: Dia;
+  /** quando foi ao jurídico */
+  enviada?: Feito;
+}
+
+/**
+ * Documento guardado no painel, ligado a quem ele pertence: pessoas (pela chave de CPF/CNPJ ou
+ * nome), imóvel, contrato e card do funil. O mesmo RG serve a todos os contratos da pessoa.
+ */
+export interface Documento {
+  id: string;
+  /** tipo do catálogo (src/lib/documentos.ts) ou "outro" */
+  tipo: string;
+  nome: string;
+  arquivo: Anexo;
+  pessoas: string[];
+  /** de quem é no contrato: proprietario, inquilino, fiador, imovel, contrato ou saida */
+  papel?: string;
+  imovel?: string;
+  contratoId?: string;
+  contratacaoId?: string;
+  /** comprovante de residência, certidão, apólice: depois disso pede outro */
+  validade?: Dia;
+  obs?: string;
   criadoEm: Dia;
 }
 
@@ -629,6 +759,19 @@ export interface Regras {
   jurosPadrao: number;
   /** parte da Sarto na multa e nos juros pagos pelo inquilino, em % */
   parteSartoMulta: number;
+  /** 1º aluguel que fica com a Sarto, em % */
+  taxaCaptacao: number;
+  /** renovação do contrato, em % de um aluguel */
+  taxaRenovacao: number;
+  /** parte da Sarto na multa rescisória recebida, em % */
+  parteSartoRescisoria: number;
+  /** multa rescisória padrão: % dos aluguéis que faltam */
+  rescisoriaPct: number;
+  /** repasse em N dias úteis depois de o aluguel cair */
+  repasseDiasUteis: number;
+  /** contrato de administração: vigência e aviso */
+  admMeses: number;
+  admAvisoDias: number;
   comissaoVenda: number;
   splitGestor: number;
   splitImobiliaria: number;
@@ -708,6 +851,7 @@ export interface Dados {
   repasses: Repasse[];
   funil: FunilLocacao[];
   contratacoes: ContratacaoLocacao[];
+  documentos: Documento[];
   quadros: ColunasDoQuadro[];
   chamados: Chamado[];
   multas: MultaProposta[];

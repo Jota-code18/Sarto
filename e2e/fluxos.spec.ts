@@ -744,6 +744,7 @@ test.describe("funil de contrato de locação", () => {
         "banco_proprietario",
         "docs_imovel",
         "regras_imovel",
+        "adm_assinado",
         "minuta",
         "conferido",
         "enviado",
@@ -795,8 +796,11 @@ test.describe("funil de contrato de locação", () => {
     await expect(page.getByText("Use o link da pasta, começando com https://")).toBeVisible();
     await g.getByLabel("Link da pasta no Drive").fill("https://drive.google.com/drive/folders/proposta");
     await g.getByRole("button", { name: "Ligar pasta" }).click();
-    await expect(g.getByRole("checkbox", { name: "Pasta do Drive ligada ao card" })).toBeChecked();
+    await expect(g.getByRole("checkbox", { name: /no painel \(ou pasta do Drive\)/ })).toBeChecked();
     await expect(g.getByRole("link", { name: "Abrir a pasta da documentação" })).toHaveAttribute("href", "https://drive.google.com/drive/folders/proposta");
+    // a ficha-resumo vai ao jurídico com o que falta combinar
+    await expect(g.getByRole("button", { name: "Encaminhar ao jurídico" })).toBeVisible();
+    await expect(g.getByRole("button", { name: "Copiar ficha" })).toBeVisible();
     // locação não dá parecer
     await expect(g.getByRole("button", { name: "Aceitar documentação" })).toHaveCount(0);
     await g.getByRole("button", { name: "Salvar", exact: true }).click();
@@ -836,6 +840,21 @@ test.describe("funil de contrato de locação", () => {
     await expect(g.getByRole("checkbox", { name: "Chaves entregues" })).toBeDisabled();
     await g.getByRole("checkbox", { name: "Vistoria de entrada com laudo" }).check();
     await expect(g.getByRole("checkbox", { name: "Chaves entregues" })).toBeEnabled();
+
+    // documentos no painel: o que está ok e o que falta; o RG do dono fica ligado a ele
+    await g.getByRole("tab", { name: "Documentos" }).click();
+    await expect(g.getByText(/documentos ok\. Faltam/)).toBeVisible();
+    const pdf = Buffer.from("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF");
+    await g.getByLabel("Anexar Documento com foto (CNH, ou RG e CPF)").first().setInputFiles({ name: "rg-dono.pdf", mimeType: "application/pdf", buffer: pdf });
+    await expect(g.getByRole("button", { name: "rg-dono.pdf" })).toBeVisible();
+    await g.getByRole("button", { name: "Não se aplica" }).first().click();
+    await expect(g.getByRole("button", { name: "Voltar a pedir" })).toBeVisible();
+    await g.getByRole("button", { name: "Fechar" }).click();
+    await expect(page.getByRole("row").filter({ hasText: "Casa assinada" })).toContainText(/Faltam \d+/);
+    await page.goto("/pessoas");
+    await page.getByRole("tab", { name: /Propriet/ }).click();
+    await page.getByRole("button", { name: /Dono assinado/ }).click();
+    await expect(page.getByRole("dialog").getByRole("button", { name: "rg-dono.pdf" })).toBeVisible();
   });
 });
 

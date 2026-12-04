@@ -1,5 +1,7 @@
-import { semAcento } from "./formato";
-import type { Checklist, ColunaQuadro, ContratacaoLocacao, Feito, Parecer } from "./tipos";
+import { br } from "./datas";
+import { brl, mascaraDoc, mascaraTel, semAcento } from "./formato";
+import { NOMES_GARANTIA, tipoGarantia } from "./locacao";
+import type { Checklist, ColunaQuadro, ContratacaoLocacao, Feito, Operacao, Parecer, Pessoa } from "./tipos";
 
 /**
  * Funil de contrato de locação (issue #78): da proposta fechada à entrega das chaves. Cada
@@ -48,10 +50,15 @@ export const ETAPAS_CONTRATO: EtapaContrato[] = [
       { id: "banco_proprietario", nome: "Proprietário: profissão e dados bancários com Pix" },
       { id: "docs_imovel", nome: "Imóvel: matrícula atualizada, IPTU e comprovante de endereço" },
       { id: "regras_imovel", nome: "Imóvel: valores, mobília e regras do proprietário" },
+      { id: "adm_assinado", nome: "Proprietário: contrato de administração e procuração assinados (ou aditivo)" },
       { id: "certidoes", nome: "Certidões e consultas em dia" },
     ],
   },
-  { id: "drive", nome: "Documentação no Drive para análise jurídica", itens: [{ id: "drive", nome: "Pasta do Drive ligada ao card" }] },
+  {
+    id: "drive",
+    nome: "Documentação no painel para análise jurídica",
+    itens: [{ id: "drive", nome: "Documentos do inquilino, do proprietário e do imóvel no painel (ou pasta do Drive)" }],
+  },
   { id: "analise", nome: "Análise jurídica (24h)", prazo: "analise", itens: [{ id: "parecer", nome: "Documentação aceita pelo jurídico" }] },
   { id: "confeccao", nome: "Contrato em confecção jurídica (24h)", prazo: "analise", itens: [{ id: "minuta", nome: "Contrato redigido pelo jurídico" }] },
   { id: "conferencia", nome: "Contrato em conferência final", itens: [{ id: "conferido", nome: "Valores, datas, partes e garantia conferidos" }] },
@@ -93,13 +100,17 @@ export const parecerAtual = (c: Pick<CardContrato, "pareceres">): Parecer | unde
 /** Link vindo de fora só vira href se for https */
 export const driveValido = (t: string | undefined) => /^https:\/\/[^\s]+$/i.test((t ?? "").trim());
 
-/** O checklist com o que o painel marca sozinho: Drive ligado e parecer aceito */
-export function checklistDoCard(c: CardContrato): Checklist {
+/**
+ * O checklist com o que o painel marca sozinho: documentos no painel (ou Drive ligado) e parecer
+ * aceito. `docs` é a marca de quando a documentação ficou completa no painel.
+ */
+export function checklistDoCard(c: CardContrato, docs?: Feito): Checklist {
   const n: Checklist = { ...c.checklist };
   delete n.drive;
   delete n.parecer;
   const p = parecerAtual(c);
-  if (driveValido(c.drive) && c.driveEm) n.drive = c.driveEm;
+  if (docs) n.drive = docs;
+  else if (driveValido(c.drive) && c.driveEm) n.drive = c.driveEm;
   if (p?.aceita) n.parecer = { por: p.por, em: p.em };
   return n;
 }
@@ -108,14 +119,91 @@ const vistoriaAssinada = (check: Checklist) => ITENS_VISTORIA.every((i) => !!che
 /** Chaves só com contrato assinado e vistoria assinada por todos */
 export const chavesLiberadas = (check: Checklist) => !!check.assinado && vistoriaAssinada(check);
 
-/** O que falta para virar contrato: as partes, o valor e tudo até a assinatura */
+export const NOMES_OPERACAO: Record<Operacao, string> = { nova: "Nova locação", renovacao: "Renovação", aditivo: "Aditivo", distrato: "Distrato" };
+
+/**
+ * Renovação, aditivo e distrato passam pelo mesmo funil com menos etapas: o contrato já existe,
+ * a documentação e a vistoria de entrada já foram feitas. Renovação revê a garantia (seguro
+ * fiança e título vencem); distrato tem vistoria de saída e devolução das chaves.
+ */
+const ETAPAS_DA_OPERACAO: Record<Operacao, string[] | null> = {
+  nova: null,
+  renovacao: ["proposta", "confeccao", "conferencia", "assinatura", "garantia"],
+  aditivo: ["proposta", "confeccao", "conferencia", "assinatura"],
+  distrato: ["proposta", "confeccao", "conferencia", "assinatura", "vistoria", "chaves"],
+};
+export const etapasDa = (op: Operacao = "nova") => {
+  const ids = ETAPAS_DA_OPERACAO[op];
+  return ids ? ETAPAS_CONTRATO.filter((e) => ids.includes(e.id)) : ETAPAS_CONTRATO;
+};
+
+/** O que falta para virar contrato (ou para aplicar a mudança): as partes, o valor e tudo até a assinatura */
 export function faltaParaContrato(c: ContratacaoLocacao, check: Checklist = checklistDoCard(c)): string[] {
   const f: string[] = [];
-  if (!c.inquilino.nome.trim()) f.push("Nome do inquilino");
-  if (!c.proprietario.nome.trim()) f.push("Nome do proprietário");
-  if (!(c.aluguel > 0)) f.push("Valor do aluguel");
-  for (const e of ATE_ASSINATURA) for (const i of e.itens) if (!check[i.id]) f.push(i.nome);
+  const op = c.operacao ?? "nova";
+  if (op !== "nova" && !c.contratoId) f.push("Contrato que vai mudar");
+  if (op === "renovacao" && !c.ficha?.novoFim) f.push("Novo fim do contrato");
+  if (op === "distrato" && !c.ficha?.saidaEm) f.push("Data de saída");
+  if (op === "nova") {
+    if (!c.inquilino.nome.trim()) f.push("Nome do inquilino");
+    if (!c.proprietario.nome.trim()) f.push("Nome do proprietário");
+    if (!(c.aluguel > 0)) f.push("Valor do aluguel");
+  }
+  const ids = new Set(etapasDa(op).map((e) => e.id));
+  for (const e of ATE_ASSINATURA.filter((x) => ids.has(x.id))) for (const i of e.itens) if (!check[i.id]) f.push(i.nome);
   return f;
+}
+
+const linhaPessoa = (papel: string, p?: Pessoa) =>
+  p?.nome?.trim() ? `${papel}: ${[p.nome.trim(), p.doc && mascaraDoc(p.doc), p.tel && mascaraTel(p.tel), p.email].filter(Boolean).join(", ")}` : `${papel}: a informar`;
+
+/**
+ * Ficha-resumo que vai ao jurídico: tudo que o contrato precisa dizer, num texto só. Campo vazio
+ * aparece como "a combinar", para o jurídico ver o que falta antes de redigir.
+ */
+export function textoFicha(c: ContratacaoLocacao): string {
+  const f = c.ficha ?? {};
+  const op = c.operacao ?? "nova";
+  const v = (x: unknown, fmt: (y: never) => string = String as never) => (x === undefined || x === null || x === "" || x === 0 ? "a combinar" : fmt(x as never));
+  const g = f.garantiaTipo ?? tipoGarantia({ garantia: c.garantia });
+  const encargos = {
+    separados: "pagos pelo inquilino, fora do boleto",
+    no_boleto: "somados ao aluguel no boleto",
+    inclusos: "inclusos no aluguel (a Sarto paga e desconta do repasse)",
+  };
+  const resc =
+    f.rescisoriaModo === "alugueis" ? `${f.rescisoriaValor || 3} aluguéis, proporcional ao tempo que falta` : `${f.rescisoriaValor || 20}% dos aluguéis que faltam, proporcional`;
+  const linhas = [
+    `FICHA-RESUMO DA LOCAÇÃO: ${NOMES_OPERACAO[op].toUpperCase()}`,
+    "",
+    `Imóvel: ${c.imovel}${c.bairro ? `, ${c.bairro}` : ""}${c.codigo ? ` (código ${c.codigo})` : ""}`,
+    `Finalidade: ${v(f.finalidade)}`,
+    linhaPessoa("Proprietário", c.proprietario),
+    linhaPessoa("Inquilino", c.inquilino),
+  ];
+  if (op === "renovacao") linhas.push(`Novo fim: ${v(f.novoFim, br)}`, `Novo aluguel: ${v(f.novoAluguel || c.aluguel, brl)}`);
+  if (op === "distrato") linhas.push(`Saída combinada em: ${v(f.saidaEm, br)}`);
+  linhas.push(
+    "",
+    `Aluguel: ${v(c.aluguel, brl)}`,
+    `Condomínio: ${v(f.condominio, brl)}. IPTU por mês: ${v(f.iptuMensal, brl)}. Encargos: ${f.encargos ? encargos[f.encargos] : "a combinar"}`,
+    `Pagamento: ${f.pagamento === "antecipado" ? "antecipado (1º aluguel na assinatura)" : f.pagamento === "vencido" ? "vencido (paga o mês usado)" : "a combinar"}, vencimento dia ${v(f.diaVencimento)}`,
+    `Início: ${v(f.inicio, br)}. Prazo: ${v(f.meses)} meses`,
+    `Garantia: ${g ? NOMES_GARANTIA[g] : "a combinar"}${f.garantiaEmpresa ? `, ${f.garantiaEmpresa}` : ""}${f.garantiaValor ? `, ${brl(f.garantiaValor)}` : ""}`,
+  );
+  if (g === "fiador") linhas.push(linhaPessoa("Fiador", f.fiador));
+  linhas.push(
+    "",
+    `Ocupantes: ${v(f.ocupantes)}`,
+    `Animais: ${v(f.animais)}`,
+    `Mobiliado: ${f.mobiliado ? `sim. Móveis: ${v(f.moveis)}` : "não"}`,
+    `Aviso prévio para sair: ${v(f.avisoPrevioDias)} dias`,
+    `Multa rescisória: ${resc}`,
+    `Pintura e limpeza na entrega: ${v(f.entrega)}`,
+    `Cláusulas especiais: ${v(f.clausulas)}`,
+  );
+  if (c.obs.trim()) linhas.push("", `Observações: ${c.obs.trim()}`);
+  return linhas.join("\n");
 }
 
 /** O botão de virar contrato aparece da coluna de assinatura em diante */
