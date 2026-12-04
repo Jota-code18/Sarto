@@ -226,11 +226,14 @@ export default function Financeiro() {
     if (t.includes("�")) t = new TextDecoder("windows-1252").decode(buf);
     const ls = /<OFX>|<STMTTRN>/i.test(t) ? lerOfx(t) : lerExtratoCsv(t);
     if (!ls.length) return avisar("Não reconheci o arquivo. Use OFX ou CSV com Data, Descrição e Valor.", "erro");
-    const chave = (l: { data: string; descricao: string; valor: number; fitid?: string }) => l.fitid ?? `${l.data}|${l.descricao}|${l.valor}`;
+    // a linha já importada é reconhecida pelo texto do banco, mesmo depois de a descrição mudar
+    const chave = (l: { data: string; descricao: string; valor: number; fitid?: string; banco?: string }) => l.fitid ?? `${l.data}|${l.banco ?? l.descricao}|${l.valor}`;
     const tem = new Set(dados.lancamentos.map((l) => chave(l)));
     const novos = ls
       .filter((l) => !tem.has(chave(l)))
-      .map((l): Lancamento => ({ id: novoId(), ...l, categoria: categorizar(l.descricao), origem: "extrato", secao, conta: contaExtrato || CONTA_PADRAO[secao] }));
+      .map(
+        (l): Lancamento => ({ id: novoId(), ...l, banco: l.descricao, categoria: categorizar(l.descricao), origem: "extrato", secao, conta: contaExtrato || CONTA_PADRAO[secao] }),
+      );
     varios("lancamentos", novos);
     // o que bate com conta paga já sai conferido, sem contar duas vezes
     const pares = conferirExtrato(dados.contasPagar, [...dados.lancamentos, ...novos], secao === "geral" ? undefined : secao).pares;
@@ -1112,7 +1115,10 @@ export default function Financeiro() {
                       >
                         {l.descricao}
                       </button>
-                      <span className="block text-[12px] text-cinza">{l.origem === "extrato" ? (l.contaId ? "extrato, conferido com conta" : "extrato") : l.origem}</span>
+                      <span className="block text-[12px] text-cinza">
+                        {l.origem === "extrato" ? (l.contaId ? "extrato, conferido com conta" : "extrato") : l.origem}
+                        {l.banco && l.banco !== l.descricao && ` · no banco: ${l.banco}`}
+                      </span>
                     </td>
                     <td>{l.categoria || "Sem categoria"}</td>
                     <td className={cx("n font-medium", l.valor < 0 ? "text-erro" : "text-ok")}>{brl(l.valor)}</td>
@@ -1156,7 +1162,7 @@ export default function Financeiro() {
                           {nomeConta(p.conta)} <span className="text-cinza">pago em {br(p.conta.pagoEm ?? "")}</span>
                         </span>
                         <span className="text-cinza">
-                          extrato {br(p.extrato.data)}: {p.extrato.descricao} · <b className="text-carvao">{brl(p.extrato.valor)}</b>
+                          extrato {br(p.extrato.data)}: {p.extrato.banco ?? p.extrato.descricao} · <b className="text-carvao">{brl(p.extrato.valor)}</b>
                         </span>
                       </li>
                     ))}

@@ -114,6 +114,36 @@ describe("financeiro", () => {
     expect(r.remover).toBe("m1");
   });
 
+  it("conferir com o extrato mantém a descrição da Sarto e guarda o texto do banco à parte", () => {
+    const r = aplicarPar({ conta: conta({ descricao: "Conta de luz" }), extrato: ext({ descricao: 'Pix enviado: "Cp :123-EQUATORIAL"' }) });
+    expect(r.extrato.descricao).toBe("Fornecedor: Conta de luz");
+    expect(r.extrato.banco).toBe('Pix enviado: "Cp :123-EQUATORIAL"');
+    // a linha já trazia o texto do banco: ele não é trocado pela descrição
+    expect(aplicarPar({ conta: conta(), extrato: ext({ banco: "PIX ORIGINAL", descricao: "outra" }) }).extrato.banco).toBe("PIX ORIGINAL");
+  });
+
+  it("valor repetido no mesmo dia casa pelo nome de quem recebeu, não pela ordem", () => {
+    const contas = [
+      conta({ id: "ajuda", fornecedor: "Cristiane Rocha", descricao: "Ajuda de custo", valor: 100, pagoEm: "2026-12-02" }),
+      conta({ id: "adiant", fornecedor: "", descricao: "Adiantamento de comissão corretor Murilo", valor: 100, pagoEm: "2026-12-02" }),
+    ];
+    const lan = [
+      ext({ id: "pixMurillo", data: "2026-12-02", valor: -100, descricao: 'Pix enviado: "00019 109 MURILLO ARAUJO"' }),
+      ext({ id: "pixCris", data: "2026-12-02", valor: -100, descricao: 'Pix enviado: "Cp :607-Cristiane Rocha Lemes Silva"' }),
+    ];
+    const pares = conferirExtrato(contas, lan).pares.map((p) => [p.conta.id, p.extrato.id]);
+    expect(pares).toEqual([
+      ["ajuda", "pixCris"],
+      ["adiant", "pixMurillo"],
+    ]);
+  });
+
+  it("editar a conta conferida muda a descrição no caixa, sem perder o texto do banco", () => {
+    const l = { ...ext({ contaId: "c1", banco: "PIX EQUATORIAL", descricao: "Fornecedor" }) };
+    const r = acompanharLancamento(conta({ descricao: "Luz de novembro", pagoEm: "2026-11-11" }), [l]);
+    expect(r.lancamento).toMatchObject({ descricao: "Fornecedor: Luz de novembro", banco: "PIX EQUATORIAL" });
+  });
+
   it("soma o que foi pago ao fornecedor pelo id ou pelo nome nas contas antigas", () => {
     const contas = [
       conta({ id: "1", pessoaId: "p1", pagoEm: "2026-10-01", valor: 100 }),

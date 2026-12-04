@@ -516,6 +516,8 @@ export interface Lancamento {
   categoria: string;
   origem: "manual" | "extrato" | "comissao" | "locacao";
   fitid?: string;
+  /** linha do extrato: o texto como veio do banco. A descrição fica com o que a Sarto escreveu */
+  banco?: string;
   /** sem o campo, geral */
   secao?: Secao;
   /** a conta que este lançamento paga ou recebe */

@@ -124,6 +124,8 @@ export function resultadoDoMes(contas: ContaPagar[], mes: string) {
   return { receitas, despesas, resultado: receitas - despesas, emAberto, contas: doMes };
 }
 
+/** Como a conta aparece no caixa: quem recebe e o que é */
+const descricaoDaConta = (c: Pick<ContaPagar, "fornecedor" | "descricao" | "categoria">) => [c.fornecedor?.trim(), c.descricao?.trim()].filter(Boolean).join(": ") || c.categoria;
 /** Nem toda conta tem fornecedor: imposto, tarifa e salário se chamam pela descrição ou categoria */
 export const nomeConta = (c: Pick<ContaPagar, "fornecedor" | "descricao" | "categoria">) => c.fornecedor?.trim() || c.descricao?.trim() || c.categoria?.trim() || "Sem nome";
 
@@ -223,7 +225,7 @@ export function quitar(c: ContaPagar, dia: Dia, quem?: Feito, b: Baixa = {}): { 
   const lancamento: Lancamento = {
     id: novoId(),
     data: dia,
-    descricao: [c.fornecedor?.trim(), c.descricao?.trim()].filter(Boolean).join(": ") || c.categoria,
+    descricao: descricaoDaConta(c),
     valor: sinal * total,
     categoria: c.categoria,
     origem: "manual",
@@ -256,30 +258,54 @@ export interface Par {
   manual?: Lancamento;
 }
 
+// palavras do texto do banco que não dizem quem pagou ou recebeu
+const RUIDO = new Set(["pix", "enviado", "recebido", "pagamento", "efetuado", "transferencia", "ted", "doc", "ltda", "eireli", "para", "ref", "das", "dos"]);
+/** Nomes do texto, sem acento e sem letra dobrada (Murilo e MURILLO são a mesma pessoa) */
+const nomes = (t: string) =>
+  new Set(
+    semAcento(t)
+      .split(/[^a-z]+/)
+      .map((w) => w.replace(/(.)\1+/g, "$1"))
+      .filter((w) => w.length >= 3 && !RUIDO.has(w)),
+  );
+/** Quantos nomes da conta (quem recebe, descrição) aparecem na linha do banco */
+function parecenca(c: Pick<ContaPagar, "fornecedor" | "descricao">, l: Pick<Lancamento, "descricao" | "banco">) {
+  const daConta = nomes(`${c.fornecedor ?? ""} ${c.descricao ?? ""}`);
+  return [...nomes(l.banco ?? l.descricao)].filter((w) => daConta.has(w)).length;
+}
+
 /**
  * Conferência com o extrato: cada conta paga (ou recebida) e ainda não conferida procura no
- * extrato uma linha com o mesmo valor, na mesma direção, até 5 dias de distância.
+ * extrato uma linha com o mesmo valor, na mesma direção, até 5 dias de distância. Quando o valor
+ * se repete, ganha a linha do banco com o nome de quem recebeu; depois, a data mais perto.
  */
 /** Sem seção, confere a Sarto inteira (a visão Geral) */
 export function conferirExtrato(contas: ContaPagar[], lancamentos: Lancamento[], secao?: Secao) {
   const naSecao = (x: { secao?: Secao }) => !secao || secaoDe(x) === secao;
   const extrato = lancamentos.filter((l) => l.origem === "extrato" && naSecao(l));
   const livres = extrato.filter((l) => !l.contaId);
+  const abertas = contas.filter((c) => c.pagoEm && !c.conferidaCom && naSecao(c)).sort((a, b) => (a.pagoEm ?? "").localeCompare(b.pagoEm ?? ""));
+  // todos os casamentos possíveis, do mais provável ao menos provável; cada conta e cada linha entram uma vez
+  const candidatos = abertas.flatMap((c, ordem) => {
+    const alvo = (tipoDe(c) === "pagar" ? -1 : 1) * centavos(c.baixa?.total ?? Math.abs(c.valor));
+    return livres
+      .filter((l) => centavos(l.valor) === alvo && Math.abs(diasEntre(c.pagoEm as Dia, l.data)) <= 5)
+      .map((l) => ({ c, l, ordem, nome: parecenca(c, l), dias: Math.abs(diasEntre(c.pagoEm as Dia, l.data)) }));
+  });
+  candidatos.sort((a, b) => b.nome - a.nome || a.dias - b.dias || a.ordem - b.ordem);
   const usados = new Set<string>();
+  const achados = new Map<string, Lancamento>();
+  for (const x of candidatos) {
+    if (usados.has(x.l.id) || achados.has(x.c.id)) continue;
+    usados.add(x.l.id);
+    achados.set(x.c.id, x.l);
+  }
   const pares: Par[] = [];
   const semExtrato: ContaPagar[] = [];
-  const abertas = contas.filter((c) => c.pagoEm && !c.conferidaCom && naSecao(c)).sort((a, b) => (a.pagoEm ?? "").localeCompare(b.pagoEm ?? ""));
   for (const c of abertas) {
-    const alvo = (tipoDe(c) === "pagar" ? -1 : 1) * centavos(c.baixa?.total ?? Math.abs(c.valor));
-    const achado = livres
-      .filter((l) => !usados.has(l.id) && centavos(l.valor) === alvo && Math.abs(diasEntre(c.pagoEm as Dia, l.data)) <= 5)
-      .sort((a, b) => Math.abs(diasEntre(c.pagoEm as Dia, a.data)) - Math.abs(diasEntre(c.pagoEm as Dia, b.data)))[0];
-    if (!achado) {
-      semExtrato.push(c);
-      continue;
-    }
-    usados.add(achado.id);
-    pares.push({ conta: c, extrato: achado, manual: lancamentos.find((l) => l.contaId === c.id && l.origem === "manual") });
+    const achado = achados.get(c.id);
+    if (!achado) semExtrato.push(c);
+    else pares.push({ conta: c, extrato: achado, manual: lancamentos.find((l) => l.contaId === c.id && l.origem === "manual") });
   }
   return {
     pares,
@@ -290,12 +316,17 @@ export function conferirExtrato(contas: ContaPagar[], lancamentos: Lancamento[],
   };
 }
 
-/** Aplica um par: o extrato fica com os dados da conta e o lançamento manual sai, para não contar duas vezes */
+/**
+ * Aplica um par: o extrato fica com os dados da conta (a descrição que a Sarto escreveu; o texto do
+ * banco segue em `banco`) e o lançamento manual sai, para não contar duas vezes
+ */
 export function aplicarPar(p: Par): { conta: ContaPagar; extrato: Lancamento; remover?: string } {
   return {
     conta: { ...p.conta, conferidaCom: p.extrato.id },
     extrato: {
       ...p.extrato,
+      descricao: descricaoDaConta(p.conta),
+      banco: p.extrato.banco ?? p.extrato.descricao,
       contaId: p.conta.id,
       categoria: p.conta.categoria,
       secao: secaoDe(p.conta),
@@ -344,12 +375,12 @@ export function acompanharLancamento(c: ContaPagar, lancamentos: Lancamento[]): 
   const classe = { categoria: c.categoria, secao: secaoDe(c), centroCusto: centroDe(c) };
   const n: Lancamento =
     l.origem === "extrato"
-      ? { ...l, ...classe }
+      ? { ...l, ...classe, descricao: descricaoDaConta(c), banco: l.banco ?? l.descricao }
       : {
           ...l,
           ...classe,
           valor: (tipoDe(c) === "pagar" ? -1 : 1) * (baixa?.total ?? Math.abs(c.valor)),
-          descricao: [c.fornecedor?.trim(), c.descricao?.trim()].filter(Boolean).join(": ") || c.categoria,
+          descricao: descricaoDaConta(c),
           ...(c.contaBancaria ? { conta: c.contaBancaria } : {}),
         };
   const mudou = (Object.keys(n) as (keyof Lancamento)[]).some((k) => n[k] !== l[k]);
