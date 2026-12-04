@@ -72,8 +72,10 @@ export function resultadoLocacao(d: Base, r: Pick<Regras, "parteSartoMulta">, co
   };
   for (const x of reps) {
     const l = doContrato(x.contratoId);
-    if (x.taxaPct >= 100) l.primeiro = arred(l.primeiro + x.taxa);
+    if (x.tipoTaxa === "captacao" || (!x.tipoTaxa && x.taxaPct >= 100)) l.primeiro = arred(l.primeiro + x.taxa);
     else l.adm = arred(l.adm + x.taxa);
+    // a parte da Sarto na multa rescisória (a do proprietário foi no repasse)
+    if (x.rescisoriaSarto) l.multa = arred(l.multa + x.rescisoriaSarto);
   }
   for (const c of cobs) {
     const l = doContrato(c.contratoId);

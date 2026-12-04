@@ -67,3 +67,44 @@ export function lerData(t: string): Dia | null {
   const i = /(\d{4})-(\d{2})-(\d{2})/.exec(t);
   return i ? i[0] : null;
 }
+
+/** Domingo de Páscoa (algoritmo de Meeus) */
+function pascoa(ano: number): Dia {
+  const a = ano % 19;
+  const b = Math.floor(ano / 100);
+  const c = ano % 100;
+  const d = Math.floor(b / 4);
+  const e = b % 4;
+  const f = Math.floor((b + 8) / 25);
+  const g = Math.floor((b - f + 1) / 3);
+  const h = (19 * a + b - d - g + 15) % 30;
+  const i = Math.floor(c / 4);
+  const k = c % 4;
+  const l = (32 + 2 * e + 2 * i - h - k) % 7;
+  const m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const mes = Math.floor((h + l - 7 * m + 114) / 31);
+  const dia = ((h + l - 7 * m + 114) % 31) + 1;
+  return `${ano}-${p2(mes)}-${p2(dia)}`;
+}
+
+/** Dias sem expediente bancário no país: feriados nacionais, Carnaval, Sexta-feira Santa e Corpus Christi */
+function feriados(ano: number): Set<Dia> {
+  const p = pascoa(ano);
+  const fixos = ["01-01", "04-21", "05-01", "09-07", "10-12", "11-02", "11-15", "11-20", "12-25"].map((x) => `${ano}-${x}`);
+  return new Set([...fixos, maisDias(p, -48), maisDias(p, -47), maisDias(p, -2), maisDias(p, 60)]);
+}
+
+const diaUtil = (d: Dia) => {
+  const s = paraData(d).getDay();
+  return s !== 0 && s !== 6 && !feriados(Number(d.slice(0, 4))).has(d.slice(0, 10));
+};
+
+/** N dias úteis depois de `d` (o próprio dia não conta) */
+export function maisDiasUteis(d: Dia, n: number): Dia {
+  let x = d.slice(0, 10);
+  for (let i = 0; i < n; ) {
+    x = maisDias(x, 1);
+    if (diaUtil(x)) i++;
+  }
+  return x;
+}

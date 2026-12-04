@@ -322,7 +322,7 @@ export const autoCertidoes = (c: CobrancaCert, dossieId?: string): ItemAuto => (
 });
 
 /** Onde o arquivo fica no bucket; a pasta decide quem pode baixar */
-export type Pasta = "doc" | "contrato" | "venda" | "captdoc" | "conta";
+export type Pasta = "doc" | "contrato" | "venda" | "captdoc" | "conta" | "documento";
 
 /** Anexa um PDF ou foto, conferido pelo conteúdo. Tirar o anexo apaga o arquivo. */
 export function Anexar({ anexo, pasta, rotulo, onMuda, travado }: { anexo?: Anexo; pasta: Pasta; rotulo: string; onMuda: (a: Anexo | undefined) => void; travado?: boolean }) {

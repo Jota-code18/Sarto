@@ -55,7 +55,7 @@ describe("funil de contrato de locação", () => {
       "Proposta fechada",
       "Solicitando documentação",
       "Documentação completa",
-      "Documentação no Drive para análise jurídica",
+      "Documentação no painel para análise jurídica",
       "Análise jurídica (24h)",
       "Contrato em confecção jurídica (24h)",
       "Contrato em conferência final",

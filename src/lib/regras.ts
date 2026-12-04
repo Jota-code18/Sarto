@@ -14,6 +14,14 @@ export const REGRAS: Regras = {
   jurosPadrao: 1,
   // a confirmar com a Sarto: até lá, multa e juros não entram na receita da locação
   parteSartoMulta: 0,
+  // contrato de administração da Sarto: 1º aluguel inteiro, renovação de meio aluguel, 20% da rescisória
+  taxaCaptacao: 100,
+  taxaRenovacao: 50,
+  parteSartoRescisoria: 20,
+  rescisoriaPct: 20,
+  repasseDiasUteis: 10,
+  admMeses: 12,
+  admAvisoDias: 30,
   comissaoVenda: 5,
   splitGestor: 10,
   splitImobiliaria: 10,

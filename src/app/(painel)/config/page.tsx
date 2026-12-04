@@ -37,6 +37,18 @@ const GRUPOS: GrupoDef[] = [
     ],
   },
   {
+    grupo: "Contrato de administração",
+    campos: [
+      c("taxaCaptacao", "1º aluguel que fica com a Sarto (%)", "numero"),
+      c("taxaRenovacao", "Renovação (% de um aluguel)", "numero"),
+      c("parteSartoRescisoria", "Parte da Sarto na multa rescisória (%)", "numero"),
+      c("rescisoriaPct", "Multa rescisória padrão (% dos aluguéis que faltam)", "numero"),
+      c("repasseDiasUteis", "Repasse em quantos dias úteis", "numero"),
+      c("admMeses", "Vigência do contrato de administração (meses)", "numero"),
+      c("admAvisoDias", "Aviso para não renovar (dias)", "numero"),
+    ],
+  },
+  {
     grupo: "Venda e jurídico",
     campos: [
       c("comissaoVenda", "Comissão (%)", "numero"),

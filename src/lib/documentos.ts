@@ -1,0 +1,224 @@
+import { hoje } from "./datas";
+import { semAcento, soDigitos } from "./formato";
+import { tipoGarantia } from "./locacao";
+import { chavePessoa } from "./pessoas";
+import type { Anexos, Checklist, Contrato, Documento, Pessoa, TipoGarantia } from "./tipos";
+
+/**
+ * Documentos da locação guardados no painel, no lugar da pasta do Drive. A lista do que cada
+ * contrato pede segue o processo de locação da Sarto (locador, imóvel e locatário) e muda com o
+ * caso: pessoa jurídica, tipo de garantia, imóvel mobiliado, imóvel vindo de outra administradora.
+ * Item que não se aplica pode ser dispensado no contrato: o mercado tem exceção para tudo.
+ */
+export type Dono = "proprietario" | "inquilino" | "fiador" | "imovel" | "contrato" | "saida";
+
+export interface ItemDoc {
+  /** dono:tipo, único na lista */
+  id: string;
+  tipo: string;
+  nome: string;
+  dono: Dono;
+  /** "se aplicável": falta não conta como pendência */
+  opcional?: boolean;
+  /** conferido pelos dados do contrato, sem arquivo */
+  dado?: (p: Partes) => boolean;
+}
+
+export const GRUPOS_DOC: Record<Dono, string> = {
+  proprietario: "Proprietário",
+  imovel: "Imóvel",
+  inquilino: "Inquilino",
+  fiador: "Garantia",
+  contrato: "Contrato",
+  saida: "Saída",
+};
+
+/** O que um contrato ou um card do funil precisa ter para montar a lista */
+export interface Partes {
+  contratoId?: string;
+  contratacaoId?: string;
+  imovel: string;
+  proprietario: Pessoa & { pix?: string };
+  inquilino: Pessoa;
+  fiador?: Pessoa;
+  garantia?: string;
+  garantiaTipo?: TipoGarantia;
+  mobiliado?: boolean;
+  adm?: { anterior?: string };
+  renovacoes?: unknown[];
+  status?: Contrato["status"];
+  docsDispensados?: Checklist;
+  /** anexos antigos do checklist do contrato, que também valem */
+  anexos?: Anexos;
+  anexosSaida?: Anexos;
+}
+
+const pj = (p?: Pessoa) => soDigitos(p?.doc ?? "").length === 14;
+const contato = (p?: Pessoa) => !!(p?.tel?.trim() || p?.email?.trim());
+
+function daPessoa(dono: "proprietario" | "inquilino" | "fiador", p?: Pessoa): ItemDoc[] {
+  const it = (tipo: string, nome: string, extra: Partial<ItemDoc> = {}): ItemDoc => ({ id: `${dono}:${tipo}`, tipo, nome, dono, ...extra });
+  const base = pj(p)
+    ? [it("contrato_social", "Contrato social e última alteração"), it("cartao_cnpj", "Cartão CNPJ"), it("identidade", "Documento com foto do representante")]
+    : [
+        it("identidade", "Documento com foto (CNH, ou RG e CPF)"),
+        it("residencia", "Comprovante de residência atualizado"),
+        it("estado_civil", "Certidão de estado civil (se aplicável)", { opcional: true }),
+      ];
+  if (dono === "fiador") return [...base, it("renda", "Comprovantes de renda"), it("matricula_fiador", "Matrícula de um imóvel quitado do fiador")];
+  const contatoItem = it("contato", "E-mail e telefone", { dado: (x) => contato(x[dono]) });
+  if (dono === "proprietario") return [...base, contatoItem, it("pix", "Dados bancários com chave Pix", { dado: (x) => !!x.proprietario.pix?.trim() })];
+  return [
+    ...base,
+    contatoItem,
+    ...(pj(p)
+      ? [it("renda", "Faturamento ou extrato bancário dos últimos 3 meses")]
+      : [
+          it("imposto_renda", "Declaração de imposto de renda do último exercício"),
+          it("renda", "Últimos 3 comprovantes de renda"),
+          it("atividade", "Comprovante de atividade profissional (MEI: contrato social ou extrato)"),
+        ]),
+  ];
+}
+
+const DA_GARANTIA: Partial<Record<TipoGarantia, [string, string]>> = {
+  seguro_fianca: ["apolice_fianca", "Apólice ou certificado do seguro fiança"],
+  fianca_empresa: ["certificado_fianca", "Contrato ou certificado da fiança"],
+  caucao: ["comprovante_caucao", "Comprovante do depósito da caução"],
+  titulo: ["titulo", "Título de capitalização em nome do inquilino"],
+  outra: ["garantia", "Documento da garantia"],
+};
+
+/** A lista do que o contrato (ou o card do funil) precisa ter */
+export function documentosExigidos(p: Partes): ItemDoc[] {
+  const it = (dono: Dono, tipo: string, nome: string, extra: Partial<ItemDoc> = {}): ItemDoc => ({ id: `${dono}:${tipo}`, tipo, nome, dono, ...extra });
+  const g = p.garantiaTipo ?? tipoGarantia({ garantia: p.garantia ?? "" });
+  const garantia: ItemDoc[] =
+    g === "fiador" ? daPessoa("fiador", p.fiador) : g === "sem" ? [] : [it("fiador", ...(DA_GARANTIA[g ?? "outra"] ?? ["garantia", "Documento da garantia"]))];
+  const lista: ItemDoc[] = [
+    ...daPessoa("proprietario", p.proprietario),
+    it("imovel", "matricula", "Matrícula atualizada"),
+    it("imovel", "iptu", "IPTU"),
+    it("imovel", "endereco_imovel", "Comprovante de endereço do imóvel"),
+    ...(p.mobiliado ? [it("imovel", "moveis", "Relação de móveis")] : []),
+    it("imovel", "contrato_adm", "Contrato de administração assinado"),
+    it("imovel", "procuracao", "Procuração do proprietário"),
+    ...(p.adm?.anterior?.trim() ? [it("imovel", "aditivo_adm", "Aditivo do contrato de administração (veio de outra administradora)")] : []),
+    ...daPessoa("inquilino", p.inquilino),
+    ...garantia,
+    it("contrato", "contrato_locacao", "Contrato de locação assinado"),
+    it("contrato", "vistoria_entrada", "Laudo de vistoria de entrada assinado"),
+    it("contrato", "termo_chaves", "Termo de entrega de chaves assinado"),
+    it("contrato", "seguro_incendio", "Apólice do seguro incêndio"),
+    ...(p.renovacoes?.length ? [it("contrato", "renovacao", "Termo de renovação assinado")] : []),
+  ];
+  if (p.status === "encerrando" || p.status === "encerrado")
+    lista.push(
+      it("saida", "aviso_saida", "Aviso de saída por escrito"),
+      it("saida", "vistoria_saida", "Laudo de vistoria de saída"),
+      it("saida", "distrato", "Distrato assinado"),
+      it("saida", "devolucao_chaves", "Termo de devolução das chaves"),
+    );
+  return lista;
+}
+
+/** Todas as chaves de uma pessoa: o CPF/CNPJ (se tiver) e o nome. O nome segura o documento quando o CPF chega depois. */
+export function chavesDe(p?: Pick<Pessoa, "nome" | "doc">): string[] {
+  if (!p || (!p.nome?.trim() && !soDigitos(p.doc ?? ""))) return [];
+  const doc = chavePessoa(p);
+  const nome = chavePessoa({ nome: p.nome });
+  return [...new Set([doc, nome])].filter((k) => k !== "nome:");
+}
+
+const chaveImovel = (imovel: string) => semAcento(imovel).replace(/\s+/g, " ").trim();
+
+/** Anexos antigos do checklist do contrato que contam como documento */
+const ANEXO_ANTIGO: Record<string, [keyof Pick<Partes, "anexos" | "anexosSaida">, string]> = {
+  "contrato:vistoria_entrada": ["anexos", "vistoria"],
+  "contrato:seguro_incendio": ["anexos", "seguro"],
+  "saida:aviso_saida": ["anexosSaida", "aviso"],
+  "saida:vistoria_saida": ["anexosSaida", "vistoria"],
+  "saida:distrato": ["anexosSaida", "distrato"],
+};
+
+const doMesmoCard = (d: Documento, p: Partes) => (!!p.contratoId && d.contratoId === p.contratoId) || (!!p.contratacaoId && d.contratacaoId === p.contratacaoId);
+
+/** O documento serve para este item deste contrato? */
+function serve(d: Documento, item: ItemDoc, p: Partes): boolean {
+  if (d.tipo !== item.tipo) return false;
+  const mesmo = doMesmoCard(d, p);
+  if (item.dono === "proprietario" || item.dono === "inquilino" || item.dono === "fiador") {
+    const chaves = chavesDe(p[item.dono]);
+    return d.pessoas.some((k) => chaves.includes(k)) || (mesmo && d.papel === item.dono);
+  }
+  // matrícula, IPTU e contrato de administração são do imóvel: valem para a próxima locação dele
+  if (item.dono === "imovel") return mesmo || (!!d.imovel && d.imovel === chaveImovel(p.imovel));
+  return mesmo;
+}
+
+type EstadoDoc = "ok" | "vencido" | "falta" | "opcional" | "dispensado";
+export interface SituacaoDoc {
+  item: ItemDoc;
+  estado: EstadoDoc;
+  doc?: Documento;
+  /** anexo antigo do checklist do contrato */
+  anexo?: Anexos[string];
+}
+
+/** Item por item: o que está ok, vencido, faltando ou dispensado */
+export function situacaoDocumentos(p: Partes, docs: Documento[], ref = hoje()): SituacaoDoc[] {
+  return documentosExigidos(p).map((item) => {
+    const achados = docs.filter((d) => serve(d, item, p)).sort((a, b) => (b.arquivo.em ?? "").localeCompare(a.arquivo.em ?? ""));
+    const doc = achados.find((d) => !d.validade || d.validade >= ref) ?? achados[0];
+    const antigo = ANEXO_ANTIGO[item.id];
+    const anexo = antigo ? p[antigo[0]]?.[antigo[1]] : undefined;
+    let estado: EstadoDoc;
+    if (doc && (!doc.validade || doc.validade >= ref)) estado = "ok";
+    else if (anexo) estado = "ok";
+    else if (item.dado?.(p)) estado = "ok";
+    else if (p.docsDispensados?.[item.id]) estado = "dispensado";
+    else if (doc) estado = "vencido";
+    else estado = item.opcional ? "opcional" : "falta";
+    return { item, estado, doc, anexo };
+  });
+}
+
+/** Contagem para a lista de contratos: quantos faltam (vencido conta como falta) */
+export function resumoDocumentos(s: SituacaoDoc[]) {
+  const conta = s.filter((x) => x.estado !== "opcional" && x.estado !== "dispensado");
+  const ok = conta.filter((x) => x.estado === "ok").length;
+  return { ok, total: conta.length, faltam: conta.length - ok, nomes: conta.filter((x) => x.estado !== "ok").map((x) => x.item.nome) };
+}
+
+/** Documento novo ligado a quem ele pertence: a pessoa do item, o imóvel e o contrato ou card */
+export function novoDocumento(item: Pick<ItemDoc, "tipo" | "nome" | "dono">, p: Partes, arquivo: Documento["arquivo"], id: string, validade?: string): Documento {
+  const pessoas =
+    item.dono === "proprietario" || item.dono === "inquilino" || item.dono === "fiador"
+      ? chavesDe(p[item.dono])
+      : item.dono === "imovel"
+        ? chavesDe(p.proprietario)
+        : [...chavesDe(p.proprietario), ...chavesDe(p.inquilino)];
+  return {
+    id,
+    tipo: item.tipo,
+    nome: item.nome,
+    arquivo,
+    pessoas,
+    papel: item.dono,
+    imovel: chaveImovel(p.imovel) || undefined,
+    ...(p.contratoId ? { contratoId: p.contratoId } : {}),
+    ...(p.contratacaoId ? { contratacaoId: p.contratacaoId } : {}),
+    ...(validade ? { validade } : {}),
+    criadoEm: arquivo.em.slice(0, 10),
+  };
+}
+
+/** Todos os documentos de uma pessoa, em qualquer contrato ou card */
+export const documentosDaPessoa = (p: Pick<Pessoa, "nome" | "doc">, docs: Documento[]) => {
+  const chaves = chavesDe(p);
+  return docs.filter((d) => d.pessoas.some((k) => chaves.includes(k)));
+};
+
+/** Ao virar contrato, os documentos do card passam a apontar também para o contrato */
+export const levarParaContrato = (docs: Documento[], contratacaoId: string, contratoId: string) =>
+  docs.filter((d) => d.contratacaoId === contratacaoId && d.contratoId !== contratoId).map((d) => ({ ...d, contratoId }));
