@@ -5,9 +5,9 @@ import { COOKIE_ACESSO, COOKIE_RENOVA, COOKIE_RENOVA_IDADE, expiraEm, loginLigad
 
 /**
  * Abrem sem login: a entrada, o "esqueci minha senha", a chamada da Vercel e o robô do Canal Pro
- * (conferem o próprio segredo) e o envio de erros.
+ * e o aviso do ClickSign (conferem o próprio segredo) e o envio de erros.
  */
-const LIVRES = /^\/(entrar|esqueci|nova-senha|api\/conta\/nova-senha|api\/agendada|api\/canalpro|monitor)(\/|$)/;
+const LIVRES = /^\/(entrar|esqueci|nova-senha|api\/conta\/nova-senha|api\/agendada|api\/canalpro|api\/clicksign\/webhook|monitor)(\/|$)/;
 
 function barrar(req: NextRequest) {
   if (req.nextUrl.pathname.startsWith("/api/")) return Response.json({ erro: "Entre de novo no painel" }, { status: 401 });

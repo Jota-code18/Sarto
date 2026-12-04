@@ -27,6 +27,8 @@ interface CardContrato {
 
 const ASSINANTES_VISTORIA = ["Sarto", "Igor", "Verônica", "Inquilino", "Vistoriador", "Proprietário"];
 const idAssinante = (n: string) => `vist_${semAcento(n)}`;
+/** Os itens "Vistoria assinada: ..." do card, que o ClickSign marca juntos quando o laudo fecha */
+export const ITENS_VISTORIA_ASSINADA = ASSINANTES_VISTORIA.map(idAssinante);
 
 export const ETAPAS_CONTRATO: EtapaContrato[] = [
   { id: "proposta", nome: "Proposta fechada", itens: [{ id: "proposta", nome: "Proposta aceita pelo proprietário" }] },
@@ -232,8 +234,8 @@ export function darParecer<T extends Pick<CardContrato, "pareceres">>(c: T, acei
  * Checklist do contrato a partir do card: documentação já veio completa; vistoria, garantia e
  * chaves entram marcadas só se foram feitas no funil. O que faltar fica para o contrato.
  */
-export function checklistDoContrato(c: ContratacaoLocacao, quem: Feito): Checklist {
-  const check = checklistDoCard(c);
+export function checklistDoContrato(c: ContratacaoLocacao, quem: Feito, doCard: Checklist = checklistDoCard(c)): Checklist {
+  const check = doCard;
   const n: Checklist = { documentos: check.docs_inquilino ?? quem };
   if (vistoriaAssinada(check)) n.vistoria = check.vistoria_feita ?? quem;
   if (check.garantia) n.garantia = check.garantia;

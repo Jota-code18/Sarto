@@ -1,5 +1,5 @@
 import { competencia, type Dia, diasEntre, hoje, maisDias } from "./datas";
-import { alertasContrato, situacao, totalCobranca } from "./locacao";
+import { alertasContrato, intermediacao, situacao, totalCobranca } from "./locacao";
 import type { Base, GrupoRelatorio, Relatorio } from "./relatorioLocacao";
 import type { Contrato, Regras } from "./tipos";
 
@@ -34,7 +34,7 @@ export const valorFatia = (g: Grafico, f: Fatia) => (g.medida === "qtd" ? f.linh
 
 export function graficosLocacao(b: Base, r: Regras, comp: string = competencia(hoje()), ref: Dia = hoje()): Grafico[] {
   const contrato = new Map(b.contratos.map((k) => [k.id, k]));
-  const ativos = b.contratos.filter((k) => k.status !== "encerrado");
+  const ativos = b.contratos.filter((k) => k.status !== "encerrado" && !intermediacao(k));
   const k = (id: string) => contrato.get(id);
   const base = (id: string) => ({ imovel: k(id)?.imovel ?? "Contrato não encontrado", proprietario: k(id)?.proprietario.nome ?? "", inquilino: k(id)?.inquilino.nome ?? "" });
 

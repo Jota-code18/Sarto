@@ -72,10 +72,13 @@ export function acrescimos(c: Cobranca, k: Pick<Contrato, "multaPct" | "jurosMes
  * Uma cobrança por competência até o fim do contrato. Vencido: a primeira é do mês seguinte ao
  * início. Antecipado: a primeira vence no início, na assinatura.
  */
+/** Intermediação: a Sarto só fez a locação. Não gera cobrança, repasse, alerta nem entra nos números da administração. */
+export const intermediacao = (k: Pick<Contrato, "modalidade">) => k.modalidade === "intermediacao";
+
 export function gerarCobrancas(contratos: Contrato[], existentes: Cobranca[], comp: string, id: () => string): Cobranca[] {
   const tem = new Set(existentes.map((c) => `${c.contratoId}|${c.comp}`));
   return contratos
-    .filter((k) => k.status !== "encerrado")
+    .filter((k) => k.status !== "encerrado" && !intermediacao(k))
     .filter((k) => cobra(k, comp))
     .filter((k) => !tem.has(`${k.id}|${comp}`))
     .map((k) => ({

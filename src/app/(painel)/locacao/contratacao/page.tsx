@@ -2,12 +2,14 @@
 import { Plus } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
+import { EnvioClickSign } from "@/componentes/assinatura";
 import { FimDoContrato, Pareceres, PastaDrive } from "@/componentes/contrato";
 import { ChecklistDocumentos } from "@/componentes/documentos";
 import { CAMPOS_PESSOA, Formulario, type GrupoDef } from "@/componentes/formulario";
 import { Kanban, SeletorColuna, useColunas } from "@/componentes/quadro";
 import { autoCertidoes, Botao, Cabecalho, Confirmar, Copiar, Fita, Gaveta, type ItemAuto, Itens, Nota, Selo, Vazio } from "@/componentes/ui";
 import { useParam } from "@/componentes/uso";
+import { comAssinaturas } from "@/lib/assinaturas";
 import { certidoesPadrao, cobrarCertidoes, comCertidoes } from "@/lib/certidoes";
 import {
   atraso,
@@ -226,7 +228,13 @@ export default function FunilContrato() {
           .sort((a, b) => b.em.localeCompare(a.em))
           .map((a) => ({ por: a.por, em: a.em }))[0]
       : undefined;
-  const check = ed ? comCertidoes(checklistDoCard(ed, docsOk), "certidoes", cert) : {};
+  // o que o ClickSign já fez (enviado, assinado, vistoria assinada) entra no checklist sozinho
+  const { check, doClicksign } = ed
+    ? comAssinaturas(
+        comCertidoes(checklistDoCard(ed, docsOk), "certidoes", cert),
+        dados.assinaturas.filter((a) => a.contratacaoId === ed.id),
+      )
+    : { check: {}, doClicksign: [] as string[] };
   const falta = ed ? faltaParaContrato(ed, check) : [];
   const op = ed?.operacao ?? "nova";
   const etapas = etapasDa(op);
@@ -251,6 +259,12 @@ export default function FunilContrato() {
           regra: `O jurídico (${quemPode("parecer")}) aceita ou recusa a documentação no card.`,
         },
         certidoes: autoCertidoes(cert, doss?.id),
+        ...Object.fromEntries(
+          doClicksign.map((id) => [
+            id,
+            { texto: `Marcado pelo ClickSign em ${brHora(check[id]?.em ?? "")}`, regra: "O painel marca quando o envelope sai e quando todos assinam." },
+          ]),
+        ),
         ...(chavesLiberadas(check) ? {} : { chaves: { texto: "Travado: as chaves só saem com o contrato assinado e a vistoria assinada por todos." } }),
       }
     : {};
@@ -344,7 +358,7 @@ export default function FunilContrato() {
       adm: { renovaAuto: true },
       docsDispensados: ed.docsDispensados,
       status: "ativo",
-      checklist: checklistDoContrato(ed, quem),
+      checklist: checklistDoContrato(ed, quem, check),
       saida: {},
       obs: [ed.obs, fx.clausulas && `Cláusulas especiais: ${fx.clausulas}`, ed.drive && `Documentação: ${ed.drive}`].filter(Boolean).join("\n"),
     });
@@ -565,11 +579,13 @@ export default function FunilContrato() {
                   check={check}
                   auto={auto}
                   onMuda={(n) => {
-                    setEd({ ...ed, checklist: Object.fromEntries(Object.entries(n).filter(([k]) => !ITENS_AUTOMATICOS.includes(k))) });
+                    setEd({ ...ed, checklist: Object.fromEntries(Object.entries(n).filter(([k]) => !ITENS_AUTOMATICOS.includes(k) && !doClicksign.includes(k))) });
                   }}
                 />
                 {e.id === "drive" && <PastaDrive link={ed.drive} onLigar={ligarDrive} />}
                 {e.id === "analise" && <Pareceres pareceres={ed.pareceres} onParecer={parecerDo} />}
+                {existe && e.id === "assinatura" && <EnvioClickSign card={ed} doc="contrato" />}
+                {existe && e.id === "vistoria_assinatura" && <EnvioClickSign card={ed} doc="vistoria" />}
               </div>
             ))}
             <Formulario grupos={GRUPOS} valor={ed} onMuda={setEd} />

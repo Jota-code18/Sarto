@@ -40,6 +40,7 @@ import {
   chavesTravadasNoContrato,
   corContrato,
   fimAdministracao,
+  intermediacao,
   modoEncargos,
   multaRescisoria,
   NOMES_GARANTIA,
@@ -63,10 +64,21 @@ const comGarantia =
   (v: Record<string, unknown>) =>
     t.includes(String(v.garantiaTipo ?? ""));
 
-const GRUPOS: GrupoDef[] = [
+const TODOS_GRUPOS: GrupoDef[] = [
   {
     grupo: "Imóvel",
     campos: [
+      {
+        k: "modalidade",
+        nome: "A Sarto",
+        tipo: "opcoes",
+        col: 3,
+        opcoes: [
+          { id: "administracao", nome: "Administra (cobra e repassa)" },
+          { id: "intermediacao", nome: "Só intermediou a locação" },
+        ],
+      },
+      { k: "honorarios", nome: "Honorários da intermediação", tipo: "dinheiro", col: 3, se: (v) => v.modalidade === "intermediacao" },
       { k: "codigo", nome: "Código", col: 2 },
       { k: "imovel", nome: "Imóvel", col: 4, obrigatorio: true },
       { k: "endereco", nome: "Endereço completo", col: 4 },
@@ -79,8 +91,8 @@ const GRUPOS: GrupoDef[] = [
     grupo: "Proprietário",
     campos: [
       ...CAMPOS_PESSOA("proprietario", "Nome", true),
-      { k: "proprietario.pix", nome: "Chave Pix do repasse", col: 4 },
-      { k: "imoveisDoDono", nome: "Imóveis na Sarto", tipo: "numero", col: 2, dica: "3 ou mais usa a taxa reduzida" },
+      { k: "proprietario.pix", nome: "Chave Pix do repasse", col: 4, se: (v) => v.modalidade !== "intermediacao" },
+      { k: "imoveisDoDono", nome: "Imóveis na Sarto", tipo: "numero", col: 2, dica: "3 ou mais usa a taxa reduzida", se: (v) => v.modalidade !== "intermediacao" },
     ],
   },
   {
@@ -201,6 +213,12 @@ const GRUPOS: GrupoDef[] = [
     ],
   },
 ];
+
+/** Na intermediação o proprietário cuida da cobrança e do repasse: somem os campos da administração */
+const SO_ADMINISTRACAO = new Set(["Contrato de administração", "Taxas da Sarto e repasse"]);
+const GRUPOS: GrupoDef[] = TODOS_GRUPOS.map((g) =>
+  SO_ADMINISTRACAO.has(g.grupo) ? { ...g, campos: g.campos.map((c) => ({ ...c, se: (v: Record<string, unknown>) => v.modalidade !== "intermediacao" && (!c.se || c.se(v)) })) } : g,
+);
 
 /** Contrato antigo abre com os campos novos já lidos do que ele tinha */
 const comPadroes = (k: Contrato): Contrato => ({
@@ -430,6 +448,8 @@ export default function Locacao() {
   const [q, setQ] = useState("");
   const [f, setF] = useState<"" | "vermelho" | "amarelo" | "verde">("");
   const [fd, setFd] = useState<"" | "faltando" | "completos">("");
+  // administração (cobra e repassa) ou intermediação (só a locação): cada uma na sua aba
+  const [modo, setModo] = useState<"adm" | "inter">(() => (dados.contratos.some((k) => k.id === pc && intermediacao(k)) ? "inter" : "adm"));
   const [apaga, setApaga] = useState(false);
 
   const novo = (): Contrato => ({
@@ -449,7 +469,7 @@ export default function Locacao() {
     diaVencimento: 10,
     diaRepasse: 15,
     repasseModo: "dias_uteis",
-    adm: { inicio: hoje(), renovaAuto: true },
+    ...(modo === "inter" ? { modalidade: "intermediacao" as const } : { adm: { inicio: hoje(), renovaAuto: true } }),
     rescisoriaModo: "pct_restante",
     inicio: hoje(),
     fim: maisMeses(hoje(), 30),
@@ -470,17 +490,20 @@ export default function Locacao() {
   const linhas = useMemo(
     () =>
       dados.contratos.map((k) => {
-        const al = alertasContrato(k, dados.cobrancas, dados.contasInquilino, regras, hoje(), dados.repasses);
+        // na intermediação o proprietário cuida do resto: sem semáforo da administração
+        const al = intermediacao(k) ? [] : alertasContrato(k, dados.cobrancas, dados.contasInquilino, regras, hoje(), dados.repasses);
         const docs = resumoDocumentos(situacaoDocumentos({ ...k, contratoId: k.id }, dados.documentos));
         return { k, al, cor: corContrato(al), docs };
       }),
     [dados.contratos, dados.cobrancas, dados.contasInquilino, dados.repasses, dados.documentos, regras],
   );
-  const vivos = linhas.filter((l) => l.k.status !== "encerrado");
+  const daAba = linhas.filter((l) => (modo === "inter") === intermediacao(l.k));
+  const nInter = linhas.filter((l) => intermediacao(l.k)).length;
+  const vivos = daAba.filter((l) => l.k.status !== "encerrado");
   const caucoes = dados.contratos.reduce((a, k) => a + caucaoADevolver(k), 0);
   const t = semAcento(q);
-  const lista = linhas
-    .filter((l) => !f || l.cor === f)
+  const lista = daAba
+    .filter((l) => modo === "inter" || !f || l.cor === f)
     .filter((l) => !fd || (fd === "faltando" ? l.docs.faltam > 0 : l.docs.faltam === 0))
     .filter((l) => !t || semAcento(`${l.k.codigo} ${l.k.imovel} ${l.k.inquilino.nome} ${l.k.proprietario.nome}`).includes(t))
     .sort((a, b) => ["vermelho", "amarelo", "verde"].indexOf(a.cor) - ["vermelho", "amarelo", "verde"].indexOf(b.cor));
@@ -608,34 +631,58 @@ export default function Locacao() {
           <Plus size={16} /> Novo contrato
         </Botao>
       </Cabecalho>
-      <Numeros>
-        <Numero
-          valor={vivos.length}
-          nome="Contratos ativos"
-          nota={`${brl(
-            vivos.reduce((a, l) => a + l.k.aluguel, 0),
-            false,
-          )} por mês`}
-        />
-        <Numero valor={vivos.filter((l) => l.cor === "vermelho").length} nome="Para resolver" />
-        <Numero valor={vivos.filter((l) => l.al.some((a) => a.tipo === "reajuste")).length} nome="Reajuste em 45 dias" />
-        <Numero valor={vivos.filter((l) => l.al.some((a) => a.tipo === "seguro" || a.tipo === "garantia" || a.tipo === "fim")).length} nome="Seguro, garantia ou fim" />
-        <Numero valor={vivos.filter((l) => l.docs.faltam > 0).length} nome="Com documento faltando" />
-        {caucoes > 0 && <Numero valor={brl(caucoes, false)} nome="Cauções a devolver" nota="dinheiro dos inquilinos, não é receita" />}
-      </Numeros>
+      <Abas
+        atual={modo}
+        onMuda={setModo}
+        itens={[
+          { id: "adm", nome: "Administração", n: linhas.length - nInter },
+          { id: "inter", nome: "Intermediações", n: nInter },
+        ]}
+      />
+      {modo === "inter" ? (
+        <Numeros>
+          <Numero valor={vivos.length} nome="Intermediações" nota="a Sarto fez a locação; o proprietário cuida do resto" />
+          <Numero
+            valor={brl(
+              vivos.reduce((a, l) => a + (l.k.honorarios ?? 0), 0),
+              false,
+            )}
+            nome="Honorários"
+          />
+          <Numero valor={vivos.filter((l) => l.docs.faltam > 0).length} nome="Com documento faltando" />
+        </Numeros>
+      ) : (
+        <Numeros>
+          <Numero
+            valor={vivos.length}
+            nome="Contratos ativos"
+            nota={`${brl(
+              vivos.reduce((a, l) => a + l.k.aluguel, 0),
+              false,
+            )} por mês`}
+          />
+          <Numero valor={vivos.filter((l) => l.cor === "vermelho").length} nome="Para resolver" />
+          <Numero valor={vivos.filter((l) => l.al.some((a) => a.tipo === "reajuste")).length} nome="Reajuste em 45 dias" />
+          <Numero valor={vivos.filter((l) => l.al.some((a) => a.tipo === "seguro" || a.tipo === "garantia" || a.tipo === "fim")).length} nome="Seguro, garantia ou fim" />
+          <Numero valor={vivos.filter((l) => l.docs.faltam > 0).length} nome="Com documento faltando" />
+          {caucoes > 0 && <Numero valor={brl(caucoes, false)} nome="Cauções a devolver" nota="dinheiro dos inquilinos, não é receita" />}
+        </Numeros>
+      )}
       <div className="mb-4 flex flex-wrap gap-3">
         <Busca valor={q} onMuda={setQ} placeholder="Imóvel, inquilino ou proprietário" />
-        <Escolha
-          rotulo="Semáforo"
-          valor={f}
-          onMuda={setF}
-          opcoes={[
-            { id: "", nome: "Todos" },
-            { id: "vermelho", nome: "Para resolver" },
-            { id: "amarelo", nome: "Atenção" },
-            { id: "verde", nome: "Em dia" },
-          ]}
-        />
+        {modo === "adm" && (
+          <Escolha
+            rotulo="Semáforo"
+            valor={f}
+            onMuda={setF}
+            opcoes={[
+              { id: "", nome: "Todos" },
+              { id: "vermelho", nome: "Para resolver" },
+              { id: "amarelo", nome: "Atenção" },
+              { id: "verde", nome: "Em dia" },
+            ]}
+          />
+        )}
         <Escolha
           rotulo="Documentos"
           valor={fd}
@@ -648,9 +695,53 @@ export default function Locacao() {
         />
       </div>
       {lista.length === 0 ? (
-        <Vazio acao={<Botao onClick={() => abrir(novo(), "dados")}>Cadastrar contrato</Botao>}>
-          Nenhum contrato aqui. Se a planilha da Verônica estiver em Excel, salve como CSV e importe.
-        </Vazio>
+        modo === "inter" ? (
+          <Vazio acao={<Botao onClick={() => abrir(novo(), "dados")}>Cadastrar intermediação</Botao>}>
+            Nenhuma intermediação. Aqui ficam as locações em que a Sarto só fez o contrato e o proprietário cuida da cobrança e do imóvel.
+          </Vazio>
+        ) : (
+          <Vazio acao={<Botao onClick={() => abrir(novo(), "dados")}>Cadastrar contrato</Botao>}>
+            Nenhum contrato aqui. Se a planilha da Verônica estiver em Excel, salve como CSV e importe.
+          </Vazio>
+        )
+      ) : modo === "inter" ? (
+        <Tabela className="md:min-w-[720px]">
+          <thead>
+            <tr>
+              <th>Imóvel</th>
+              <th>Inquilino</th>
+              <th className="n">Aluguel</th>
+              <th className="n">Honorários</th>
+              <th>Vigência</th>
+              <th>Documentos</th>
+            </tr>
+          </thead>
+          <tbody>
+            {lista.map(({ k, docs }) => (
+              <tr key={k.id} className="clica">
+                <td>
+                  <button type="button" className="min-h-11 text-left font-medium hover:underline" onClick={() => abrir(k)}>
+                    {k.imovel}
+                  </button>
+                  <span className="block text-[13px] text-cinza">
+                    {k.codigo}, {k.proprietario.nome}
+                  </span>
+                </td>
+                <td>{k.inquilino.nome}</td>
+                <td className="n">{brl(k.aluguel)}</td>
+                <td className="n">{k.honorarios ? brl(k.honorarios) : "—"}</td>
+                <td>
+                  {br(k.inicio)} a {br(k.fim)}
+                </td>
+                <td>
+                  <button type="button" className="min-h-11 text-left text-[13px] hover:underline" title={docs.nomes.join("\n")} onClick={() => abrir(k, "documentos")}>
+                    {docs.faltam === 0 ? <Selo tom="ok">Completos</Selo> : `Faltam ${docs.faltam}`}
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </Tabela>
       ) : (
         <Tabela className="md:min-w-[900px]">
           <thead>
@@ -756,15 +847,49 @@ export default function Locacao() {
             <Abas
               atual={aba}
               onMuda={setAba}
-              itens={[
-                { id: "visao", nome: "Visão geral" },
-                { id: "documentos", nome: "Documentos" },
-                { id: "contas", nome: "Contas do inquilino" },
-                { id: "dados", nome: "Dados do contrato" },
-                { id: "saida", nome: "Saída" },
-              ]}
+              itens={
+                intermediacao(atual)
+                  ? [
+                      { id: "visao", nome: "Visão geral" },
+                      { id: "documentos", nome: "Documentos" },
+                      { id: "dados", nome: "Dados do contrato" },
+                    ]
+                  : [
+                      { id: "visao", nome: "Visão geral" },
+                      { id: "documentos", nome: "Documentos" },
+                      { id: "contas", nome: "Contas do inquilino" },
+                      { id: "dados", nome: "Dados do contrato" },
+                      { id: "saida", nome: "Saída" },
+                    ]
+              }
             />
-            {aba === "visao" && (
+            {aba === "visao" && intermediacao(atual) && (
+              <div className="space-y-6">
+                <Nota>
+                  Intermediação: a Sarto fez a locação. Cobrança, repasse e manutenção ficam com o proprietário, então este contrato não entra no semáforo, nas cobranças nem nos
+                  relatórios da administração.
+                </Nota>
+                <div className="grid gap-6 sm:grid-cols-2">
+                  <ListaInfo
+                    itens={[
+                      ["Aluguel", brl(atual.aluguel)],
+                      ["Honorários", atual.honorarios ? brl(atual.honorarios) : "a preencher em Dados"],
+                      ["Vigência", `${br(atual.inicio)} a ${br(atual.fim)}`],
+                      ["Garantia", [tipoGarantia(atual) && NOMES_GARANTIA[tipoGarantia(atual) as keyof typeof NOMES_GARANTIA], atual.garantia].filter(Boolean).join(", ")],
+                    ]}
+                  />
+                  <ListaInfo
+                    itens={[
+                      ["Inquilino", atual.inquilino.nome],
+                      ["Contato", mascaraTel(atual.inquilino.tel)],
+                      ["Proprietário", atual.proprietario.nome],
+                      ["Contato", mascaraTel(atual.proprietario.tel)],
+                    ]}
+                  />
+                </div>
+              </div>
+            )}
+            {aba === "visao" && !intermediacao(atual) && (
               <div className="space-y-7">
                 {ver && ver.al.length > 0 && (
                   <ul className="space-y-1.5">
