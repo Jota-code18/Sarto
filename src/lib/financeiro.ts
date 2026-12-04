@@ -126,7 +126,7 @@ export function resultadoDoMes(contas: ContaPagar[], mes: string) {
 
 /** Nem toda conta tem fornecedor: imposto, tarifa e salário se chamam pela descrição ou categoria */
 /** Como a conta aparece no caixa: quem recebe e o que é */
-export const descricaoDaConta = (c: Pick<ContaPagar, "fornecedor" | "descricao" | "categoria">) =>
+const descricaoDaConta = (c: Pick<ContaPagar, "fornecedor" | "descricao" | "categoria">) =>
   [c.fornecedor?.trim(), c.descricao?.trim()].filter(Boolean).join(": ") || c.categoria;
 export const nomeConta = (c: Pick<ContaPagar, "fornecedor" | "descricao" | "categoria">) => c.fornecedor?.trim() || c.descricao?.trim() || c.categoria?.trim() || "Sem nome";
 
@@ -270,7 +270,7 @@ const nomes = (t: string) =>
       .filter((w) => w.length >= 3 && !RUIDO.has(w)),
   );
 /** Quantos nomes da conta (quem recebe, descrição) aparecem na linha do banco */
-export function parecenca(c: Pick<ContaPagar, "fornecedor" | "descricao">, l: Pick<Lancamento, "descricao" | "banco">) {
+function parecenca(c: Pick<ContaPagar, "fornecedor" | "descricao">, l: Pick<Lancamento, "descricao" | "banco">) {
   const daConta = nomes(`${c.fornecedor ?? ""} ${c.descricao ?? ""}`);
   return [...nomes(l.banco ?? l.descricao)].filter((w) => daConta.has(w)).length;
 }
