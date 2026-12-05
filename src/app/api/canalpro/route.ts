@@ -4,6 +4,7 @@ import { guardarRegistro, lerRegistro } from "@/lib/apify";
 import { lerXlsx } from "@/lib/planilha";
 import { validarLeitura } from "@/lib/portais";
 import { faltandoNaLinha } from "@/lib/qualidade";
+import { naoEntrou, pode, quemPede, semPermissao } from "../quem";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
@@ -13,7 +14,7 @@ const recusa = (status: number, erro: string) => Response.json({ erro }, { statu
 
 /**
  * O robô do computador da Sarto manda aqui o que leu no Canal Pro, com a chave CANALPRO_ROBO_TOKEN.
- * A tela lê com o passe do painel. Fica fora do proxy porque o robô não tem passe; cada método confere o seu.
+ * A tela lê com a sessão de quem vê as notas. Fica fora do proxy porque o robô não tem sessão; cada método confere o seu.
  */
 export async function POST(req: Request) {
   const chave = process.env.CANALPRO_ROBO_TOKEN;
@@ -62,8 +63,12 @@ export async function POST(req: Request) {
 }
 
 export async function GET() {
+  // sem contas cadastradas, vale a senha única, se houver; com login, a sessão conferida no Supabase
   const senha = process.env.PAINEL_SENHA;
-  if (senha && !(await passeVale(senha, (await cookies()).get(COOKIE)?.value ?? ""))) return recusa(401, "Entre de novo no painel");
+  const p = await quemPede();
+  if (!p) return naoEntrou();
+  if (!p.login && senha && !(await passeVale(senha, (await cookies()).get(COOKIE)?.value ?? ""))) return recusa(401, "Entre de novo no painel");
+  if (!pode(p, "notas", false)) return semPermissao();
   if (!process.env.APIFY_TOKEN) return Response.json({ leitura: null });
   try {
     return Response.json({ leitura: validarLeituraGuardada(await lerRegistro("canalpro")) });

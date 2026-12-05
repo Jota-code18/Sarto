@@ -369,7 +369,7 @@ export default function Varredura() {
                 </tr>
               </thead>
               <tbody>
-                {lista.slice(0, lim).map((x, i) => {
+                {lista.slice(0, lim).map((x) => {
                   const a = x.principal;
                   return (
                     <Fragment key={x.id}>

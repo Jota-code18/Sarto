@@ -1,15 +1,22 @@
 import { mesmaOrigem } from "@/lib/protecao";
 import { entregou, gastoDoMes, iniciar, iniciarBusca, itens, planoPago, rodadas, rodando, tetoDoMes } from "@/lib/apify";
 import { lerPedido } from "@/lib/varredura";
+import { naoEntrou, pode, quemPede, semPermissao } from "../quem";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-/** Sem senha no painel (decisão da Sarto, issue #59), o gasto fica preso pelo teto do mês e por só aceitar pedido do próprio painel. */
+/**
+ * Varredura dos portais. A sessão é conferida aqui: o proxy só olha a validade escrita no token, e um
+ * token inventado passaria. Lê quem vê os anúncios; dispara quem pode mudá-los (gasta crédito da Apify).
+ */
 const falta = () => [!process.env.APIFY_TOKEN && "APIFY_TOKEN"].filter(Boolean);
 const erro = (e: unknown) => Response.json({ erro: e instanceof Error ? e.message : "Falha na Apify" }, { status: 502 });
 
 export async function GET(req: Request) {
+  const p = await quemPede();
+  if (!p) return naoEntrou();
+  if (!pode(p, "anuncios", false)) return semPermissao();
   const f = falta();
   if (f.length) return Response.json({ ligada: false, falta: f });
   try {
@@ -44,6 +51,9 @@ export async function GET(req: Request) {
 
 export async function POST(req: Request) {
   if (!mesmaOrigem(req)) return Response.json({ erro: "Pedido recusado" }, { status: 403 });
+  const p = await quemPede();
+  if (!p) return naoEntrou();
+  if (!pode(p, "anuncios", true)) return semPermissao();
   if (falta().length) return Response.json({ erro: "Varredura desligada" }, { status: 503 });
   try {
     // corpo vazio: a varredura da cidade; com "pedido": a busca com os filtros da tela
