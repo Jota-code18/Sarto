@@ -1,11 +1,9 @@
 "use client";
 import { ExternalLink, Upload } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { BotaoFavorito, ColarCaptura } from "@/componentes/captura";
 import { Formulario } from "@/componentes/formulario";
 import { Abas, Botao, Busca, Cabecalho, Cartao, Copiar, Escolha, estiloBotao, Gaveta, ListaInfo, Nota, Numero, Numeros, Selo, Vazio } from "@/componentes/ui";
 import { useCarteira, useParam } from "@/componentes/uso";
-import { type Captura, notasDaCaptura } from "@/lib/captura";
 import { br, brHora, hoje } from "@/lib/datas";
 import { baixarArquivo, brl, csv, num, semAcento } from "@/lib/formato";
 import { FAIXAS, type FaixaNota, idNota, juntarNotas, lerNotas, mostrarNota, naFaixa, noUltimoRelatorio, porImovel, type ResumoNota } from "@/lib/notas";
@@ -17,7 +15,18 @@ import { acao, useSarto } from "@/lib/store";
 import type { ImovelSite, NotaPortal } from "@/lib/tipos";
 
 type Item = { cod: string; im: ImovelSite | null; r: ResumoNota | null };
-type Aba = "portais" | "atencao" | "nota" | "preco" | "todos";
+type Aba = "todos" | "fora";
+type Operacao = "" | "venda" | "aluguel" | "ambos";
+type Ordem = "nota" | "notaAlta" | "valor";
+/** situações que pedem correção; "falta:" vem do relatório de qualidade do Canal Pro */
+type Problema = "" | "preco" | "portais" | "alerta" | `falta:${Campo}`;
+const OPERACOES: { id: Operacao; nome: string }[] = [
+  { id: "", nome: "Venda ou locação" },
+  { id: "venda", nome: "Venda" },
+  { id: "aluguel", nome: "Locação" },
+  { id: "ambos", nome: "Venda e locação juntas" },
+];
+const naOperacao = (im: ImovelSite | null | undefined, op: Operacao) => !op || (op === "ambos" ? !!(im?.venda && im?.aluguel) : !!im?.[op]);
 const NOME_PRESENCA: Record<Presenca, string> = {
   publicado: "Publicado",
   bloqueado: "Bloqueado",
@@ -31,7 +40,7 @@ const NOME_PRESENCA: Record<Presenca, string> = {
 
 export default function Carteira() {
   const { dados } = useSarto();
-  const { avisar, registrar, salvar, remover } = acao();
+  const { avisar, registrar, remover } = acao();
   const { carteira, atualizadoEm, carregando, erro } = useCarteira();
   const [canal, setCanal] = useState<LeituraCanal | null>(null);
   useEffect(() => {
@@ -71,14 +80,15 @@ export default function Carteira() {
   const relatorio = useMemo(() => noUltimoRelatorio(dados.notas), [dados.notas]);
   const presenca = useMemo(() => presencaNosPortais(carteira, canal, relatorio), [carteira, canal, relatorio]);
   const problemas = presenca.filter((p) => p.problema).sort((a, b) => Number(b.grave) - Number(a.grave));
-  const pa = useParam("aba") as Aba | null;
-  const [aba, setAba] = useState<Aba>(pa ?? "portais");
+  const pa = useParam("aba");
+  const [aba, setAba] = useState<Aba>(pa === "fora" || pa === "portais" ? "fora" : "todos");
   const [q, setQ] = useState("");
   const [tipo, setTipo] = useState("");
-  const [op, setOp] = useState<"" | "venda" | "aluguel">("");
+  const [op, setOp] = useState<Operacao>("");
   const [faixa, setFaixa] = useState<FaixaNota>("");
   const [classe, setClasse] = useState("");
-  const [falta, setFalta] = useState<"" | Campo>("");
+  const [problema, setProblema] = useState<Problema>("");
+  const [ordem, setOrdem] = useState<Ordem>("nota");
   const [ab, setAb] = useState<Item | null>(null);
   const [lim, setLim] = useState(40);
   const [novo, setNovo] = useState<{ portal: string; nota: number; motivo: string }>({ portal: "Canal Pro", nota: 0, motivo: "" });
@@ -96,29 +106,41 @@ export default function Carteira() {
   const atencao = itens.filter((i) => i.r?.atencao.length);
   const preco = itens.filter((i) => i.im?.precoNoTexto);
   const media = comNota.length ? comNota.reduce((a, i) => a + (i.r?.nota ?? 0), 0) / comNota.length : null;
+  const foraDosPortais = new Map(problemas.map((p) => [p.cod.toUpperCase(), p]));
   const t = semAcento(q);
-  const base: Record<Aba, Item[]> = {
-    portais: [],
-    atencao,
-    nota: [...comNota].sort((a, b) => (a.r?.nota ?? 0) - (b.r?.nota ?? 0)),
-    preco,
-    todos: [...itens].sort((a, b) => (b.im?.venda ?? 0) - (a.im?.venda ?? 0)),
+  const busca = (cod: string, im: ImovelSite | null | undefined) => !t || semAcento(`${cod} ${im?.titulo ?? ""} ${im?.bairro ?? ""} ${im?.cond ?? ""}`).includes(t);
+  const temProblema = (i: Item) =>
+    !problema ||
+    (problema === "preco"
+      ? !!i.im?.precoNoTexto
+      : problema === "portais"
+        ? foraDosPortais.has(i.cod.toUpperCase())
+        : problema === "alerta"
+          ? !!i.r?.atencao.length
+          : !!i.r?.faltando?.includes(problema.slice(6) as Campo));
+  // sem nota fica no fim quando a ordem é pela nota
+  const valorDe = (i: Item) => i.im?.venda ?? i.im?.aluguel ?? 0;
+  const ORDENS: Record<Ordem, (a: Item, b: Item) => number> = {
+    nota: (a, b) => (a.r?.nota ?? 99) - (b.r?.nota ?? 99),
+    notaAlta: (a, b) => (b.r?.nota ?? -1) - (a.r?.nota ?? -1),
+    valor: (a, b) => valorDe(b) - valorDe(a),
   };
-  const lista = base[aba]
+  const lista = itens
     .filter((i) => !tipo || i.im?.tipo === tipo)
-    .filter((i) => !op || i.im?.[op])
+    .filter((i) => naOperacao(i.im, op))
     .filter((i) => naFaixa(i.r?.nota, faixa))
     .filter((i) => !classe || i.r?.classe === classe)
-    .filter((i) => !falta || i.r?.faltando?.includes(falta))
-    .filter((i) => !t || semAcento(`${i.cod} ${i.im?.titulo ?? ""} ${i.im?.bairro ?? ""} ${i.im?.cond ?? ""}`).includes(t));
+    .filter(temProblema)
+    .filter((i) => busca(i.cod, i.im))
+    .sort(ORDENS[ordem]);
   const tipos = [...new Set(carteira.map((c) => c.tipo))].sort();
   // o relatório de qualidade do Canal Pro diz o que falta em cada anúncio
   const comQualidade = itens.filter((i) => i.r?.faltando).map((i) => ({ faltando: i.r?.faltando }));
   const ganhar = ondeGanhar(comQualidade);
   const classes = [...new Set(itens.map((i) => i.r?.classe).filter((c): c is string => !!c))].sort();
   const filtrar = (c: Campo) => {
-    setFalta(c);
-    setAba("nota");
+    setProblema(`falta:${c}`);
+    setAba("todos");
     setLim(40);
   };
 
@@ -128,7 +150,7 @@ export default function Carteira() {
     useSarto.setState({ dados: { ...s.dados, notas: juntarNotas(s.dados.notas, novas) } });
     registrar("Carteira", `recebeu ${novas.length} ${novas.length === 1 ? "nota ou alerta" : "notas ou alertas"} de ${de}`);
     avisar(`${novas.length} ${novas.length === 1 ? "imóvel atualizado" : "imóveis atualizados"}`);
-    setAba(novas.some((n) => n.nota != null) ? "nota" : "atencao");
+    setAba("todos");
   };
   const importar = async (f?: File) => {
     if (!f) return;
@@ -138,30 +160,16 @@ export default function Carteira() {
       avisar("Não consegui abrir o arquivo. Use .xlsx ou .csv.", "erro");
     }
   };
-  const colar = (c: Captura) => {
-    const novas = notasDaCaptura(c, hoje());
-    if (!/jetimob/.test(c.host)) return avisar("Esta captura é de um portal. Cole em Varredura.", "erro");
-    // o que estava em alerta neste portal e não veio agora foi resolvido
-    const portal = novas[0]?.portal;
-    const vivos = new Set(novas.map((n) => n.id));
-    for (const n of notas) if (portal && n.portal === portal && n.motivo && !vivos.has(n.id)) n.nota == null ? remover("notas", n.id) : salvar("notas", { ...n, motivo: "" });
-    guardar(novas, "Jetimob");
-  };
 
   const resumo = [
     `Anúncios para corrigir (${br(hoje())})`,
-    ...(atencao.length
-      ? [
-          "",
-          "Requer atenção no Jetimob:",
-          ...atencao.slice(0, 20).map((i) => `- ${i.cod}${i.im?.bairro ? `, ${i.im.bairro}` : ""}: ${i.r?.atencao.map((a) => a.motivo).join("; ")}`),
-        ]
-      : []),
+    ...(problemas.length ? ["", `Fora dos portais: ${problemas.length}`, ...problemas.slice(0, 15).map((p) => `- ${p.cod}: ${p.problema}${p.fazer ? `. ${p.fazer}` : ""}`)] : []),
     ...(comNota.length
       ? [
           "",
           "Menores notas:",
-          ...base.nota
+          ...[...comNota]
+            .sort(ORDENS.nota)
             .slice(0, 15)
             .map(
               (i) =>
@@ -183,7 +191,7 @@ export default function Carteira() {
     baixarArquivo(
       `carteira-${hoje()}.csv`,
       csv([
-        ["Código", "Nota", "Classificação", "Falta no Canal Pro", "Portal", "Atenção", "Título", "Tipo", "Bairro", "Venda", "Aluguel", "Preço no texto", "Link"],
+        ["Código", "Nota", "Classificação", "Falta no Canal Pro", "Portal", "Atenção", "Nos portais", "Título", "Tipo", "Bairro", "Venda", "Aluguel", "Preço no texto", "Link"],
         ...lista.map((i) => [
           i.cod,
           i.r?.nota ?? "",
@@ -191,6 +199,7 @@ export default function Carteira() {
           i.r?.faltando?.map((c) => CAMPOS[c].nome).join(", ") ?? "",
           i.r?.todas.map((n) => n.portal).join(", "),
           i.r?.atencao.map((a) => a.motivo).join("; "),
+          foraDosPortais.get(i.cod.toUpperCase())?.problema ?? "",
           i.im?.titulo,
           i.im?.tipo,
           i.im?.bairro,
@@ -219,7 +228,6 @@ export default function Carteira() {
             }}
           />
         </label>
-        <ColarCaptura onLer={colar}>Colar alerta do Jetimob</ColarCaptura>
         <Copiar texto={resumo} pequeno={false}>
           Copiar resumo do Igor
         </Copiar>
@@ -232,38 +240,9 @@ export default function Carteira() {
           <Numeros>
             <Numero valor={num(carteira.length)} nome="Imóveis no site" nota={atualizadoEm && `lido em ${brHora(atualizadoEm)}`} />
             <Numero valor={media == null ? "—" : mostrarNota(media)} nome="Nota média" nota={comNota.length ? `${comNota.length} com nota` : "nenhuma nota recebida"} />
-            <Numero valor={atencao.length} nome="Requer atenção" nota="Jetimob e Canal Pro" />
+            <Numero valor={problemas.length} nome="Fora dos portais" nota="bloqueado, sem publicar ou fora do Canal Pro" />
             <Numero valor={preco.length} nome="Preço divergente" nota="texto diferente do cadastro" />
           </Numeros>
-
-          <details className="mb-7 bg-linho" open={notas.length === 0}>
-            <summary className="px-5 py-4 text-[13px] font-semibold uppercase tracking-wide">Como a nota chega aqui</summary>
-            <div className="grid gap-6 px-5 pb-5 lg:grid-cols-2">
-              <div className="text-[13px] leading-relaxed">
-                <h3 className="mb-1 font-semibold">Jetimob: requer atenção</h3>
-                <p>O Jetimob não dá nota por imóvel: nem na API (90 campos, versão 6), nem nas telas. Ele marca o anúncio que requer atenção e diz o motivo, em Portais.</p>
-                <ol className="mt-2 list-decimal space-y-1 pl-5">
-                  <li>Arraste o botão abaixo para a barra de favoritos, uma vez só.</li>
-                  <li>No Jetimob, abra Portais, entre no portal e filtre Requer atenção: Sim.</li>
-                  <li>Clique no favorito, em Copiar para o painel, e depois em Colar alerta do Jetimob.</li>
-                </ol>
-                <div className="mt-3">
-                  <BotaoFavorito />
-                </div>
-              </div>
-              <div className="text-[13px] leading-relaxed">
-                <h3 className="mb-1 font-semibold">Canal Pro: nota de qualidade</h3>
-                <p>
-                  A nota que o ZAP e a OLX usam fica no Canal Pro. O robô do computador da Sarto baixa o relatório de qualidade sozinho. Sem o robô, no Canal Pro abra Desempenho,
-                  Qualidade dos anúncios, clique em Exportar relatório e use Importar nota aqui.
-                </p>
-                <p className="mt-2">
-                  Do relatório vêm a nota, a classificação e o que falta em cada anúncio (endereço, IPTU, fotos, descrição, vídeo, tour). O painel não recalcula a nota: o Canal Pro
-                  dá ponto parcial e não publica a conta. A cada importação o painel guarda a nota anterior e mostra quem subiu e quem caiu.
-                </p>
-              </div>
-            </div>
-          </details>
 
           <Abas
             atual={aba}
@@ -272,71 +251,66 @@ export default function Carteira() {
               setLim(40);
             }}
             itens={[
-              { id: "portais", nome: "Nos portais", n: problemas.length },
-              { id: "atencao", nome: "Requer atenção", n: atencao.length },
-              { id: "nota", nome: "Menor nota primeiro", n: comNota.length },
-              { id: "preco", nome: "Preço divergente", n: preco.length },
-              { id: "todos", nome: "Carteira inteira", n: itens.length },
+              { id: "todos", nome: "Imóveis do site", n: itens.length },
+              { id: "fora", nome: "Fora dos portais", n: problemas.length },
             ]}
           />
           <div className="mb-4 flex flex-wrap gap-3">
             <Busca valor={q} onMuda={setQ} placeholder="Código, bairro ou condomínio" />
             <Escolha rotulo="Tipo" valor={tipo} onMuda={setTipo} opcoes={[{ id: "", nome: "Todos os tipos" }, ...tipos.map((x) => ({ id: x, nome: x }))]} />
-            <Escolha
-              rotulo="Operação"
-              valor={op}
-              onMuda={setOp}
-              opcoes={[
-                { id: "", nome: "Venda e locação" },
-                { id: "venda", nome: "Venda" },
-                { id: "aluguel", nome: "Locação" },
-              ]}
-            />
-            {aba !== "portais" && comNota.length > 0 && (
+            <Escolha rotulo="Operação" valor={op} onMuda={setOp} opcoes={OPERACOES} />
+            {aba === "todos" && (
               <>
-                <Escolha rotulo="Faixa de nota" valor={faixa} onMuda={setFaixa} opcoes={FAIXAS} />
-                {classes.length > 0 && (
-                  <Escolha
-                    rotulo="Classificação"
-                    valor={classe}
-                    onMuda={setClasse}
-                    opcoes={[{ id: "", nome: "Toda classificação" }, ...classes.map((c) => ({ id: c, nome: c }))]}
-                  />
-                )}
-                {comQualidade.length > 0 && (
-                  <Escolha
-                    rotulo="O que falta"
-                    valor={falta}
-                    onMuda={setFalta}
-                    opcoes={[{ id: "" as "" | Campo, nome: "Falte o que faltar" }, ...ORDEM_CAMPOS.map((c) => ({ id: c, nome: `Sem ${CAMPOS[c].nome.toLowerCase()}` }))]}
-                  />
-                )}
+                <Escolha rotulo="Nota" valor={faixa} onMuda={setFaixa} opcoes={FAIXAS} />
+                <Escolha
+                  rotulo="Classificação"
+                  valor={classe}
+                  onMuda={setClasse}
+                  opcoes={[{ id: "", nome: "Qualquer classificação" }, ...classes.map((c) => ({ id: c, nome: c }))]}
+                />
+                <Escolha
+                  rotulo="Problema"
+                  valor={problema}
+                  onMuda={setProblema}
+                  opcoes={[
+                    { id: "" as Problema, nome: "Com ou sem problema" },
+                    { id: "preco", nome: `Preço divergente (${preco.length})` },
+                    { id: "portais", nome: `Fora dos portais (${problemas.length})` },
+                    ...(atencao.length ? [{ id: "alerta" as Problema, nome: `Alerta do portal (${atencao.length})` }] : []),
+                    ...ORDEM_CAMPOS.map((c) => ({ id: `falta:${c}` as Problema, nome: `Sem ${CAMPOS[c].nome.toLowerCase()}` })),
+                  ]}
+                />
+                <Escolha
+                  rotulo="Ordem"
+                  valor={ordem}
+                  onMuda={setOrdem}
+                  opcoes={[
+                    { id: "nota" as Ordem, nome: "Menor nota primeiro" },
+                    { id: "notaAlta", nome: "Maior nota primeiro" },
+                    { id: "valor", nome: "Maior valor primeiro" },
+                  ]}
+                />
               </>
             )}
             <Botao onClick={exportar}>Exportar</Botao>
           </div>
 
-          {aba !== "portais" && ganhar.length > 0 && <OndeGanhar itens={ganhar} total={comQualidade.length} atual={falta} onEscolhe={filtrar} />}
+          {aba === "todos" && ganhar.length > 0 && (
+            <OndeGanhar itens={ganhar} total={comQualidade.length} atual={problema.startsWith("falta:") ? problema.slice(6) : ""} onEscolhe={filtrar} />
+          )}
 
-          {aba === "portais" ? (
+          {aba === "fora" ? (
             <NosPortais
               linhas={problemas
-                .filter((p) => !t || semAcento(`${p.cod} ${p.im?.titulo ?? ""} ${p.im?.bairro ?? ""} ${p.im?.cond ?? ""}`).includes(t))
-                .filter((p) => !tipo || p.im?.tipo === tipo)}
+                .filter((p) => busca(p.cod, p.im))
+                .filter((p) => !tipo || p.im?.tipo === tipo)
+                .filter((p) => naOperacao(p.im, op))}
               todas={presenca}
               canal={canal}
               relatorioEm={relatorio.size ? dados.notas.find((n) => n.faltando && relatorio.has(n.cod.toUpperCase()))?.em : undefined}
             />
           ) : lista.length === 0 ? (
-            <Vazio>
-              {faixa || classe || falta
-                ? "Nenhum imóvel com esse filtro de nota."
-                : aba === "atencao"
-                  ? "Nenhum alerta do Jetimob colado ainda."
-                  : aba === "nota"
-                    ? "Nenhuma nota recebida. Importe o relatório de qualidade do Canal Pro."
-                    : "Nenhum imóvel com esse filtro."}
-            </Vazio>
+            <Vazio>{itens.length ? "Nenhum imóvel com esse filtro." : "Nenhum imóvel lido do site ainda. A leitura roda todo dia de manhã."}</Vazio>
           ) : (
             <ul className="divide-y divide-linha border-y border-linha">
               {lista.slice(0, lim).map((i) => (
@@ -365,7 +339,10 @@ export default function Carteira() {
                           ))}
                         </span>
                       )}
-                      {aba === "preco" && i.im?.precoNoTexto && (
+                      {foraDosPortais.has(i.cod.toUpperCase()) && (
+                        <span className="mt-0.5 block truncate text-[13px] text-erro">{foraDosPortais.get(i.cod.toUpperCase())?.problema}</span>
+                      )}
+                      {i.im?.precoNoTexto && (
                         <span className="mt-0.5 block truncate text-[13px] text-erro">
                           Cadastro {brl(i.im.venda ?? i.im.aluguel, false)}, texto {brl(i.im.precoNoTexto, false)}
                         </span>

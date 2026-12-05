@@ -3,7 +3,7 @@ import { anunciosDaCaptura, CODIGO_FAVORITO, favorito, lerCaptura, notasDaCaptur
 import { juntarNotas, lerNotas, porImovel } from "./notas";
 import { REGRAS } from "./regras";
 import type { ImovelSite } from "./tipos";
-import { type Bruto, custoApify, lerPedido, mesclar, melhorContato, montarGrupos, normalizar, precoM2, urlOlx } from "./varredura";
+import { type Bruto, chaveDoPedido, custoApify, entradaZap, lerPedido, mesclar, melhorContato, montarGrupos, normalizar, precoM2, urlOlx } from "./varredura";
 
 const REF = "2026-11-25";
 // textos reais dos cartões, copiados das páginas de busca em 25/11/2026
@@ -478,5 +478,46 @@ describe("busca pedida pela tela", () => {
     expect(u.searchParams.get("ps")).toBe("300000");
     expect(u.searchParams.get("pe")).toBe("800000");
     expect(new URL(urlOlx({ negocio: "aluguel" })).search).toBe("?sf=1");
+  });
+  it("aceita portais, quartos e área, e descarta o que não conhece", () => {
+    expect(lerPedido({ negocio: "venda", portais: ["zap", "facebook", "olx", "zap"], quartos: 9, areaMin: 200, areaMax: 100 })).toEqual({
+      negocio: "venda",
+      portais: ["olx", "zap"],
+      quartos: 4,
+      areaMin: 200,
+    });
+    expect(lerPedido({ negocio: "venda", portais: "zap", quartos: 0 })).toEqual({ negocio: "venda" });
+  });
+  it("leva área e quartos à OLX", () => {
+    const u = new URL(urlOlx({ negocio: "venda", quartos: 3, areaMin: 150, areaMax: 400 }));
+    expect([u.searchParams.get("ros"), u.searchParams.get("ss"), u.searchParams.get("se")]).toEqual(["3", "150", "400"]);
+  });
+  it("leva os filtros ao ZAP e ao Viva Real", () => {
+    expect(entradaZap({ negocio: "aluguel", modelo: "Casa em condomínio", bairro: "Jundiaí", min: 3000, quartos: 3, areaMax: 300 }, 500)).toEqual({
+      deal_type: "rent",
+      location: "Jundiaí, Anápolis",
+      sort: "MOST_RECENT",
+      limit: 500,
+      maximize_coverage: false,
+      property_type: ["gated_house"],
+      min_bedroom: "3",
+      min_price: 3000,
+      max_sqm: 300,
+    });
+    expect(entradaZap({ negocio: "venda" }, 100)).toMatchObject({ deal_type: "sale", location: "Anápolis" });
+    expect(entradaZap({ negocio: "venda" }, 100)).not.toHaveProperty("property_type");
+  });
+  it("a mesma busca dá a mesma chave, na ordem que for; filtro diferente, chave diferente", () => {
+    const a = chaveDoPedido({ negocio: "venda", modelo: "Casa", max: 900000, portais: ["zap", "olx"] });
+    expect(chaveDoPedido({ portais: ["olx", "zap"], max: 900000, modelo: "Casa", negocio: "venda" })).toBe(a);
+    expect(chaveDoPedido({ negocio: "venda", modelo: "Casa", max: 900001, portais: ["zap", "olx"] })).not.toBe(a);
+    expect(chaveDoPedido({ negocio: "venda", modelo: "Casa", max: 900000 })).not.toBe(a);
+  });
+  it("guarda a busca que trouxe o anúncio e não a troca quando ele volta", () => {
+    const um = mesclar([], [bruto()], "Anápolis", REF, "rodada-1").lista;
+    expect(um[0].rodada).toBe("rodada-1");
+    const dois = mesclar(um, [bruto(), bruto({ url: "https://x/y-id-8888888/" })], "Anápolis", REF, "rodada-2");
+    expect(dois.novos).toBe(1);
+    expect(dois.lista.map((a) => a.rodada).sort()).toEqual(["rodada-1", "rodada-2"]);
   });
 });

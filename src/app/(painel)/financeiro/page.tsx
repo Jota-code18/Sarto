@@ -30,21 +30,23 @@ import { apagarAnexos } from "@/lib/arquivos";
 import { br, brComp, brCompLongo, brHora, competencia, diaNoMes, hoje, maisComp, maisDias, prazo } from "@/lib/datas";
 import { categorizar, lerExtratoCsv, lerOfx } from "@/lib/extrato";
 import {
-  aDescontar,
   acompanharLancamento,
+  aDescontar,
   adiantamentosEmAberto,
   aplicarPar,
   type Baixa,
-  CENTROS,
-  CONTA_PADRAO,
-  CONTAS_BANCARIAS,
   categoriasSugeridas,
-  DESCONTAR_DE,
   centroDe,
+  CENTROS,
   competenciaDe,
   conferirExtrato,
+  CONTA_PADRAO,
+  CONTAS_BANCARIAS,
   corrigirPagamento,
+  DESCONTAR_DE,
   descontarAdiantamentos,
+  excluirConta,
+  excluirLancamento,
   FORMAS,
   FORMAS_RECEBER,
   nomeConta,
@@ -52,18 +54,18 @@ import {
   pagaComAtraso,
   parcelar,
   podeQuitar,
-  type QuemE,
   QUEM_E,
+  type QuemE,
   quemPelaCategoria,
   quitar,
   REPETE,
   repeteDe,
-  resumoContas,
   resultadoDoMes,
+  resumoContas,
   resumoPorVinculo,
+  secaoDe,
   SECOES,
   type Situacao,
-  secaoDe,
   situacaoConta,
   tipoDe,
   totalDaBaixa,
@@ -149,6 +151,7 @@ export default function Financeiro() {
   const [cp, setCp] = useState<Edicao | null>(null);
   const [la, setLa] = useState<(Lancamento & { sai: boolean }) | null>(null);
   const [apaga, setApaga] = useState(false);
+  const [apagaLa, setApagaLa] = useState(false);
   const [bx, setBx] = useState<EmBaixa | null>(null);
   const [contaExtrato, setContaExtrato] = useState("");
 
@@ -1260,14 +1263,8 @@ export default function Financeiro() {
         rodape={
           la && (
             <>
-              {dados.lancamentos.some((l) => l.id === la.id) && la.origem !== "extrato" && (
-                <Botao
-                  tom="texto"
-                  onClick={() => {
-                    remover("lancamentos", la.id);
-                    setLa(null);
-                  }}
-                >
+              {dados.lancamentos.some((l) => l.id === la.id) && (
+                <Botao tom="texto" onClick={() => setApagaLa(true)}>
                   Excluir
                 </Botao>
               )}
@@ -1384,16 +1381,41 @@ export default function Financeiro() {
       <Confirmar
         aberta={apaga}
         titulo="Excluir esta conta?"
-        texto="Ela sai das contas, com os documentos anexados. Pagamentos já lançados continuam."
+        texto="Ela sai das contas e do caixa, com os documentos anexados. Se já foi conferida com o extrato, a linha do banco volta para No extrato sem conta."
         sim="Excluir conta"
         onNao={() => setApaga(false)}
         onSim={() => {
           if (cp) {
+            const r = excluirConta(cp, dados.lancamentos);
             apagarAnexos(cp.anexos);
             remover("contasPagar", cp.id);
+            for (const id of r.remover) remover("lancamentos", id);
+            if (r.soltar.length) varios("lancamentos", r.soltar);
+            registrar("Financeiro", `excluiu a conta ${nomeConta(cp)}`);
           }
           setApaga(false);
           setCp(null);
+        }}
+      />
+      <Confirmar
+        aberta={apagaLa}
+        titulo="Excluir este lançamento?"
+        texto={
+          la?.origem === "extrato"
+            ? "Ele veio do extrato do banco. Sai do caixa e da conferência; se importar o mesmo extrato de novo, ele volta."
+            : "Ele sai do caixa. A conta ligada a ele, se houver, continua."
+        }
+        sim="Excluir lançamento"
+        onNao={() => setApagaLa(false)}
+        onSim={() => {
+          if (la) {
+            remover("lancamentos", la.id);
+            const soltas = excluirLancamento(la, dados.contasPagar);
+            if (soltas.length) varios("contasPagar", soltas);
+            registrar("Financeiro", `excluiu o lançamento ${la.descricao}`);
+          }
+          setApagaLa(false);
+          setLa(null);
         }}
       />
     </>

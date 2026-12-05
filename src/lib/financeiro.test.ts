@@ -12,6 +12,8 @@ import {
   corrigirPagamento,
   descontarAdiantamentos,
   ehTransitoria,
+  excluirConta,
+  excluirLancamento,
   grupoDe,
   nomeConta,
   nomeParaDescontar,
@@ -112,6 +114,25 @@ describe("financeiro", () => {
     expect(r.conta.conferidaCom).toBe("e1");
     expect(r.extrato).toMatchObject({ contaId: "c1", categoria: "Energia", secao: "locacao" });
     expect(r.remover).toBe("m1");
+  });
+
+  it("excluir a conta tira o lançamento do painel e solta a linha do extrato", () => {
+    const manual: Lancamento = { ...ext({ id: "m1", contaId: "c1" }), origem: "manual" };
+    const banco = ext({ id: "e1", contaId: "c1", descricao: "Fornecedor: Conta de luz", banco: "PIX ENVIADO" });
+    const r = excluirConta(conta(), [manual, banco, ext({ id: "e2" })]);
+    expect(r.remover).toEqual(["m1"]);
+    expect(r.soltar).toHaveLength(1);
+    expect(r.soltar[0]).toMatchObject({ id: "e1", descricao: "PIX ENVIADO" });
+    expect(r.soltar[0]).not.toHaveProperty("contaId");
+    // solta, a linha volta para a conferência como "no extrato sem conta"
+    expect(conferirExtrato([], r.soltar, "geral").soNoExtrato.map((l) => l.id)).toEqual(["e1"]);
+  });
+
+  it("excluir o lançamento conferido devolve a conta à conferência", () => {
+    const contas = [conta({ pagoEm: "2026-11-10", conferidaCom: "e1" }), conta({ id: "c2", conferidaCom: "e9" })];
+    const r = excluirLancamento({ id: "e1" }, contas);
+    expect(r.map((c) => c.id)).toEqual(["c1"]);
+    expect(r[0]).not.toHaveProperty("conferidaCom");
   });
 
   it("conferir com o extrato mantém a descrição da Sarto e guarda o texto do banco à parte", () => {

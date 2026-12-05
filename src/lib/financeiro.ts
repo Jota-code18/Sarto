@@ -337,6 +337,23 @@ export function aplicarPar(p: Par): { conta: ContaPagar; extrato: Lancamento; re
   };
 }
 
+/**
+ * Excluir é excluir: a conta sai e leva o lançamento que o painel fez para ela. A linha do extrato
+ * é dinheiro que passou no banco: fica, solta da conta e com o texto do banco, em "No extrato sem conta".
+ */
+export function excluirConta(c: Pick<ContaPagar, "id">, lancamentos: Lancamento[]): { remover: string[]; soltar: Lancamento[] } {
+  const dela = lancamentos.filter((l) => l.contaId === c.id);
+  return {
+    remover: dela.filter((l) => l.origem !== "extrato").map((l) => l.id),
+    soltar: dela.filter((l) => l.origem === "extrato").map(({ contaId, ...l }) => ({ ...l, descricao: l.banco ?? l.descricao })),
+  };
+}
+
+/** Lançamento excluído: a conta que tinha sido conferida com ele volta para a conferência */
+export function excluirLancamento(l: Pick<Lancamento, "id">, contas: ContaPagar[]): ContaPagar[] {
+  return contas.filter((c) => c.conferidaCom === l.id).map(({ conferidaCom, ...c }) => c);
+}
+
 /** Total pago a cada fornecedor do cadastro, pelo id ou, nas contas antigas, pelo nome */
 export function pagoPorPessoa(contas: ContaPagar[], pessoa: { id: string; nome: string }, desde: Dia) {
   return contas
