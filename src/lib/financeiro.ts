@@ -158,18 +158,23 @@ export function situacaoConta(c: ContaPagar, ref: Dia): Situacao {
   return c.vencimento < ref ? "atrasada" : "pendente";
 }
 
-/** Os cartões do topo: a receber e a pagar com o vencido, os próximos 7 dias e o de hoje */
-export function resumoContas(contas: ContaPagar[], ref: Dia) {
+/**
+ * Os cartões do topo. A receber e a pagar somam só as contas do mês escolhido (pelo mês de
+ * referência): as vezes futuras de uma conta fixa ficam nos meses delas. O vencido vale para
+ * qualquer mês, para nada atrasado sumir. Próximos 7 dias e hoje contam do dia de hoje.
+ */
+export function resumoContas(contas: ContaPagar[], ref: Dia, mes = ref.slice(0, 7)) {
   const abertas = contas.filter((c) => !c.pagoEm);
   const soma = (xs: ContaPagar[]) => xs.reduce((a, c) => a + c.valor, 0);
   const de = (t: "pagar" | "receber") => abertas.filter((c) => tipoDe(c) === t);
+  const doMes = (t: "pagar" | "receber") => de(t).filter((c) => competenciaDe(c) === mes);
   const vencidas = (xs: ContaPagar[]) => xs.filter((c) => c.vencimento < ref);
   const ate7 = maisDias(ref, 7);
   const semana = (t: "pagar" | "receber") => de(t).filter((c) => c.vencimento >= ref && c.vencimento <= ate7);
   const dia = (t: "pagar" | "receber") => de(t).filter((c) => c.vencimento === ref);
   return {
-    receber: { total: soma(de("receber")), vencido: soma(vencidas(de("receber"))), nVencido: vencidas(de("receber")).length },
-    pagar: { total: soma(de("pagar")), vencido: soma(vencidas(de("pagar"))), nVencido: vencidas(de("pagar")).length },
+    receber: { total: soma(doMes("receber")), vencido: soma(vencidas(de("receber"))), nVencido: vencidas(de("receber")).length },
+    pagar: { total: soma(doMes("pagar")), vencido: soma(vencidas(de("pagar"))), nVencido: vencidas(de("pagar")).length },
     semana: { entra: soma(semana("receber")), sai: soma(semana("pagar")), ate: ate7 },
     hoje: { receber: soma(dia("receber")), pagar: soma(dia("pagar")) },
   };
