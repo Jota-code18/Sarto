@@ -10,7 +10,7 @@ import type { Custo } from "@/lib/tipos";
 
 const MODULOS = ["IA", "WhatsApp", "Certidões", "Coleta dos portais", "Asaas", "Servidor e banco", "Claude da equipe", "Outros"];
 const INTEG: { nome: string; faz: string; st: "pronta" | "manual" | "espera"; falta: string }[] = [
-  { nome: "Site da Sarto", faz: "Carteira e preço divergente, toda segunda", st: "pronta", falta: "" },
+  { nome: "Site da Sarto", faz: "Carteira e preço divergente, todo dia", st: "pronta", falta: "" },
   { nome: "Banco Central", faz: "IGP-M, IPCA e INPC para reajuste", st: "pronta", falta: "" },
   { nome: "ViaCEP", faz: "Endereço pelo CEP", st: "pronta", falta: "" },
   { nome: "DJEN", faz: "Publicações judiciais por nome", st: "pronta", falta: "" },

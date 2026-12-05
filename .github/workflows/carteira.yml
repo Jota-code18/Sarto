@@ -1,8 +1,8 @@
 name: Atualizar carteira
-# Toda segunda às 5h (Brasília), antes da reunião das 9h. Também roda na mão.
+# Todo dia às 5h (Brasília). Também roda na mão.
 on:
   schedule:
-    - cron: "0 8 * * 1"
+    - cron: "0 8 * * *"
   workflow_dispatch:
 permissions:
   contents: write
