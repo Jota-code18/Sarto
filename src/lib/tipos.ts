@@ -158,6 +158,8 @@ export interface Anuncio {
   negocio?: "venda" | "aluguel";
   publicadoEm?: Dia;
   primeiraVez: Dia;
+  /** a varredura (rodada da Apify) que trouxe o anúncio pela primeira vez */
+  rodada?: string;
   vistoEm: Dia;
   status: "abordar" | "contatado" | "captado" | "descartado";
   obs: string;

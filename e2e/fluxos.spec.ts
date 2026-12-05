@@ -167,11 +167,13 @@ test.describe("robô do Canal Pro", () => {
     expect(await ok.json()).toEqual({ ok: true, anuncios: 1, qualidade: 1 });
     await entrar(page);
     await page.goto(`${COM_SENHA}/carteira`);
+    // o bloqueado aparece em Fora dos portais e, na lista de todos, com o que falta
+    await page.getByRole("tab", { name: /Fora dos portais/ }).click();
     await expect(page.getByText(/feita pelo robô/)).toBeVisible({ timeout: 20000 });
     await page.getByPlaceholder("Código, bairro ou condomínio").fill("TS1002");
     await expect(page.getByText("Cód. TS1002").first()).toBeVisible();
     await expect(page.getByText(/feita pelo robô do computador da Sarto/)).toBeVisible();
-    await page.getByRole("tab", { name: /Menor nota/ }).click();
+    await page.getByRole("tab", { name: /Imóveis do site/ }).click();
     await expect(page.getByText("sem vídeo", { exact: true })).toBeVisible();
   });
 });
@@ -192,13 +194,20 @@ test.describe("nota do Canal Pro", () => {
     });
     await expect(page.getByRole("region", { name: "Onde ganhar nota" })).toBeVisible();
     await expect(page.getByText("Imóvel TS2002")).toBeVisible();
-    await page.getByLabel("Faixa de nota").selectOption("abaixo8");
+    await page.getByLabel("Nota", { exact: true }).selectOption("abaixo8");
     await expect(page.getByText("Imóvel TS2002")).toBeHidden();
     await page.getByText("Imóvel TS2001").click();
     await expect(page.getByText("Como melhorar no Canal Pro")).toBeVisible();
     await expect(page.getByText("Incluir mais fotos.").last()).toBeVisible();
     await page.keyboard.press("Escape");
-    await page.getByRole("tab", { name: /Nos portais/ }).click();
+    // o filtro de problema junta o que falta no Canal Pro
+    await page.getByLabel("Nota", { exact: true }).selectOption("");
+    await page.getByLabel("Problema").selectOption("falta:imagem");
+    await expect(page.getByText("Imóvel TS2001")).toBeVisible();
+    await expect(page.getByText("Imóvel TS2002")).toBeHidden();
+    await expect(page.getByText("Como a nota chega aqui")).toHaveCount(0);
+    await expect(page.getByRole("tab", { name: /Requer atenção/ })).toHaveCount(0);
+    await page.getByRole("tab", { name: /Fora dos portais/ }).click();
     await expect(page.getByText(/Pelo relatório de qualidade importado em/)).toBeVisible();
   });
 });
@@ -594,6 +603,8 @@ test.describe("financeiro: pago pela Sarto, a descontar depois (issue #98)", () 
     await comExemplos(page, "socios", (d) => {
       d.contasPagar = [];
       d.lancamentos = [];
+      // o Início mostra 14 pendências: com um contrato só, os alertas dos outros não escondem o lembrete
+      d.contratos = d.contratos.slice(0, 1);
       const k = d.contratos[0];
       dono = k.proprietario.nome;
       contrato = `${k.codigo} ${k.imovel}`;

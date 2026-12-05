@@ -8,17 +8,31 @@ import type { Anuncio, ImovelSite, Regras } from "./tipos";
 /** Modelos de imóvel que a busca entende; o texto vai na pesquisa do portal */
 export const MODELOS = ["Casa", "Casa em condomínio", "Sobrado", "Apartamento", "Cobertura", "Lote", "Comercial", "Rural"] as const;
 
+/** Portais que a busca pedida pela tela alcança */
+export const PORTAIS_BUSCA = [
+  { id: "olx", nome: "OLX" },
+  { id: "zap", nome: "ZAP Imóveis" },
+  { id: "vivareal", nome: "Viva Real" },
+] as const;
+export type PortalBusca = (typeof PORTAIS_BUSCA)[number]["id"];
+
 /** Busca pedida pela tela: quem usa escolhe o que puxar dos portais */
 export interface PedidoBusca {
   negocio: "venda" | "aluguel";
+  /** sem a lista, todos os portais que o plano alcança */
+  portais?: PortalBusca[];
   modelo?: string;
   empreendimento?: string;
   bairro?: string;
   min?: number;
   max?: number;
+  /** quartos, no mínimo (4 = 4 ou mais) */
+  quartos?: number;
+  areaMin?: number;
+  areaMax?: number;
 }
 
-const valor = (x: unknown) => (typeof x === "number" && Number.isFinite(x) && x > 0 ? Math.min(Math.round(x), 1e9) : undefined);
+const valor = (x: unknown, teto = 1e9) => (typeof x === "number" && Number.isFinite(x) && x > 0 ? Math.min(Math.round(x), teto) : undefined);
 /** Aceita só os campos esperados, de tamanho limitado; o resto é descartado */
 export function lerPedido(x: unknown): PedidoBusca | null {
   if (!x || typeof x !== "object") return null;
@@ -30,29 +44,79 @@ export function lerPedido(x: unknown): PedidoBusca | null {
     typeof o.bairro === "string"
       ? o.bairro
           .replace(/[^\p{L}\p{N} ]/gu, "")
+          .replace(/\s+/g, " ")
           .trim()
           .slice(0, 40)
       : "";
+  const portais = Array.isArray(o.portais) ? PORTAIS_BUSCA.map((p) => p.id).filter((id) => (o.portais as unknown[]).includes(id)) : [];
   const min = valor(o.min);
   const max = valor(o.max);
+  const quartos = valor(o.quartos, 4);
+  const areaMin = valor(o.areaMin, 1e6);
+  const areaMax = valor(o.areaMax, 1e6);
   return {
     negocio: o.negocio,
+    ...(portais.length ? { portais } : {}),
     ...(modelo ? { modelo } : {}),
     ...(empreendimento ? { empreendimento } : {}),
     ...(bairro ? { bairro } : {}),
     ...(min ? { min } : {}),
     ...(max && (!min || max >= min) ? { max } : {}),
+    ...(quartos ? { quartos } : {}),
+    ...(areaMin ? { areaMin } : {}),
+    ...(areaMax && (!areaMin || areaMax >= areaMin) ? { areaMax } : {}),
   };
 }
 
-/** Endereço da busca na OLX de Anápolis: texto (modelo, empreendimento, bairro) e faixa de preço */
+/** A mesma busca, com os filtros em qualquer ordem, dá a mesma chave: serve para não repetir a busca */
+export function chaveDoPedido(p: PedidoBusca): string {
+  const { portais, ...resto } = p;
+  const campos = Object.entries(resto)
+    .filter(([, v]) => v !== undefined && v !== "")
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([k, v]) => `${k}=${semAcento(String(v))}`);
+  return [...campos, `portais=${[...(portais ?? [])].sort().join("+") || "todos"}`].join("&");
+}
+
+/** Endereço da busca na OLX de Anápolis: texto (modelo, empreendimento, bairro), preço, área e quartos */
 export function urlOlx(p: PedidoBusca): string {
   const termo = [p.modelo, EMPREENDIMENTOS.find((e) => e.nome === p.empreendimento)?.busca, p.bairro].filter(Boolean).join(" ").toLowerCase();
   const q = new URLSearchParams({ sf: "1" });
   if (termo) q.set("q", termo);
   if (p.min) q.set("ps", String(p.min));
   if (p.max) q.set("pe", String(p.max));
+  if (p.areaMin) q.set("ss", String(p.areaMin));
+  if (p.areaMax) q.set("se", String(p.areaMax));
+  if (p.quartos) q.set("ros", String(p.quartos));
   return `https://www.olx.com.br/imoveis/${p.negocio}/estado-go/anapolis?${q}`;
+}
+
+/** Tipos que o ZAP e o Viva Real entendem, para cada modelo do painel */
+const TIPOS_GRUPO_ZAP: Record<string, string[]> = {
+  Casa: ["house", "villa_house"],
+  "Casa em condomínio": ["gated_house"],
+  Sobrado: ["townhouse"],
+  Apartamento: ["apartment", "studio", "kitnet", "flat", "loft"],
+  Cobertura: ["penthouse"],
+  Lote: ["residential_land"],
+  Comercial: ["store", "office", "commercial_house", "corporate_floor", "building", "commercial_land", "storage"],
+  Rural: ["farm"],
+};
+/** Entrada do coletor do ZAP e do Viva Real (mesmo autor, mesmos campos) para a busca da tela */
+export function entradaZap(p: PedidoBusca, limite: number) {
+  return {
+    deal_type: p.negocio === "aluguel" ? "rent" : "sale",
+    location: p.bairro ? `${p.bairro}, Anápolis` : "Anápolis",
+    sort: "MOST_RECENT",
+    limit: limite,
+    maximize_coverage: false,
+    ...(p.modelo && TIPOS_GRUPO_ZAP[p.modelo] ? { property_type: TIPOS_GRUPO_ZAP[p.modelo] } : {}),
+    ...(p.quartos ? { min_bedroom: String(p.quartos) } : {}),
+    ...(p.min ? { min_price: p.min } : {}),
+    ...(p.max ? { max_price: p.max } : {}),
+    ...(p.areaMin ? { min_sqm: p.areaMin } : {}),
+    ...(p.areaMax ? { max_sqm: p.areaMax } : {}),
+  };
 }
 
 /** Anúncio recém-lido, antes de entrar no acompanhamento */
@@ -245,7 +309,8 @@ export interface Resultado {
 }
 
 /** Junta uma coleta: anúncio conhecido mantém situação e observação; preço menor vira sinal */
-export function mesclar(atuais: Anuncio[], brutos: Bruto[], cidade: string, ref: Dia = hoje()): Resultado {
+/** `rodada`: a busca que trouxe a coleta. Anúncio que já tinha vindo fica com a rodada em que chegou. */
+export function mesclar(atuais: Anuncio[], brutos: Bruto[], cidade: string, ref: Dia = hoje(), rodada?: string): Resultado {
   const m = new Map(atuais.map((a) => [chaveAnuncio(a), a]));
   const r: Resultado = { lista: [], novos: 0, baixaram: 0, iguais: 0, foraDaCidade: 0 };
   const alvo = semAcento(cidade).trim();
@@ -258,7 +323,7 @@ export function mesclar(atuais: Anuncio[], brutos: Bruto[], cidade: string, ref:
     const a = m.get(k);
     if (!a) {
       r.novos++;
-      m.set(k, { ...b, id: novoId(), primeiraVez: ref, vistoEm: ref, status: "abordar", obs: "" });
+      m.set(k, { ...b, id: novoId(), primeiraVez: ref, vistoEm: ref, status: "abordar", obs: "", ...(rodada ? { rodada } : {}) });
       continue;
     }
     const baixou = b.preco < a.preco;
@@ -281,6 +346,7 @@ export function mesclar(atuais: Anuncio[], brutos: Bruto[], cidade: string, ref:
       precoAnterior: baixou ? a.preco : b.preco === a.preco ? Math.max(a.precoAnterior, b.precoAnterior) : b.precoAnterior,
       id: a.id,
       primeiraVez: a.primeiraVez,
+      rodada: a.rodada,
       vistoEm: ref,
       status: a.status,
       obs: a.obs,

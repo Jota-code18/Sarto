@@ -10,10 +10,11 @@ interface Estado {
   ligada?: boolean;
   falta?: string[];
   rodando?: boolean;
-  prontas?: { id: string; inicio: string }[];
+  prontas?: { id: string; inicio: string; pedida?: boolean }[];
   falhou?: boolean;
   gasto?: number;
   teto?: number;
+  pago?: boolean;
   erro?: string;
 }
 
@@ -25,12 +26,21 @@ async function ler(u: string, init?: RequestInit) {
   return j;
 }
 
-/** Inicia, acompanha e traz a varredura, sem sair do painel. Com `pedido`, busca nos portais com os filtros da tela. */
-export function Coleta({ pedido }: { pedido?: PedidoBusca }) {
+/** Há filtro para levar aos portais: sem nenhum, a busca seria a própria varredura da cidade */
+const temFiltro = (p: PedidoBusca) => !!(p.portais?.length || p.modelo || p.empreendimento || p.bairro || p.min || p.max || p.quartos || p.areaMin || p.areaMax);
+
+/**
+ * Inicia, acompanha e traz a varredura, sem sair do painel. Com `pedido`, busca nos portais com os filtros
+ * da tela. `onChegaram` recebe as rodadas que trouxeram imóveis novos, para a tela mostrar só eles.
+ */
+export function Coleta({ pedido, onChegaram }: { pedido?: PedidoBusca; onChegaram?: (rodadas: string[], novos: number) => void }) {
   const [s, setS] = useState<Estado | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const [lendo, setLendo] = useState(false);
   const trava = useRef(false);
+  // por ref: a função da tela muda a cada desenho e não deve refazer a consulta
+  const chegaram = useRef(onChegaram);
+  chegaram.current = onChegaram;
 
   const atualizar = useCallback(async () => {
     try {
@@ -44,6 +54,7 @@ export function Coleta({ pedido }: { pedido?: PedidoBusca }) {
         setLendo(true);
         let novos = 0;
         let baixaram = 0;
+        const trouxeram: string[] = [];
         try {
           for (const { id } of novas) {
             const todos: unknown[] = [];
@@ -57,15 +68,19 @@ export function Coleta({ pedido }: { pedido?: PedidoBusca }) {
               st.dados.anuncios,
               todos.map(normalizar).filter((x): x is Bruto => !!x),
               st.regras.padraoCidade,
+              undefined,
+              id,
             );
             useSarto.setState({ dados: { ...st.dados, anuncios: r.lista } });
             novos += r.novos;
+            if (r.novos) trouxeram.push(id);
             baixaram += r.baixaram;
             lidas.push(id);
             localStorage.setItem(CHAVE_COLETAS, JSON.stringify(lidas.slice(-60)));
           }
           acao().registrar("Varredura", `${novos} novos, ${baixaram} baixaram de preço`);
-          acao().avisar(`Varredura: ${novos} novos, ${baixaram} baixaram de preço`);
+          acao().avisar(novos ? `Varredura: ${novos} imóveis novos, ${baixaram} baixaram de preço` : "Varredura: nenhum imóvel novo. Os que vieram já estavam na lista.");
+          if (trouxeram.length) chegaram.current?.(trouxeram, novos);
         } finally {
           trava.current = false;
           setLendo(false);
@@ -117,15 +132,15 @@ export function Coleta({ pedido }: { pedido?: PedidoBusca }) {
           <>
             <b className="font-semibold">{ultima ? `Última varredura: ${brHora(ultima.inicio)}` : "Nenhuma varredura ainda"}</b>
             <span className="block text-cinza">
-              Roda sozinha toda segunda às 5h: ZAP, Viva Real e OLX em Anápolis, venda e aluguel, sem filtro. Com filtros na tela, dá para buscar mais na OLX. Uso do mês: US${" "}
-              {num(s.gasto ?? 0, 2)} de {num(s.teto ?? 5, 0)}.
+              Roda sozinha toda segunda às 5h: ZAP, Viva Real e OLX em Anápolis, sem filtro. Escolha os filtros abaixo e busque {s.pago ? "no ZAP, Viva Real e OLX" : "na OLX"}: só
+              entram os imóveis que ainda não vieram, e a mesma busca não roda duas vezes no dia. Uso do mês: US$ {num(s.gasto ?? 0, 2)} de {num(s.teto ?? 5, 0)}.
             </span>
             {s.falhou && <span className="block text-erro">A tentativa mais recente falhou.</span>}
           </>
         )}
       </div>
       <div className="flex flex-wrap gap-2">
-        {pedido && (pedido.modelo || pedido.empreendimento || pedido.min || pedido.max) && (
+        {pedido && temFiltro(pedido) && (
           <Botao disabled={!s?.ligada || s.rodando || lendo || ocupado} onClick={() => varrer(pedido)}>
             Buscar com esses filtros
           </Botao>

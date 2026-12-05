@@ -1,6 +1,6 @@
 "use client";
 import { MessageCircle } from "lucide-react";
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { Contato, FotoAnuncio, LinkPortal } from "@/componentes/anuncio";
 import { BotoesCaptar } from "@/componentes/captar";
 import { Coleta } from "@/componentes/coleta";
@@ -33,11 +33,14 @@ import { linkSeguro } from "@/lib/protecao";
 import { acao, useSarto } from "@/lib/store";
 import type { Anuncio, Captacao } from "@/lib/tipos";
 import { EMPREENDIMENTOS } from "@/lib/empreendimentos";
-import { type Grupo, MODELOS, melhorContato, montarGrupos, type PedidoBusca, precoM2 } from "@/lib/varredura";
+import { type Grupo, MODELOS, melhorContato, montarGrupos, PORTAIS_BUSCA, type PedidoBusca, type PortalBusca, precoM2 } from "@/lib/varredura";
 
 const PORTAIS = ["ZAP Imóveis", "Viva Real", "OLX", "62imóveis"];
 const STATUS: Record<Anuncio["status"], string> = { abordar: "Abordar", contatado: "Contatado", captado: "Captado", descartado: "Descartado" };
 type Aba = "varredura" | "sarto";
+type Sinal = "" | "ultima" | "novo" | "dono" | "baixou" | "parado" | "estranho";
+/** as rodadas da última busca ficam no aparelho: voltar à tela ainda mostra o que ela trouxe */
+const CHAVE_ULTIMA = "sarto-varredura-ultima";
 
 const GRUPOS: GrupoDef[] = [
   {
@@ -66,7 +69,11 @@ export default function Varredura() {
   const { salvar, avisar, mudar, registrar, remover } = acao();
   const { carteira } = useCarteira();
   const [aba, setAba] = useState<Aba>("varredura");
-  const [filtro, setFiltro] = useState<"" | "novo" | "dono" | "baixou" | "parado" | "estranho">("");
+  const [filtro, setFiltro] = useState<Sinal>("");
+  const [ultimas, setUltimas] = useState<string[]>([]);
+  const [portal, setPortal] = useState<"" | PortalBusca>("");
+  const [bairro, setBairro] = useState("");
+  const [areaMax, setAreaMax] = useState("");
   const [q, setQ] = useState("");
   const [tipo, setTipo] = useState("");
   const [emp, setEmp] = useState("");
@@ -80,33 +87,55 @@ export default function Varredura() {
   const [limpa, setLimpa] = useState(false);
   const [lim, setLim] = useState(50);
 
+  useEffect(() => {
+    try {
+      const l: unknown = JSON.parse(localStorage.getItem(CHAVE_ULTIMA) ?? "[]");
+      if (Array.isArray(l)) setUltimas(l.filter((x): x is string => typeof x === "string"));
+    } catch {
+      // sem a lista, o filtro "chegaram na última busca" fica vazio
+    }
+  }, []);
+  // a busca trouxe imóveis novos: a tela mostra só eles, sem repetir o que já tinha vindo
+  const chegaram = useCallback((ids: string[]) => {
+    localStorage.setItem(CHAVE_ULTIMA, JSON.stringify(ids));
+    setUltimas(ids);
+    setFiltro("ultima");
+    setAba("varredura");
+  }, []);
   const grupos = useMemo(() => montarGrupos(dados.anuncios, carteira, regras), [dados.anuncios, carteira, regras]);
   const st = (g: Grupo) => [g.principal, ...g.outros].find((a) => a.status !== "abordar")?.status ?? "abordar";
   // varredura aberta: tudo o que veio, ordenado pela chance de captar; quem usa filtra. O que já é da Sarto fica à parte
   const daVarredura = grupos.filter((g) => !g.sarto);
   const por: Record<Aba, Grupo[]> = { varredura: daVarredura, sarto: grupos.filter((g) => g.sarto) };
   const numero = (x: string) => Number(x.replace(/\D/g, "")) || 0;
-  const [vMin, vMax, qMin, aMin] = [numero(min), numero(max), numero(quartos), numero(areaMin)];
+  const [vMin, vMax, qMin, aMin, aMax] = [numero(min), numero(max), numero(quartos), numero(areaMin), numero(areaMax)];
   const t = semAcento(q);
+  const b = semAcento(bairro.trim());
+  const daUltima = new Set(ultimas);
+  const nomePortal = PORTAIS_BUSCA.find((x) => x.id === portal)?.nome;
   const lista = por[aba]
     .filter((g) =>
-      filtro === "novo"
-        ? g.novo
-        : filtro === "dono"
-          ? g.particular
-          : filtro === "baixou"
-            ? g.baixou > 0
-            : filtro === "parado"
-              ? g.parado >= 90
-              : filtro === "estranho"
-                ? g.precoEstranho
-                : true,
+      filtro === "ultima"
+        ? [g.principal, ...g.outros].some((a) => a.rodada && daUltima.has(a.rodada))
+        : filtro === "novo"
+          ? g.novo
+          : filtro === "dono"
+            ? g.particular
+            : filtro === "baixou"
+              ? g.baixou > 0
+              : filtro === "parado"
+                ? g.parado >= 90
+                : filtro === "estranho"
+                  ? g.precoEstranho
+                  : true,
     )
     .filter((g) => !tipo || g.principal.tipo === tipo)
     .filter((g) => !emp || g.empreendimento === emp)
     .filter((g) => !negocio || (g.principal.negocio ?? "venda") === negocio)
     .filter((g) => (!vMin || g.principal.preco >= vMin) && (!vMax || g.principal.preco <= vMax))
-    .filter((g) => (!qMin || g.principal.quartos >= qMin) && (!aMin || g.principal.area >= aMin))
+    .filter((g) => (!qMin || g.principal.quartos >= qMin) && (!aMin || g.principal.area >= aMin) && (!aMax || (g.principal.area > 0 && g.principal.area <= aMax)))
+    .filter((g) => !nomePortal || [g.principal, ...g.outros].some((a) => a.portal === nomePortal))
+    .filter((g) => !b || semAcento(`${g.principal.bairro} ${g.empreendimento}`).includes(b))
     .filter((g) => !t || semAcento([g.principal, ...g.outros].map((a) => `${a.titulo} ${a.bairro} ${a.anunciante}`).join(" ")).includes(t));
   const tipos = [...new Set([...MODELOS, ...dados.anuncios.map((a) => a.tipo).filter(Boolean)])].sort();
   const abordar = lista.filter((g) => st(g) === "abordar");
@@ -115,9 +144,15 @@ export default function Varredura() {
     negocio: negocio || "venda",
     ...(tipo ? { modelo: tipo } : {}),
     ...(emp ? { empreendimento: emp } : {}),
+    ...(bairro.trim() ? { bairro: bairro.trim() } : {}),
     ...(vMin ? { min: vMin } : {}),
     ...(vMax ? { max: vMax } : {}),
+    ...(qMin ? { quartos: Math.min(qMin, 4) } : {}),
+    ...(aMin ? { areaMin: aMin } : {}),
+    ...(aMax ? { areaMax: aMax } : {}),
+    ...(portal ? { portais: [portal] } : {}),
   };
+  const bairrosConhecidos = useMemo(() => [...new Set(dados.anuncios.map((a) => a.bairro.trim()).filter(Boolean))].sort((x, y) => x.localeCompare(y, "pt-BR")), [dados.anuncios]);
   const contar = (l: Grupo[], chave: (g: Grupo) => string) =>
     [...l.reduce((m, g) => m.set(chave(g), (m.get(chave(g)) ?? 0) + 1), new Map<string, number>())].map(([nome, valor]) => ({ nome, valor })).sort((a, b) => b.valor - a.valor);
   const bairros = contar(lista, (g) => g.principal.bairro || "Sem bairro");
@@ -171,7 +206,7 @@ export default function Varredura() {
         <Numero valor={lista.filter((x) => x.baixou > 0).length} nome="Baixaram de preço" />
       </Numeros>
 
-      <Coleta pedido={pedido} />
+      <Coleta pedido={pedido} onChegaram={chegaram} />
 
       <Abas
         atual={aba}
@@ -192,6 +227,7 @@ export default function Varredura() {
           onMuda={setFiltro}
           opcoes={[
             { id: "", nome: "Todos os sinais" },
+            ...(ultimas.length ? [{ id: "ultima" as Sinal, nome: "Chegaram na última busca" }] : []),
             { id: "novo", nome: "Novos na semana" },
             { id: "dono", nome: "Do próprio dono" },
             { id: "baixou", nome: "Baixaram de preço" },
@@ -222,6 +258,20 @@ export default function Varredura() {
           ]}
         />
         <Escolha rotulo="Modelo de imóvel" valor={tipo} onMuda={setTipo} opcoes={[{ id: "", nome: "Todos os modelos" }, ...tipos.map((x) => ({ id: x, nome: x }))]} />
+        <Escolha rotulo="Portal" valor={portal} onMuda={setPortal} opcoes={[{ id: "" as "" | PortalBusca, nome: "Todos os portais" }, ...PORTAIS_BUSCA]} />
+        <input
+          className="campo max-sm:min-w-[44%] max-sm:flex-1 sm:w-44"
+          aria-label="Bairro"
+          placeholder="Bairro"
+          list="bairros-varredura"
+          value={bairro}
+          onChange={(e) => setBairro(e.target.value)}
+        />
+        <datalist id="bairros-varredura">
+          {bairrosConhecidos.map((x) => (
+            <option key={x} value={x} />
+          ))}
+        </datalist>
         <input
           className="campo max-sm:min-w-[44%] max-sm:flex-1 sm:w-36"
           inputMode="numeric"
@@ -251,6 +301,14 @@ export default function Varredura() {
           placeholder="Área mín. m²"
           value={areaMin}
           onChange={(e) => setAreaMin(e.target.value)}
+        />
+        <input
+          className="campo max-sm:min-w-[44%] max-sm:flex-1 sm:w-32"
+          inputMode="numeric"
+          aria-label="Área máxima em m²"
+          placeholder="Área máx. m²"
+          value={areaMax}
+          onChange={(e) => setAreaMax(e.target.value)}
         />
         {lista.length > 0 && (
           <Botao
@@ -291,7 +349,13 @@ export default function Varredura() {
       <div className={cx("grid gap-6", aba === "varredura" && bairros.length > 2 && "lg:grid-cols-[1fr_250px]")}>
         <div className="min-w-0">
           {lista.length === 0 ? (
-            <Vazio>{dados.anuncios.length ? "Nada com esse filtro." : "Nenhuma varredura ainda."}</Vazio>
+            <Vazio>
+              {filtro === "ultima"
+                ? "A última busca não trouxe imóvel novo com esses filtros."
+                : dados.anuncios.length
+                  ? "Nada com esse filtro. Use Buscar com esses filtros para trazer dos portais."
+                  : "Nenhuma varredura ainda. Use Varrer agora ou escolha filtros e busque."}
+            </Vazio>
           ) : (
             <Tabela className="md:min-w-[900px]">
               <thead>

@@ -1,5 +1,5 @@
 import { mesmaOrigem } from "@/lib/protecao";
-import { entregou, gastoDoMes, iniciar, iniciarBusca, itens, rodadas, rodando, tetoDoMes } from "@/lib/apify";
+import { entregou, gastoDoMes, iniciar, iniciarBusca, itens, planoPago, rodadas, rodando, tetoDoMes } from "@/lib/apify";
 import { lerPedido } from "@/lib/varredura";
 
 export const dynamic = "force-dynamic";
@@ -30,10 +30,12 @@ export async function GET(req: Request) {
     return Response.json({
       ligada: true,
       rodando: rs.some(rodando),
-      prontas: prontas.map((r) => ({ id: r.id, inicio: r.inicio })),
+      // "pedida": busca feita pela tela; os imóveis novos dela aparecem primeiro
+      prontas: prontas.map((r) => ({ id: r.id, inicio: r.inicio, pedida: r.busca.startsWith("pedida") })),
       falhou,
       gasto: await gastoDoMes(),
       teto: tetoDoMes(),
+      pago: planoPago(),
     });
   } catch (e) {
     return erro(e);
