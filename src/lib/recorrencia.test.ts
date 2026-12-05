@@ -1,5 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { aplicarNasProximas, completarSeries, confirmarValor, criarSerie, depois, excluirDaSerie, modoDe, parcelar, proximasDaMesma, rotuloRepeticao } from "./recorrencia";
+import {
+  aplicarNasProximas,
+  completarSeries,
+  confirmarValor,
+  criarSerie,
+  depois,
+  excluirDaSerie,
+  modoDe,
+  nomeFrequencia,
+  parcelar,
+  proximasDaMesma,
+  rotuloRepeticao,
+} from "./recorrencia";
 import type { ContaPagar } from "./tipos";
 
 const conta = (x: Partial<ContaPagar> = {}): ContaPagar => ({
@@ -97,6 +109,37 @@ describe("séries", () => {
     expect(fim.salvar.map((x) => [x.id, x.serie?.fim])).toEqual([["c1", true]]);
     const resto = [{ ...xs[0], serie: { ...(xs[0].serie as NonNullable<ContaPagar["serie"]>), fim: true } }];
     expect(completarSeries(resto, "2026-06-01")).toEqual([]);
+  });
+});
+
+describe("no meio das outras contas", () => {
+  it("cada série acha a sua última e as suas próximas, sem misturar com outras séries, parcelas ou contas soltas", () => {
+    const a = criarSerie(conta({ id: "a", vencimento: "2026-01-10" }), "mensal", "2026-01-05", { vezes: 3 });
+    const b = criarSerie(conta({ id: "b", vencimento: "2026-01-20" }), "mensal", "2026-01-05");
+    const p = parcelar(conta({ id: "p", vencimento: "2026-01-15" }), 2);
+    const q = parcelar(conta({ id: "q", vencimento: "2026-01-15" }), 2);
+    const todas = [...[...b].reverse(), ...a, conta({ id: "solta" }), ...p, ...q];
+    expect(proximasDaMesma(a[0], todas).map((x) => x.id)).toEqual(["a-2", "a-3"]);
+    expect(proximasDaMesma(p[0], todas).map((x) => x.id)).toEqual(["p-p2"]);
+    expect(proximasDaMesma(conta({ id: "solta" }), todas)).toEqual([]);
+    // a última de b é a de maior n, mesmo fora de ordem; a com fim não cresce
+    expect(completarSeries(todas, "2026-03-01").map((x) => x.id)).toEqual(["b-4", "b-5"]);
+    const ultimaDeB = b[b.length - 1];
+    expect(excluirDaSerie(ultimaDeB, todas, "esta").salvar.map((x) => x.id)).toEqual([`b-${(ultimaDeB.serie?.n ?? 0) + 1}`]);
+  });
+
+  it("vezes vazia, zero ou negativa é sem fim; a data no limite do horizonte entra", () => {
+    for (const vezes of [undefined, 0, -2]) expect(criarSerie(conta({ vencimento: "2026-01-01" }), "mensal", "2025-12-30", { vezes })[0].serie?.de).toBeUndefined();
+    // 30/12 + 92 dias = 01/04: a de abril entra
+    expect(criarSerie(conta({ vencimento: "2026-01-01" }), "mensal", "2025-12-30").map((x) => x.vencimento)).toEqual(["2026-01-01", "2026-02-01", "2026-03-01", "2026-04-01"]);
+    expect(criarSerie(conta(), "mensal", "2026-01-01", { vezes: 1.7 })).toHaveLength(1);
+    expect(criarSerie(conta(), "semanal", "2026-01-01", { vezes: 500 })).toHaveLength(120);
+  });
+
+  it("a próxima de uma despesa a descontar é descontada de novo, sem o já descontado", () => {
+    const xs = criarSerie(conta({ descontar: { de: "proprietario", nome: "Dono", feito: { em: "", por: "Cris" } } }), "mensal", "2026-01-01", { vezes: 2 });
+    expect(xs[1].descontar).toEqual({ de: "proprietario", nome: "Dono" });
+    expect(nomeFrequencia("quinzenal")).toBe("Quinzenal");
   });
 });
 
