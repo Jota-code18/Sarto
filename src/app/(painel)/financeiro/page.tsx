@@ -36,8 +36,10 @@ import {
   aplicarPar,
   type Baixa,
   categoriasSugeridas,
+  centroDaSecao,
   centroDe,
-  CENTROS,
+  centrosDe,
+  comCentro,
   competenciaDe,
   conferirExtrato,
   CONTA_PADRAO,
@@ -52,18 +54,17 @@ import {
   nomeConta,
   nomeParaDescontar,
   pagaComAtraso,
-  parcelar,
   podeQuitar,
   QUEM_E,
   type QuemE,
   quemPelaCategoria,
   quitar,
-  REPETE,
   repeteDe,
   resultadoDoMes,
   resumoContas,
   resumoPorVinculo,
   secaoDe,
+  SECAO_DO_CENTRO,
   SECOES,
   type Situacao,
   situacaoConta,
@@ -72,23 +73,59 @@ import {
 } from "@/lib/financeiro";
 import { baixarArquivo, brl, brlInteiro, csv, novoId, num, semAcento } from "@/lib/formato";
 import { corretorPeloNome, trocarTipo } from "@/lib/pessoas";
+import {
+  aplicarNasProximas,
+  completarSeries,
+  confirmarValor,
+  criarSerie,
+  depois,
+  ehFrequencia,
+  excluirDaSerie,
+  FREQUENCIAS,
+  modoDe,
+  nomeFrequencia,
+  parcelar,
+  proximasDaMesma,
+  rotuloRepeticao,
+} from "@/lib/recorrencia";
 import { pode } from "@/lib/regras";
 import { dividirPrimeiroAluguel, PRIMEIRO_ALUGUEL, repassesDoPrimeiro } from "@/lib/repasses";
 import { acao, useSarto } from "@/lib/store";
-import type { ContaPagar, Lancamento, Secao } from "@/lib/tipos";
+import type { ContaPagar, Frequencia, Lancamento, Secao } from "@/lib/tipos";
 import { AbaCaixa, AbaDre } from "./caixa";
+import { PlanoDeContas } from "./plano";
 
-type Aba = "contas" | "lancamentos" | "conferencia" | "resumo" | "caixa" | "dre" | "vinculos";
+type Aba = "contas" | "lancamentos" | "conferencia" | "resumo" | "caixa" | "dre" | "plano" | "vinculos";
 type Filtro = "abertas" | "pagar" | "receber" | "vencidas" | "pagas" | "mes" | "descontar";
 /**
- * a conta em edição; jaPago, pagoNoDia e parcelas só existem na tela: viram baixa (ou correção
- * da data do pagamento) e parcelas ao salvar
+ * a conta em edição; o resto só existe na tela: jaPago e pagoNoDia viram baixa (ou correção da
+ * data do pagamento); parcelas, vezes, porParcela, freqParcela e variavel viram a série ou as
+ * parcelas ao salvar; escopo diz se salvar e excluir valem só para esta ou para as próximas também
  */
-type Edicao = ContaPagar & { jaPago?: boolean; pagoNoDia?: string; parcelas?: number; quem?: QuemE };
+type Edicao = ContaPagar & {
+  jaPago?: boolean;
+  pagoNoDia?: string;
+  parcelas?: number;
+  quem?: QuemE;
+  vezes?: number;
+  porParcela?: boolean;
+  freqParcela?: Frequencia;
+  variavel?: boolean;
+  escopo?: "esta" | "proximas";
+};
 /** Tira o que só existe na tela antes de gravar */
-const semTela = ({ jaPago: _j, pagoNoDia: _p, parcelas: _n, quem: _q, ...c }: Edicao): ContaPagar => c;
-/** a baixa em andamento: data, conta bancária, forma e acréscimos */
-type EmBaixa = Required<Pick<Baixa, "juros" | "multa" | "desconto">> & { c: ContaPagar; dia: string; conta: string; forma: string; descontar: boolean };
+const semTela = ({ jaPago: _j, pagoNoDia: _p, parcelas: _n, quem: _q, vezes: _v, porParcela: _pp, freqParcela: _f, variavel: _va, escopo: _e, ...c }: Edicao): ContaPagar => c;
+/** Junta as contas mudadas na lista, pelo id */
+const juntar = (xs: ContaPagar[], novas: ContaPagar[]) => {
+  const m = new Map(xs.map((x) => [x.id, x]));
+  for (const n of novas) m.set(n.id, n);
+  return [...m.values()];
+};
+/** a baixa em andamento: data, conta bancária, forma, acréscimos e, na conta estimada, o valor que chegou */
+type EmBaixa = Required<Pick<Baixa, "juros" | "multa" | "desconto">> & { c: ContaPagar; dia: string; conta: string; forma: string; descontar: boolean; valor: number };
+/** "Marketing (Vendas)"; quando o centro tem o nome da seção, só o nome */
+const rotuloCentro = (nome: string, secao: Secao) => (nome === SECAO_DO_CENTRO[secao] ? nome : `${nome} (${SECAO_DO_CENTRO[secao]})`);
+const REPETICAO = { unica: "Não repete", recorrente: "Conta fixa ou recorrente", parcelada: "Parcelada" } as const;
 const DOCS = [
   { id: "nota", nome: "Boleto ou nota fiscal" },
   { id: "comprovante", nome: "Comprovante de pagamento" },
@@ -141,6 +178,12 @@ export default function Financeiro() {
   const idCentro = useId();
   const idContaExtrato = useId();
   const idDescontar = useId();
+  const idCentroConta = useId();
+  const idFreq = useId();
+  const idVezes = useId();
+  const idParcelas = useId();
+  const idCategoriaFiltro = useId();
+  const idCategoriaLan = useId();
   const pf = useParam("f");
   const [secao, setSecao] = useState<Secao>("geral");
   const [centro, setCentro] = useState("");
@@ -154,6 +197,13 @@ export default function Financeiro() {
   const [apagaLa, setApagaLa] = useState(false);
   const [bx, setBx] = useState<EmBaixa | null>(null);
   const [contaExtrato, setContaExtrato] = useState("");
+  const [categoria, setCategoria] = useState("");
+  const centros = centrosDe(dados.centrosCusto);
+  /** o centro da conta entra na lista, mesmo que tenha saído do cadastro */
+  const opcoesCentro = (atual: string) => [
+    ...centros.map((x) => ({ id: x.nome, nome: rotuloCentro(x.nome, x.secao) })),
+    ...(atual && !centros.some((x) => x.nome === atual) ? [{ id: atual, nome: atual }] : []),
+  ];
 
   const h = hoje();
   // o Geral é a Sarto inteira (administrativo, locação e vendas); Locação e Vendas são recortes
@@ -161,9 +211,8 @@ export default function Financeiro() {
     xs.filter((x) => (secao === "geral" || secaoDe(x) === secao) && (!centro || centroDe(x) === centro));
   const contas = daSecao(dados.contasPagar);
   const resumo = resumoContas(contas, h);
-  const lan = daSecao(dados.lancamentos)
-    .filter((l) => l.data.startsWith(comp))
-    .sort((a, b) => b.data.localeCompare(a.data));
+  const lanDoMes = daSecao(dados.lancamentos).filter((l) => l.data.startsWith(comp));
+  const lan = lanDoMes.filter((l) => !categoria || l.categoria === categoria).sort((a, b) => b.data.localeCompare(a.data));
   const ent = lan.filter((l) => l.valor > 0).reduce((a, l) => a + l.valor, 0);
   const sai = lan.filter((l) => l.valor < 0).reduce((a, l) => a - l.valor, 0);
   const cat = [...lan.filter((l) => l.valor < 0).reduce((m, l) => m.set(l.categoria, (m.get(l.categoria) ?? 0) - l.valor), new Map<string, number>())]
@@ -202,7 +251,12 @@ export default function Financeiro() {
     { id: "descontar", nome: "A descontar", xs: aDescontar(contas) },
   ];
   const termo = semAcento(busca.trim());
-  const lista = (FILTROS.find((f) => f.id === filtro)?.xs ?? [])
+  const doFiltro = FILTROS.find((f) => f.id === filtro)?.xs ?? [];
+  /** as categorias do que está na tela, para o filtro */
+  const categoriasDe = (xs: { categoria: string }[]) =>
+    [...new Set([...xs.map((x) => x.categoria).filter(Boolean), ...(categoria ? [categoria] : [])])].sort((a, b) => a.localeCompare(b, "pt-BR"));
+  const lista = doFiltro
+    .filter((c) => !categoria || c.categoria === categoria)
     .filter((c) => !termo || semAcento([c.fornecedor, c.descricao, c.categoria, c.documento, nomeCorretor(c.corretorId)].join(" ")).includes(termo))
     .sort((a, b) => (a.pagoEm && b.pagoEm ? b.pagoEm.localeCompare(a.pagoEm) : a.vencimento.localeCompare(b.vencimento)));
 
@@ -254,12 +308,16 @@ export default function Financeiro() {
     }
   };
 
-  const baixar = (c: ContaPagar, dia = h, b: Baixa = {}) => {
+  const baixar = (c: ContaPagar, dia = h, b: Baixa = {}, base = dados.contasPagar) => {
     if (!podeQuitar(c)) return avisar("Falta a aprovação de Pedro, Cris ou Verônica", "erro");
     const r = quitar(c, dia, feito(), b);
     salvar("contasPagar", r.conta);
     salvar("lancamentos", r.lancamento);
     if (r.proxima) salvar("contasPagar", r.proxima);
+    // conta que varia: o valor pago vira a estimativa das próximas; série sem fim ganha as que faltam
+    const depoisDaBaixa = juntar(base, [r.conta]);
+    const serie = [...confirmarValor(r.conta, depoisDaBaixa), ...completarSeries(depoisDaBaixa, h)];
+    if (serie.length) varios("contasPagar", serie);
     // 1º aluguel recebido: nascem os repasses da equipe, uma vez só
     const repasses = dados.contasPagar.some((x) => x.repasseDe === c.id) ? [] : repassesDoPrimeiro(r.conta, regras, nomeCorretor, dia);
     if (repasses.length) varios("contasPagar", repasses);
@@ -273,8 +331,10 @@ export default function Financeiro() {
     registrar("Financeiro", `marcou como descontado de ${c.descontar.nome || "quem devia"}: ${nomeConta(c)} (${brl(c.baixa?.total ?? Math.abs(c.valor))})`);
     avisar("Marcado como descontado");
   };
+  /** conta cujo valor só se sabe quando chega: na baixa, o valor de verdade */
+  const varia = (c: ContaPagar) => !!(c.estimado || c.serie?.variavel);
   const abrirBaixa = (c: ContaPagar) =>
-    setBx({ c, dia: h, conta: c.contaBancaria || CONTA_PADRAO[secaoDe(c)], forma: c.forma ?? "", juros: 0, multa: 0, desconto: 0, descontar: false });
+    setBx({ c, dia: h, conta: c.contaBancaria || CONTA_PADRAO[secaoDe(c)], forma: c.forma ?? "", juros: 0, multa: 0, desconto: 0, descontar: false, valor: Math.abs(c.valor) });
   /** adiantamentos do corretor que podem ser descontados nesta conta */
   const paraDescontar = (c: ContaPagar) =>
     tipoDe(c) === "pagar" && !c.adiantamento ? descontarAdiantamentos(c, adiantamentosEmAberto(dados.contasPagar, c.corretorId)) : { desconto: 0, marcados: [] };
@@ -285,25 +345,27 @@ export default function Financeiro() {
     avisar("Pagamento aprovado");
     return n;
   };
-  const novo = (tipo: "pagar" | "receber" = "pagar") =>
+  const novo = (tipo: "pagar" | "receber" = "pagar", repete: ContaPagar["repete"] = "unica") =>
     setCp({
       id: novoId(),
       tipo,
       secao,
+      centroCusto: centroDaSecao(secao, centros),
       fornecedor: "",
       descricao: "",
       categoria: "",
       valor: 0,
       vencimento: h,
       recorrente: false,
-      repete: "unica",
+      repete,
       contaBancaria: CONTA_PADRAO[secao],
       forma: "",
       jaPago: false,
     });
   const salva = cp ? dados.contasPagar.some((c) => c.id === cp.id) : false;
   const salvarConta = (e: Edicao) => {
-    const { jaPago, parcelas, pagoNoDia, quem: quemTela } = e;
+    const { jaPago, parcelas, pagoNoDia, quem: quemTela, vezes, porParcela, freqParcela, variavel, escopo } = e;
+    const antes = dados.contasPagar.find((x) => x.id === e.id);
     const c = semTela(e);
     const nome = c.fornecedor.trim();
     const corretorDoNome = nome ? corretorPeloNome(nome, dados.corretores) : undefined;
@@ -330,28 +392,43 @@ export default function Financeiro() {
       }
     }
     const repete = repeteDe(c);
-    const conta: ContaPagar = {
-      ...c,
-      corretorId,
-      fornecedor: nome,
-      descricao: c.descricao?.trim(),
-      categoria: c.categoria.trim(),
-      documento: c.documento?.trim() || undefined,
-      doc: c.doc?.trim() || undefined,
-      pessoaId,
-      repete,
-      recorrente: repete === "semanal" || repete === "mensal" || repete === "anual",
-    };
-    // parcelada nova: uma conta por parcela, a primeira com o vencimento escolhido
-    const lista = !salva && repete === "parcelada" && (parcelas ?? 1) > 1 ? parcelar(conta, parcelas ?? 1) : [conta];
+    // o centro de custo decide a seção
+    const conta: ContaPagar = comCentro(
+      {
+        ...c,
+        corretorId,
+        fornecedor: nome,
+        descricao: c.descricao?.trim(),
+        categoria: c.categoria.trim(),
+        documento: c.documento?.trim() || undefined,
+        doc: c.doc?.trim() || undefined,
+        pessoaId,
+        repete,
+        recorrente: ehFrequencia(repete),
+      },
+      centros,
+    );
+    // conta estimada com o valor mudado: chegou o valor de verdade
+    if (antes?.estimado && conta.valor !== antes.valor) delete conta.estimado;
+    // conta fixa nova (ou que passou a repetir): a série nasce com as próximas; parcelada: uma conta por parcela
+    const novaSerie = !conta.serie && !conta.parcela && !conta.pagoEm && ehFrequencia(repete);
+    const novasParcelas = !conta.serie && !conta.parcela && !conta.pagoEm && repete === "parcelada" && (parcelas ?? 1) > 1;
+    const lista = novaSerie ? criarSerie(conta, repete, h, { vezes, variavel }) : novasParcelas ? parcelar(conta, parcelas ?? 1, { freq: freqParcela, porParcela }) : [conta];
+    if (!novaSerie && !novasParcelas && !conta.parcela && repete === "parcelada") lista[0] = { ...lista[0], repete: "unica" };
+    // série e parcelas já existentes: o valor real vira estimativa das próximas; "esta e as próximas" leva o que mudou
+    if (antes && (conta.serie || conta.parcela)) {
+      const junto = [...confirmarValor(conta, dados.contasPagar), ...(escopo === "proximas" ? aplicarNasProximas(antes, conta, dados.contasPagar) : [])];
+      lista.push(...juntar([], junto));
+    }
     if (jaPago && !conta.pagoEm) {
       if (tipoDe(conta) === "pagar" && !conta.aprovada) {
         if (!aprova) return avisar("Só Pedro, Cris ou Verônica lançam despesa já paga. Salve sem marcar Já paguei.", "erro");
-        for (const x of lista) x.aprovada = feito();
+        // parcelas são uma compra só; numa conta fixa, cada vez espera a sua aprovação
+        for (const x of novaSerie ? lista.slice(0, 1) : lista) x.aprovada = feito();
       }
       if (lista.length > 1) varios("contasPagar", lista.slice(1));
       // o caixa usa o dia do pagamento; vencimento e mês de referência ficam como foram lançados
-      baixar(lista[0], pagoNoDia || h, { conta: conta.contaBancaria, forma: conta.forma });
+      baixar(lista[0], pagoNoDia || h, { conta: conta.contaBancaria, forma: conta.forma }, juntar(dados.contasPagar, lista));
     } else {
       // conta já paga: corrigir a data do pagamento leva o lançamento do caixa junto
       const corr = salva && pagoNoDia ? corrigirPagamento(conta, dados.lancamentos, pagoNoDia) : null;
@@ -370,16 +447,24 @@ export default function Financeiro() {
       varios("contasPagar", lista);
       registrar(
         "Financeiro",
-        `${salva ? "editou" : "lançou"} ${tipoDe(conta) === "pagar" ? "a pagar" : "a receber"} ${nomeConta(conta)}: ${brl(conta.valor)}${lista.length > 1 ? ` em ${lista.length} parcelas` : ""}`,
+        `${salva ? "editou" : "lançou"} ${tipoDe(conta) === "pagar" ? "a pagar" : "a receber"} ${nomeConta(conta)}: ${brl(conta.valor)}${
+          novasParcelas
+            ? ` em ${lista.length} parcelas`
+            : novaSerie
+              ? `, ${nomeFrequencia(repete as Frequencia).toLowerCase()}${vezes ? ` por ${vezes} vezes` : ", conta fixa"}`
+              : ""
+        }${escopo === "proximas" && lista.length > 1 ? ` (e as ${lista.length - 1} próximas)` : ""}`,
       );
       avisar(
         salva
           ? "Alterações salvas"
           : tipoDe(conta) === "pagar" && !conta.aprovada
             ? "Lançada. Espera a aprovação de Pedro, Cris ou Verônica."
-            : lista.length > 1
+            : novasParcelas
               ? `Lançada em ${lista.length} parcelas`
-              : "Lançada",
+              : novaSerie
+                ? `Lançada com as próximas ${lista.length - 1} já na lista`
+                : "Lançada",
       );
     }
     setCp(null);
@@ -399,6 +484,12 @@ export default function Financeiro() {
         })
       : null;
     const vendas = dados.vendas.filter((v) => !v.finalizada || v.id === c.vendaId);
+    const modo = modoDe(repeteDe(c));
+    // repetição só se escolhe antes de a conta virar série ou parcela, e antes de ser paga
+    const escolheRepeticao = !c.serie && !c.parcela && !travado;
+    const proximas = salva ? proximasDaMesma(c, dados.contasPagar) : [];
+    const nParcelas = Math.max(1, Math.min(120, Math.floor(c.parcelas ?? 2) || 1));
+    const valorParcela = c.porParcela ? Math.abs(c.valor) : Math.abs(c.valor) / nParcelas;
     return (
       <div className="space-y-6">
         {
@@ -422,6 +513,27 @@ export default function Financeiro() {
             Valor <span className="text-erro">*</span>
           </label>
           <Dinheiro id={idValor} valor={c.valor} onMuda={(valor) => muda({ valor })} className={cx("min-h-14 text-[24px] font-semibold", pagar ? "text-erro" : "text-ok")} />
+          {c.estimado && (
+            <p className="mt-1 flex flex-wrap items-center gap-2 text-[12px] text-alerta">
+              Valor estimado pela última conta. Quando a conta chegar, corrija o valor ou
+              <Botao pequeno onClick={() => muda({ estimado: undefined })}>
+                Confirmar este valor
+              </Botao>
+            </p>
+          )}
+        </div>
+        <div>
+          <label htmlFor={idCentroConta} className="mb-1.5 block text-[13px] font-medium">
+            Centro de custo
+          </label>
+          <select id={idCentroConta} className="campo" value={centroDe(c)} onChange={(e) => muda(comCentro({ ...c, centroCusto: e.target.value }, centros))}>
+            {opcoesCentro(centroDe(c)).map((x) => (
+              <option key={x.id} value={x.id}>
+                {x.nome}
+              </option>
+            ))}
+          </select>
+          <p className="mt-1 text-[12px] text-cinza">A seção vem do centro de custo. Os centros e a seção de cada um ficam em Plano de contas.</p>
         </div>
         <div>
           <Pilulas rotulo="Categoria" opcoes={sugeridas} valor={c.categoria} onMuda={(categoria) => muda({ categoria })} />
@@ -469,6 +581,132 @@ export default function Financeiro() {
             />
           </div>
         </fieldset>
+        {escolheRepeticao && (
+          <div className="space-y-3 rounded-[var(--radius-cartao)] border border-linha p-4">
+            <Pilulas
+              rotulo="Repetição"
+              opcoes={Object.values(REPETICAO)}
+              valor={REPETICAO[modo]}
+              onMuda={(v) =>
+                muda({
+                  repete: v === REPETICAO.parcelada ? "parcelada" : v === REPETICAO.recorrente ? (ehFrequencia(c.repete) ? c.repete : "mensal") : "unica",
+                  ...(v === REPETICAO.parcelada && !c.parcelas ? { parcelas: 2 } : {}),
+                })
+              }
+            />
+            {modo !== "unica" && (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label htmlFor={idFreq} className="mb-1.5 block text-[13px] font-medium">
+                    Frequência
+                  </label>
+                  <select
+                    id={idFreq}
+                    className="campo"
+                    value={modo === "parcelada" ? (c.freqParcela ?? "mensal") : repeteDe(c)}
+                    onChange={(e) => {
+                      const f = e.target.value as Frequencia;
+                      muda(modo === "parcelada" ? { freqParcela: f } : { repete: f });
+                    }}
+                  >
+                    {FREQUENCIAS.map((f) => (
+                      <option key={f.id} value={f.id}>
+                        {f.nome}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                {modo === "recorrente" ? (
+                  <div>
+                    <label htmlFor={idVezes} className="mb-1.5 block text-[13px] font-medium">
+                      Quantas vezes
+                    </label>
+                    <input
+                      id={idVezes}
+                      type="number"
+                      inputMode="numeric"
+                      min={2}
+                      max={120}
+                      className="campo"
+                      placeholder="Sem fim"
+                      value={c.vezes ?? ""}
+                      onChange={(e) => muda({ vezes: e.target.value ? Math.max(1, Math.min(120, Math.floor(Number(e.target.value)) || 1)) : undefined })}
+                    />
+                  </div>
+                ) : (
+                  <div>
+                    <label htmlFor={idParcelas} className="mb-1.5 block text-[13px] font-medium">
+                      Número de parcelas
+                    </label>
+                    <input
+                      id={idParcelas}
+                      type="number"
+                      inputMode="numeric"
+                      min={2}
+                      max={120}
+                      className="campo"
+                      value={c.parcelas ?? ""}
+                      onChange={(e) => muda({ parcelas: e.target.value ? Number(e.target.value) : undefined })}
+                    />
+                  </div>
+                )}
+              </div>
+            )}
+            {modo === "recorrente" && (
+              <>
+                <label className="flex min-h-11 cursor-pointer items-center gap-3 text-[14px]">
+                  <input type="checkbox" className="size-5 accent-carvao" checked={!!c.variavel} onChange={(e) => muda({ variavel: e.target.checked || undefined })} />O valor muda
+                  a cada vez (água, energia)
+                </label>
+                <p className="text-[12px] text-cinza">
+                  {c.vezes
+                    ? `${c.vezes} contas de ${brl(Math.abs(c.valor))}, a última em ${br(depois(c.vencimento, repeteDe(c) as Frequencia, c.vezes - 1))}. Todas já entram na lista.`
+                    : "Sem fim: as contas dos próximos três meses já entram na lista e no fluxo de caixa; as seguintes nascem sozinhas."}{" "}
+                  {c.variavel ? "As próximas ficam com o último valor, marcado como estimado, até a conta chegar." : ""}
+                </p>
+              </>
+            )}
+            {modo === "parcelada" && (
+              <>
+                <label className="flex min-h-11 cursor-pointer items-center gap-3 text-[14px]">
+                  <input type="checkbox" className="size-5 accent-carvao" checked={!!c.porParcela} onChange={(e) => muda({ porParcela: e.target.checked || undefined })} />O valor é
+                  de cada parcela
+                </label>
+                <p className="text-[12px] text-cinza">
+                  {nParcelas} × {brl(valorParcela)} = {brl(valorParcela * nParcelas)}. Cada parcela vira uma conta, com o vencimento na frequência escolhida.
+                </p>
+              </>
+            )}
+          </div>
+        )}
+        {(c.serie || c.parcela) && (
+          <div className="space-y-3 rounded-[var(--radius-cartao)] border border-linha p-4 text-[14px]">
+            <p className="font-medium">
+              {c.serie
+                ? `Conta ${nomeFrequencia(c.serie.freq).toLowerCase()}: ${c.serie.de ? `${c.serie.n}ª de ${c.serie.de}` : `${c.serie.n}ª, sem fim`}${c.serie.fim ? ", a última" : ""}`
+                : `Parcela ${c.parcela?.n} de ${c.parcela?.de}`}
+            </p>
+            {c.serie && !travado && (
+              <label className="flex min-h-11 cursor-pointer items-center gap-3">
+                <input
+                  type="checkbox"
+                  className="size-5 accent-carvao"
+                  checked={!!c.serie.variavel}
+                  onChange={(e) => c.serie && muda({ serie: { ...c.serie, variavel: e.target.checked || undefined }, ...(e.target.checked ? {} : { estimado: undefined }) })}
+                />
+                O valor muda a cada vez (água, energia)
+              </label>
+            )}
+            {proximas.length > 0 && (
+              <Pilulas
+                rotulo="Salvar ou excluir vale para"
+                opcoes={["Só esta", `Esta e as próximas (${proximas.length})`]}
+                valor={c.escopo === "proximas" ? `Esta e as próximas (${proximas.length})` : "Só esta"}
+                onMuda={(v) => muda({ escopo: v.startsWith("Esta e") ? "proximas" : "esta" })}
+              />
+            )}
+          </div>
+        )}
         {travado && <Pilulas rotulo={pagar ? "Forma de pagamento" : "Forma de recebimento no banco"} opcoes={FORMAS} valor={c.forma ?? ""} onMuda={(forma) => muda({ forma })} />}
         {(c.jaPago || travado) && (
           <div>
@@ -692,38 +930,23 @@ export default function Financeiro() {
           </div>
         )}
         <details className="rounded-[var(--radius-cartao)] border border-linha px-4 py-2">
-          <summary className="flex min-h-11 cursor-pointer items-center text-[14px] font-medium">Seção, conta, centro de custo, repetição e documento</summary>
+          <summary className="flex min-h-11 cursor-pointer items-center text-[14px] font-medium">Conta bancária, documento e observações</summary>
           <div className="space-y-4 pb-3">
             <Formulario
               grupos={[
                 {
                   grupo: "",
                   campos: [
-                    { k: "secao", nome: "Seção", tipo: "opcoes", col: 3, opcoes: SECOES.map((s) => ({ id: s.id, nome: s.nome })) },
                     { k: "contaBancaria", nome: pagar ? "Sai de" : "Entra em", col: 3, sugestoes: CONTAS_BANCARIAS },
-                    {
-                      k: "centroCusto",
-                      nome: "Centro de custo",
-                      tipo: "opcoes",
-                      col: 3,
-                      opcoes: [{ id: "", nome: `Padrão da seção (${centroDe({ secao: c.secao })})` }, ...CENTROS.map((x) => ({ id: x, nome: x }))],
-                    },
-                    { k: "repete", nome: "Repetição", tipo: "opcoes", col: 3, opcoes: salva ? REPETE.filter((r) => r.id !== "parcelada" || c.parcela) : REPETE },
-                    { k: "parcelas", nome: "Número de parcelas", tipo: "numero", col: 3, se: (v) => v.repete === "parcelada" && !salva },
                     { k: "documento", nome: "Nº do documento (opcional)", col: 3, dica: "Nota, boleto ou cheque" },
                     { k: "doc", nome: pagar ? "CPF ou CNPJ de quem recebe (opcional)" : "CPF ou CNPJ de quem paga (opcional)", tipo: "doc", col: 3 },
                     { k: "obs", nome: "Observações", tipo: "area", col: 6, linhas: 2 },
                   ],
                 },
               ]}
-              valor={{ ...c, repete: repeteDe(c) }}
+              valor={c}
               onMuda={setCp}
             />
-            {c.parcela && (
-              <p className="text-[13px] text-cinza">
-                Parcela {c.parcela.n} de {c.parcela.de}.
-              </p>
-            )}
           </div>
         </details>
         {pagar && (
@@ -831,6 +1054,17 @@ export default function Financeiro() {
           ))}
         </fieldset>
         <div className="flex flex-wrap items-center gap-2">
+          <label htmlFor={idCategoriaFiltro} className="sr-only">
+            Categoria
+          </label>
+          <select id={idCategoriaFiltro} className="campo w-auto" value={categoria} onChange={(e) => setCategoria(e.target.value)}>
+            <option value="">Todas as categorias</option>
+            {categoriasDe(doFiltro).map((x) => (
+              <option key={x} value={x}>
+                {x}
+              </option>
+            ))}
+          </select>
           <Busca valor={busca} onMuda={setBusca} placeholder="Buscar conta" />
           <Botao pequeno disabled={!lista.length} onClick={exportarContas}>
             Exportar planilha
@@ -839,7 +1073,8 @@ export default function Financeiro() {
       </div>
       {lista.length === 0 ? (
         <Vazio acao={<Botao onClick={() => novo()}>Novo lançamento</Botao>}>
-          {busca ? "Nada com esse nome." : filtro === "pagas" ? `Nada quitado em ${brCompLongo(comp)}.` : "Nenhuma conta aqui."} Lance despesas e receitas, pagas ou a pagar.
+          {busca ? "Nada com esse nome." : categoria ? `Nada em ${categoria} aqui.` : filtro === "pagas" ? `Nada quitado em ${brCompLongo(comp)}.` : "Nenhuma conta aqui."} Lance
+          despesas e receitas, pagas ou a pagar.
         </Vazio>
       ) : (
         <Tabela className="md:min-w-[760px]">
@@ -866,8 +1101,7 @@ export default function Financeiro() {
                       {[
                         c.categoria,
                         c.fornecedor && c.descricao,
-                        c.parcela && `parcela ${c.parcela.n}/${c.parcela.de}`,
-                        !c.parcela && repeteDe(c) !== "unica" && REPETE.find((r) => r.id === repeteDe(c))?.nome.toLowerCase(),
+                        rotuloRepeticao(c),
                         secao === "geral" && secaoDe(c) !== "geral" && SECOES.find((x) => x.id === secaoDe(c))?.nome,
                         nomeCorretor(c.corretorId),
                         c.adiantamento && (c.descontadoEm ? "adiantamento descontado" : "adiantamento"),
@@ -893,7 +1127,10 @@ export default function Financeiro() {
                       </>
                     )}
                   </td>
-                  <td className={cx("n font-medium", pagar ? "text-erro" : "text-ok")}>{brl((pagar ? -1 : 1) * (c.baixa?.total ?? Math.abs(c.valor)))}</td>
+                  <td className={cx("n font-medium", pagar ? "text-erro" : "text-ok")}>
+                    {brl((pagar ? -1 : 1) * (c.baixa?.total ?? Math.abs(c.valor)))}
+                    {c.estimado && <span className="block text-[11px] font-normal text-alerta">estimado</span>}
+                  </td>
                   <td>
                     <Selo tom={SITUACAO[s].tom}>{SITUACAO[s][pagar ? "pagar" : "receber"]}</Selo>
                   </td>
@@ -967,9 +1204,9 @@ export default function Financeiro() {
           </label>
           <select id={idCentro} className="campo w-auto" value={centro} onChange={(e) => setCentro(e.target.value)}>
             <option value="">Todos</option>
-            {CENTROS.map((x) => (
-              <option key={x} value={x}>
-                {x}
+            {centros.map((x) => (
+              <option key={x.id} value={x.nome}>
+                {x.nome}
               </option>
             ))}
           </select>
@@ -1048,12 +1285,26 @@ export default function Financeiro() {
           { id: "resumo", nome: "Resumo" },
           { id: "caixa", nome: "Caixa" },
           { id: "dre", nome: "DRE" },
+          { id: "plano", nome: "Plano de contas" },
           { id: "vinculos", nome: "Corretores e vendas" },
         ]}
       />
       {aba === "contas" && tabelaContas()}
       {aba === "caixa" && <AbaCaixa comp={comp} podeMexer={aprova} />}
       {aba === "dre" && <AbaDre comp={comp} />}
+      {aba === "plano" && (
+        <PlanoDeContas
+          comp={comp}
+          contas={contas}
+          onAbrir={setCp}
+          onNovaFixa={() => novo("pagar", "mensal")}
+          onCategoria={(x) => {
+            setCategoria(x);
+            setFiltro("abertas");
+            setAba("contas");
+          }}
+        />
+      )}
       {aba === "resumo" && (
         <div className="grid gap-5 lg:grid-cols-2">
           <Cartao titulo="Resultado por mês">
@@ -1065,14 +1316,38 @@ export default function Financeiro() {
         </div>
       )}
       {aba === "lancamentos" &&
-        (lan.length === 0 ? (
+        (lanDoMes.length === 0 ? (
           <Vazio>Nenhum lançamento em {brCompLongo(comp)}. Importe o extrato do banco em OFX ou dê baixa nas contas.</Vazio>
         ) : (
           <>
             <div className="mb-3 flex flex-wrap justify-end gap-2">
+              <label htmlFor={idCategoriaLan} className="sr-only">
+                Categoria dos lançamentos
+              </label>
+              <select id={idCategoriaLan} className="campo w-auto" value={categoria} onChange={(e) => setCategoria(e.target.value)}>
+                <option value="">Todas as categorias</option>
+                {categoriasDe(lanDoMes).map((x) => (
+                  <option key={x} value={x}>
+                    {x}
+                  </option>
+                ))}
+              </select>
               <Botao
                 pequeno
-                onClick={() => setLa({ id: novoId(), data: hoje(), descricao: "", valor: 0, categoria: "", origem: "manual", secao, conta: CONTA_PADRAO[secao], sai: true })}
+                onClick={() =>
+                  setLa({
+                    id: novoId(),
+                    data: hoje(),
+                    descricao: "",
+                    valor: 0,
+                    categoria: "",
+                    origem: "manual",
+                    secao,
+                    centroCusto: centroDaSecao(secao, centros),
+                    conta: CONTA_PADRAO[secao],
+                    sai: true,
+                  })
+                }
               >
                 Lançar à mão
               </Botao>
@@ -1226,7 +1501,7 @@ export default function Financeiro() {
       <Gaveta
         aberta={!!cp}
         titulo={cp ? (salva ? nomeConta(cp) : "Novo lançamento") : ""}
-        sub={cp && `${tipoDe(cp) === "pagar" ? "Despesa" : "Receita"} · ${SECOES.find((x) => x.id === secaoDe(cp))?.nome}`}
+        sub={cp && `${tipoDe(cp) === "pagar" ? "Despesa" : "Receita"} · ${rotuloCentro(centroDe(cp), secaoDe(cp))}`}
         onFecha={() => setCp(null)}
         rodape={
           cp && (
@@ -1273,7 +1548,7 @@ export default function Financeiro() {
                 disabled={!la.descricao || !la.valor}
                 onClick={() => {
                   const { sai: s, ...l } = la;
-                  salvar("lancamentos", { ...l, valor: s ? -Math.abs(l.valor) : Math.abs(l.valor) });
+                  salvar("lancamentos", comCentro({ ...l, valor: s ? -Math.abs(l.valor) : Math.abs(l.valor) }, centros));
                   avisar("Lançamento salvo");
                   setLa(null);
                 }}
@@ -1300,20 +1575,13 @@ export default function Financeiro() {
                     sugestoes: categoriasSugeridas(la.sai ? "pagar" : "receber", secaoDe(la), usadas(la.sai ? "pagar" : "receber", secaoDe(la))),
                   },
                   { k: "sai", nome: "É saída", tipo: "sim", col: 3 },
-                  { k: "secao", nome: "Seção", tipo: "opcoes", col: 3, opcoes: SECOES.map((s) => ({ id: s.id, nome: s.nome })) },
                   { k: "conta", nome: "Conta bancária", col: 3, sugestoes: CONTAS_BANCARIAS },
-                  {
-                    k: "centroCusto",
-                    nome: "Centro de custo",
-                    tipo: "opcoes",
-                    col: 3,
-                    opcoes: [{ id: "", nome: `Padrão (${centroDe(la)})` }, ...CENTROS.map((x) => ({ id: x, nome: x }))],
-                  },
+                  { k: "centroCusto", nome: "Centro de custo", tipo: "opcoes", col: 3, opcoes: opcoesCentro(centroDe(la)) },
                 ],
               },
             ]}
-            valor={la}
-            onMuda={setLa}
+            valor={{ ...la, centroCusto: centroDe(la) }}
+            onMuda={(v) => setLa(comCentro(v, centros))}
           />
         )}
       </Gaveta>
@@ -1332,7 +1600,14 @@ export default function Financeiro() {
                   varios("contasPagar", ad.marcados);
                   registrar("Financeiro", `descontou ${brl(ad.desconto)} de adiantamento no pagamento de ${nomeConta(bx.c)}`);
                 }
-                baixar(bx.c, bx.dia, { juros: bx.juros, multa: bx.multa, desconto: bx.desconto + ad.desconto, conta: bx.conta, forma: bx.forma });
+                baixar(bx.c, bx.dia, {
+                  juros: bx.juros,
+                  multa: bx.multa,
+                  desconto: bx.desconto + ad.desconto,
+                  conta: bx.conta,
+                  forma: bx.forma,
+                  ...(varia(bx.c) ? { valor: bx.valor } : {}),
+                });
                 setBx(null);
               }}
             >
@@ -1348,6 +1623,14 @@ export default function Financeiro() {
                 {
                   grupo: "",
                   campos: [
+                    {
+                      k: "valor",
+                      nome: "Valor da conta",
+                      tipo: "dinheiro",
+                      col: 3,
+                      se: () => varia(bx.c),
+                      dica: "Chegou a conta: o valor de verdade, que vira a estimativa das próximas",
+                    },
                     { k: "dia", nome: tipoDe(bx.c) === "pagar" ? "Pago em" : "Recebido em", tipo: "data", col: 3 },
                     { k: "conta", nome: tipoDe(bx.c) === "pagar" ? "Saiu de" : "Entrou em", tipo: "opcoes", col: 3, opcoes: CONTAS_BANCARIAS },
                     { k: "juros", nome: "Juros", tipo: "dinheiro", col: 2 },
@@ -1373,25 +1656,36 @@ export default function Financeiro() {
               ))}
             <p className="text-[15px]">
               Total {tipoDe(bx.c) === "pagar" ? "pago" : "recebido"}:{" "}
-              <b className="tabular-nums">{brl(totalDaBaixa(bx.c.valor, bx.juros, bx.multa, bx.desconto + (bx.descontar ? paraDescontar(bx.c).desconto : 0)))}</b>
+              <b className="tabular-nums">
+                {brl(totalDaBaixa(varia(bx.c) ? bx.valor : bx.c.valor, bx.juros, bx.multa, bx.desconto + (bx.descontar ? paraDescontar(bx.c).desconto : 0)))}
+              </b>
             </p>
           </div>
         )}
       </Gaveta>
       <Confirmar
         aberta={apaga}
-        titulo="Excluir esta conta?"
-        texto="Ela sai das contas e do caixa, com os documentos anexados. Se já foi conferida com o extrato, a linha do banco volta para No extrato sem conta."
-        sim="Excluir conta"
+        titulo={cp?.escopo === "proximas" ? "Excluir esta e as próximas?" : "Excluir esta conta?"}
+        texto={
+          cp?.escopo === "proximas"
+            ? `Saem esta e as ${proximasDaMesma(cp, dados.contasPagar).length} seguintes ainda não pagas, com os documentos anexados. ${cp.serie ? "A conta fixa termina na anterior." : ""} As já pagas ficam.`
+            : `Ela sai das contas e do caixa, com os documentos anexados. Se já foi conferida com o extrato, a linha do banco volta para No extrato sem conta.${cp?.serie && !cp.serie.de ? " As outras vezes da conta fixa continuam." : ""}`
+        }
+        sim={cp?.escopo === "proximas" ? "Excluir as contas" : "Excluir conta"}
         onNao={() => setApaga(false)}
         onSim={() => {
           if (cp) {
-            const r = excluirConta(cp, dados.lancamentos);
-            apagarAnexos(cp.anexos);
-            remover("contasPagar", cp.id);
-            for (const id of r.remover) remover("lancamentos", id);
-            if (r.soltar.length) varios("lancamentos", r.soltar);
-            registrar("Financeiro", `excluiu a conta ${nomeConta(cp)}`);
+            const r = cp.serie || cp.parcela ? excluirDaSerie(cp, dados.contasPagar, cp.escopo ?? "esta") : { remover: [cp.id], salvar: [] };
+            if (r.salvar.length) varios("contasPagar", r.salvar);
+            for (const id of r.remover) {
+              const x = id === cp.id ? cp : dados.contasPagar.find((k) => k.id === id);
+              const l = excluirConta({ id }, dados.lancamentos);
+              apagarAnexos(x?.anexos);
+              remover("contasPagar", id);
+              for (const lid of l.remover) remover("lancamentos", lid);
+              if (l.soltar.length) varios("lancamentos", l.soltar);
+            }
+            registrar("Financeiro", `excluiu ${r.remover.length > 1 ? `${r.remover.length} contas de` : "a conta"} ${nomeConta(cp)}`);
           }
           setApaga(false);
           setCp(null);

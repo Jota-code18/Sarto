@@ -4,7 +4,7 @@ import { Dinheiro } from "@/componentes/formulario";
 import { Botao, Cartao, Colunas, cx, Nota, Tabela, Vazio } from "@/componentes/ui";
 import { type Dre, dre, fluxoDeCaixa, type LinhaDre, type Regime, saldosPorConta, transferir } from "@/lib/caixa";
 import { brComp, brCompLongo, hoje, maisComp } from "@/lib/datas";
-import { CENTROS, CONTAS_BANCARIAS, SECOES, secaoDe } from "@/lib/financeiro";
+import { CONTAS_BANCARIAS, centrosDe, SECOES, secaoDe } from "@/lib/financeiro";
 import { baixarArquivo, brl, brlInteiro, csv } from "@/lib/formato";
 import { acao, useSarto } from "@/lib/store";
 import type { Secao } from "@/lib/tipos";
@@ -230,7 +230,12 @@ export function AbaDre({ comp }: { comp: string }) {
             </button>
           ))}
         </fieldset>
-        <Escolha rotulo="Centro de custo" valor={centro} opcoes={[{ id: "", nome: "Todos" }, ...CENTROS.map((c) => ({ id: c, nome: c }))]} onMuda={setCentro} />
+        <Escolha
+          rotulo="Centro de custo"
+          valor={centro}
+          opcoes={[{ id: "", nome: "Todos" }, ...centrosDe(dados.centrosCusto).map((c) => ({ id: c.nome, nome: c.nome }))]}
+          onMuda={setCentro}
+        />
         <Escolha rotulo="Seção" valor={recorte} opcoes={RECORTES} onMuda={setRecorte} />
         <Botao pequeno disabled={vazio} onClick={() => baixarArquivo(`dre-${ano}-${regime}.csv`, planilhaDre(d, ano, regime), "text/csv;charset=utf-8")}>
           Baixar DRE

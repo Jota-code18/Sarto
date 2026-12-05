@@ -54,6 +54,7 @@ beforeAll(async () => {
     "0011_contratacoes.sql",
     "0012_documentos.sql",
     "0013_assinaturas.sql",
+    "0014_centros_de_custo.sql",
   ])
     await db.exec(readFileSync(`supabase/migrations/${m}`, "utf8"));
   for (const id of [SOCIO, LOCACAO, CORRETOR, INATIVO, SEM_CONVITE]) await db.exec(`insert into auth.users values ('${id}')`);
@@ -112,6 +113,10 @@ describe("políticas do banco", () => {
     await db.exec("insert into public.registros (colecao, id, dados) values ('lancamentos', 'la1', '{}')");
     expect(await como(COM, "select id from public.registros where colecao = 'lancamentos'")).toEqual([{ id: "la1" }]);
     expect(await como(SEM, "select id from public.registros where colecao = 'lancamentos'")).toEqual([]);
+    // centros de custo (e a seção de cada um): o mesmo acesso do financeiro
+    await como(COM, "insert into public.registros (colecao, id, dados) values ('centrosCusto', 'cc1', '{}') returning id");
+    expect(await como(SEM, "select id from public.registros where colecao = 'centrosCusto'")).toEqual([]);
+    await expect(como(SEM, "insert into public.registros (colecao, id, dados) values ('centrosCusto', 'cc2', '{}') returning id")).rejects.toThrow(/row-level security/);
     // dados bancários e documentos (issue #62): o mesmo acesso de financeiro e RH; o cadastro, a locação vê
     await db.exec("insert into public.registros (colecao, id, dados) values ('fichas', 'fi1', '{}'), ('pessoas', 'pe1', '{}')");
     expect(await como(COM, "select id from public.registros where colecao = 'fichas'")).toEqual([{ id: "fi1" }]);

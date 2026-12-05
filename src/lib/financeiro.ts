@@ -1,6 +1,7 @@
-import { type Dia, diaNoMes, diasEntre, maisComp, maisDias } from "./datas";
+import { type Dia, diasEntre, maisDias } from "./datas";
 import { novoId, semAcento } from "./formato";
-import type { ContaPagar, Contrato, DescontarDe, Feito, Lancamento, Repete, Secao, TipoPessoa, Venda } from "./tipos";
+import { depois, ehFrequencia } from "./recorrencia";
+import type { CentroCusto, ContaPagar, Contrato, DescontarDe, Feito, Lancamento, Repete, Secao, TipoPessoa, Venda } from "./tipos";
 
 /**
  * Financeiro (issues #63 e #75): um só, com três seções (geral da Sarto, locação e vendas),
@@ -97,16 +98,36 @@ export const CONTA_PADRAO: Record<Secao, string> = { geral: "Inter", locacao: "A
 export const FORMAS = ["PIX", "Boleto", "Transferência", "Débito automático", "Dinheiro", "Cheque", "Cartão de débito", "Cartão de crédito"];
 /** De que jeito o dinheiro chega, nas contas a receber */
 export const FORMAS_RECEBER = ["Comissão de venda", "Entrada de venda", "Parcelamento em cheque", "Parcela", "Sinal", "Aluguel", "Outra"];
-export const CENTROS = ["Comercial", "Locação", "Administrativo"];
+/** Os centros de custo de sempre, enquanto a Sarto não cadastra os dela */
+export const CENTROS_PADRAO: CentroCusto[] = [
+  { id: "administrativo", nome: "Administrativo", secao: "geral" },
+  { id: "comercial", nome: "Comercial", secao: "vendas" },
+  { id: "locacao", nome: "Locação", secao: "locacao" },
+];
+/** A seção, como o centro de custo a chama: a geral é a do administrativo */
+export const SECAO_DO_CENTRO: Record<Secao, string> = { geral: "Administrativo", locacao: "Locação", vendas: "Vendas" };
 const CENTRO_PADRAO: Record<Secao, string> = { geral: "Administrativo", locacao: "Locação", vendas: "Comercial" };
 export const centroDe = (x: { centroCusto?: string; secao?: Secao }) => x.centroCusto || CENTRO_PADRAO[x.secao ?? "geral"];
-export const REPETE: { id: Repete; nome: string }[] = [
-  { id: "unica", nome: "Única" },
-  { id: "semanal", nome: "Semanal" },
-  { id: "mensal", nome: "Mensal" },
-  { id: "anual", nome: "Anual" },
-  { id: "parcelada", nome: "Parcelada" },
-];
+/** Os cadastrados ou, sem cadastro, os de sempre, em ordem alfabética */
+export const centrosDe = (salvos: CentroCusto[]) => (salvos.length ? salvos : CENTROS_PADRAO).toSorted((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+/** O primeiro centro de uma seção: o padrão de quem lança dentro dela */
+export const centroDaSecao = (secao: Secao, centros: CentroCusto[]) => centros.find((c) => c.secao === secao)?.nome ?? CENTRO_PADRAO[secao];
+
+/**
+ * O centro de custo decide a seção: quem lança escolhe o centro e a conta (ou o lançamento) vai
+ * para a seção dele. Centro que não está no cadastro mantém a seção que já tinha.
+ */
+export function comCentro<T extends { centroCusto?: string; secao?: Secao }>(x: T, centros: CentroCusto[]): T {
+  const nome = centroDe(x);
+  const secao = centros.find((c) => c.nome === nome)?.secao;
+  return { ...x, centroCusto: nome, ...(secao ? { secao } : {}) };
+}
+
+/** Mudou a seção de um centro: o que é dele muda de seção junto. Devolve só o que mudou. */
+export function moverCentro<T extends { centroCusto?: string; secao?: Secao }>(xs: T[], nome: string, secao: Secao): T[] {
+  return xs.filter((x) => centroDe(x) === nome && secaoDe(x) !== secao).map((x) => ({ ...x, centroCusto: nome, secao }));
+}
+
 export const repeteDe = (c: Pick<ContaPagar, "repete" | "recorrente">): Repete => c.repete ?? (c.recorrente ? "mensal" : "unica");
 /** Mês a que a conta pertence: o informado ou o do vencimento */
 export const competenciaDe = (c: Pick<ContaPagar, "competencia" | "vencimento">) => c.competencia || c.vencimento.slice(0, 7);
@@ -172,28 +193,7 @@ export function totalDaBaixa(valor: number, juros = 0, multa = 0, desconto = 0) 
 
 /** Próximo vencimento de uma conta que repete; única e parcelada não geram a seguinte */
 export function proximoVencimento(venc: Dia, repete: Repete): Dia | null {
-  if (repete === "semanal") return maisDias(venc, 7);
-  const meses = repete === "mensal" ? 1 : repete === "anual" ? 12 : 0;
-  if (!meses) return null;
-  return diaNoMes(maisComp(venc.slice(0, 7), meses), Number(venc.slice(8)));
-}
-
-/** Divide em N parcelas mensais; os centavos que sobram vão na última */
-export function parcelar(c: ContaPagar, n: number): ContaPagar[] {
-  const de = Math.max(1, Math.min(120, Math.floor(n) || 1));
-  const total = centavos(Math.abs(c.valor));
-  const base = Math.floor(total / de);
-  const dia0 = Number(c.vencimento.slice(8));
-  return Array.from({ length: de }, (_, i) => ({
-    ...c,
-    id: i === 0 ? c.id : novoId(),
-    valor: reais(i === de - 1 ? total - base * (de - 1) : base),
-    vencimento: i === 0 ? c.vencimento : diaNoMes(maisComp(c.vencimento.slice(0, 7), i), dia0),
-    competencia: c.competencia ? maisComp(c.competencia, i) : undefined,
-    repete: "parcelada" as const,
-    recorrente: false,
-    parcela: { n: i + 1, de, grupo: c.id },
-  }));
+  return ehFrequencia(repete) ? depois(venc, repete) : null;
 }
 
 /** Conta a pagar só é paga depois do sim de Pedro, Cris ou Verônica; a receber não precisa */
@@ -206,10 +206,18 @@ export interface Baixa {
   /** conta bancária de onde saiu ou para onde entrou */
   conta?: string;
   forma?: string;
+  /** o valor de verdade de uma conta estimada (água, energia), que chegou na hora de pagar */
+  valor?: number;
 }
 
-/** Marcar paga (ou recebida): a conta fecha, entra um lançamento com o total e, se repete, nasce a seguinte */
-export function quitar(c: ContaPagar, dia: Dia, quem?: Feito, b: Baixa = {}): { conta: ContaPagar; lancamento: Lancamento; proxima?: ContaPagar } {
+/**
+ * Marcar paga (ou recebida): a conta fecha e entra um lançamento com o total. Conta de série já tem
+ * as próximas criadas; a recorrente antiga, sem série, ganha a seguinte aqui.
+ */
+export function quitar(conta0: ContaPagar, dia: Dia, quem?: Feito, b: Baixa = {}): { conta: ContaPagar; lancamento: Lancamento; proxima?: ContaPagar } {
+  const real = b.valor !== undefined && Number.isFinite(b.valor) && b.valor > 0 ? b.valor : undefined;
+  const { estimado: _e, ...semEstimado } = conta0;
+  const c: ContaPagar = real !== undefined ? { ...semEstimado, valor: real } : conta0.estimado ? semEstimado : conta0;
   const sinal = tipoDe(c) === "pagar" ? -1 : 1;
   const total = totalDaBaixa(c.valor, b.juros, b.multa, b.desconto);
   const acrescimo = !!(b.juros || b.multa || b.desconto);
@@ -234,7 +242,7 @@ export function quitar(c: ContaPagar, dia: Dia, quem?: Feito, b: Baixa = {}): { 
     centroCusto: centroDe(c),
     ...(contaBancaria ? { conta: contaBancaria } : {}),
   };
-  const venc = proximoVencimento(c.vencimento, repeteDe(c));
+  const venc = c.serie || c.parcela ? null : proximoVencimento(c.vencimento, repeteDe(c));
   if (!venc) return { conta, lancamento };
   const proxima: ContaPagar = {
     ...c,

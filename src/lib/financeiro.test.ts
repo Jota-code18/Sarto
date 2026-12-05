@@ -7,6 +7,9 @@ import {
   categoriaDaVenda,
   categoriasSugeridas,
   centroDe,
+  centrosDe,
+  comCentro,
+  moverCentro,
   competenciaDe,
   conferirExtrato,
   corrigirPagamento,
@@ -18,7 +21,6 @@ import {
   nomeConta,
   nomeParaDescontar,
   pagoPorPessoa,
-  parcelar,
   podeQuitar,
   proximoVencimento,
   quemPelaCategoria,
@@ -254,20 +256,6 @@ describe("financeiro", () => {
     expect(proximoVencimento("2026-01-31", "parcelada")).toBeNull();
   });
 
-  it("parcela em N meses com os centavos na última", () => {
-    const ps = parcelar(conta({ id: "g", valor: 1000, vencimento: "2026-01-31", competencia: "2026-01" }), 3);
-    expect(ps.map((p) => [p.valor, p.vencimento, p.competencia, p.parcela?.n, p.parcela?.de, p.parcela?.grupo, p.repete])).toEqual([
-      [333.33, "2026-01-31", "2026-01", 1, 3, "g", "parcelada"],
-      [333.33, "2026-02-28", "2026-02", 2, 3, "g", "parcelada"],
-      [333.34, "2026-03-31", "2026-03", 3, 3, "g", "parcelada"],
-    ]);
-    expect(ps[0].id).toBe("g");
-    expect(new Set(ps.map((p) => p.id)).size).toBe(3);
-    expect(parcelar(conta(), 0)).toHaveLength(1);
-    expect(parcelar(conta(), 500)).toHaveLength(120);
-    expect(parcelar(conta({ valor: 10 }), 2)[1].competencia).toBeUndefined();
-  });
-
   it("quitar com juros, multa e desconto lança o total na conta bancária escolhida", () => {
     const r = quitar(conta({ aprovada: feito, secao: "vendas", contaBancaria: "Inter" }), "2026-11-12", feito, {
       juros: 2.5,
@@ -284,6 +272,37 @@ describe("financeiro", () => {
     const anual = quitar(conta({ repete: "anual", competencia: "2026-10", baixa: { juros: 1, multa: 0, desconto: 0, total: 251 } }), "2026-11-12");
     expect(anual.proxima).toMatchObject({ vencimento: "2027-11-10", competencia: "2027-10", baixa: undefined });
     expect(quitar(conta({ repete: "parcelada", recorrente: true }), "2026-11-12").proxima).toBeUndefined();
+    // conta de série já tem as próximas criadas: pagar não cria outra
+    expect(quitar(conta({ repete: "mensal", serie: { id: "s", n: 1, freq: "mensal" } }), "2026-11-12").proxima).toBeUndefined();
+  });
+
+  it("conta estimada paga com o valor de verdade: o caixa usa o real e ela deixa de ser estimada", () => {
+    const agua = conta({ valor: 150, estimado: true, aprovada: feito, serie: { id: "s", n: 2, freq: "mensal", variavel: true } });
+    const r = quitar(agua, "2026-12-10", feito, { valor: 173.4 });
+    expect(r.conta.valor).toBe(173.4);
+    expect(r.conta.estimado).toBeUndefined();
+    expect(r.lancamento.valor).toBe(-173.4);
+    // sem valor novo, o estimado vira o real
+    const sem = quitar(agua, "2026-12-10", feito).conta;
+    expect([sem.valor, sem.estimado]).toEqual([150, undefined]);
+    expect(quitar(agua, "2026-12-10", feito, { valor: 0 }).conta.valor).toBe(150);
+  });
+
+  it("o centro de custo decide a seção, e mudar a seção do centro leva o que é dele", () => {
+    const centros = centrosDe([]);
+    expect(centros.map((c) => c.nome)).toEqual(["Administrativo", "Comercial", "Locação"]);
+    expect(comCentro(conta({ centroCusto: "Locação", secao: "geral" }), centros)).toMatchObject({ secao: "locacao", centroCusto: "Locação" });
+    // sem centro, vale o da seção; centro fora do cadastro fica com a seção que tinha
+    expect(comCentro(conta({ secao: "vendas" }), centros)).toMatchObject({ centroCusto: "Comercial", secao: "vendas" });
+    expect(comCentro(conta({ centroCusto: "Obra", secao: "vendas" }), centros)).toMatchObject({ centroCusto: "Obra", secao: "vendas" });
+    const meus = [{ id: "m", nome: "Marketing", secao: "vendas" as const }];
+    expect(comCentro(conta({ centroCusto: "Marketing" }), centrosDe(meus)).secao).toBe("vendas");
+    const xs = [
+      conta({ id: "a", centroCusto: "Marketing", secao: "vendas" }),
+      conta({ id: "b", centroCusto: "Comercial", secao: "vendas" }),
+      conta({ id: "c", centroCusto: "Marketing", secao: "geral" }),
+    ];
+    expect(moverCentro(xs, "Marketing", "geral").map((x) => [x.id, x.secao])).toEqual([["a", "geral"]]);
   });
 
   it("conta de novembro paga em dezembro: o caixa fica em dezembro e a competência em novembro", () => {

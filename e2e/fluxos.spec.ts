@@ -713,12 +713,71 @@ test.describe("financeiro no jeito do ERP", () => {
     await g.getByLabel(/^Valor/).fill("900");
     await g.getByRole("button", { name: "Comissão de venda: lote", exact: true }).click();
     await g.getByRole("button", { name: "Parcelamento em cheque", exact: true }).click();
-    await g.getByText("Seção, conta, centro de custo, repetição e documento").click();
+    await expect(g.getByRole("button", { name: "Parcelada", exact: true })).toHaveAttribute("aria-pressed", "true");
     await g.getByLabel("Número de parcelas").fill("3");
     await g.getByRole("button", { name: "Lançar", exact: true }).click();
     await page.getByRole("button", { name: /^A receber/ }).click();
     await expect(page.getByRole("row").filter({ hasText: "parcela 1/3" })).toContainText("300,00");
     await expect(page.getByRole("row").filter({ hasText: "parcela 3/3" })).toBeVisible();
+  });
+});
+
+test.describe("financeiro: contas fixas, centro de custo e categoria", () => {
+  test("água que varia entra com as próximas, o valor pago vira a estimativa e a seção vem do centro", async ({ page }, info) => {
+    test.skip(info.project.name !== "computador", "uma rodada basta; o celular passa em todas as telas");
+    test.setTimeout(90_000);
+    await comExemplos(page, "socios", (d) => {
+      d.contasPagar = [];
+      d.lancamentos = [];
+      d.centrosCusto = [];
+    });
+    await page.goto("/financeiro");
+
+    // conta fixa mensal, sem fim, com valor que varia, no centro de custo da locação
+    await page.getByRole("button", { name: "Novo lançamento" }).first().click();
+    let g = page.getByRole("dialog");
+    await g.getByLabel(/^Valor/).fill("150");
+    await g.getByLabel("Outra categoria").fill("Água do escritório");
+    await g.getByLabel("Centro de custo").selectOption("Locação");
+    await g.getByRole("button", { name: "Conta fixa ou recorrente", exact: true }).click();
+    await expect(g.getByLabel("Frequência")).toHaveValue("mensal");
+    await g.getByRole("checkbox", { name: /valor muda a cada vez/ }).check();
+    await g.getByRole("button", { name: "Lançar", exact: true }).click();
+    const aguas = page.getByRole("row").filter({ hasText: "Água do escritório" });
+    expect(await aguas.count()).toBeGreaterThanOrEqual(3);
+    await expect(aguas.filter({ hasText: "valor estimado" }).first()).toBeVisible();
+
+    // a seção vem do centro: aparece na Locação e não nas Vendas
+    await page.getByRole("group", { name: "Seção" }).getByRole("button", { name: "Vendas" }).click();
+    await expect(aguas).toHaveCount(0);
+    await page.getByRole("group", { name: "Seção" }).getByRole("button", { name: "Locação" }).click();
+    expect(await aguas.count()).toBeGreaterThanOrEqual(3);
+
+    // pagar a primeira com o valor que chegou: as próximas passam a ser estimadas com ele
+    const primeira = aguas.first();
+    await primeira.getByRole("button", { name: "Aprovar" }).click();
+    await primeira.getByRole("button", { name: "Marcar paga" }).click();
+    g = page.getByRole("dialog");
+    await g.getByLabel("Valor da conta").fill("180");
+    await expect(g.getByText(/Total pago/)).toContainText("180,00");
+    await g.getByRole("button", { name: "Confirmar pagamento" }).click();
+    await expect(aguas.first()).toContainText("180,00");
+    await expect(aguas.first()).toContainText("estimado");
+
+    // plano de contas: a conta fixa, a categoria que filtra a lista e o centro que muda de seção
+    await page.getByRole("tab", { name: /Plano de contas/ }).click();
+    await expect(page.getByText("Contas fixas e recorrentes (1)")).toBeVisible();
+    await page
+      .getByRole("button", { name: /^Água do escritório/ })
+      .last()
+      .click();
+    await expect(page.getByLabel("Categoria", { exact: true })).toHaveValue("Água do escritório");
+    await page.getByRole("tab", { name: /Plano de contas/ }).click();
+    await page.getByLabel("Seção de Locação").selectOption("vendas");
+    await page.getByRole("group", { name: "Seção" }).getByRole("button", { name: "Vendas" }).click();
+    await page.getByRole("tab", { name: /^Contas/ }).click();
+    await page.getByLabel("Categoria", { exact: true }).selectOption("");
+    expect(await aguas.count()).toBeGreaterThanOrEqual(2);
   });
 });
 

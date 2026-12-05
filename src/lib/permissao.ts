@@ -37,6 +37,8 @@ export const PERMISSOES: Record<string, Perfil[]> = {
   minutas: ["comercial", "juridico", "locacao"],
   contasPagar: ["administrativo"],
   lancamentos: ["administrativo"],
+  // centros de custo e a seção de cada um: quem cuida do financeiro
+  centrosCusto: ["administrativo"],
   posts: ["marketing", "comercial"],
   metricas: ["marketing"],
   eventos: DIA_A_DIA,
@@ -50,7 +52,7 @@ export const PERMISSOES: Record<string, Perfil[]> = {
 };
 
 /** Coleções que o acesso "financeiro" abre para quem não é sócio nem administrativo */
-const FINANCEIRO = new Set(["contasPagar", "lancamentos", "custos", "fichas"]);
+const FINANCEIRO = new Set(["contasPagar", "lancamentos", "centrosCusto", "custos", "fichas"]);
 /** O navegador só lê: quem grava é a rota do servidor (envio ao ClickSign e o webhook) */
 const SO_SERVIDOR = new Set(["assinaturas"]);
 /** Regras do painel: todos leem, só sócios mudam */
