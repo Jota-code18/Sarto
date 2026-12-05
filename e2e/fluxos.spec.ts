@@ -718,6 +718,9 @@ test.describe("financeiro no jeito do ERP", () => {
     await g.getByRole("button", { name: "Lançar", exact: true }).click();
     await page.getByRole("button", { name: /^A receber/ }).click();
     await expect(page.getByRole("row").filter({ hasText: "parcela 1/3" })).toContainText("300,00");
+    // a receber mostra só o mês; as parcelas dos meses seguintes ficam em Em aberto
+    await expect(page.getByRole("row").filter({ hasText: "parcela 3/3" })).toHaveCount(0);
+    await page.getByRole("button", { name: /^Em aberto/ }).click();
     await expect(page.getByRole("row").filter({ hasText: "parcela 3/3" })).toBeVisible();
   });
 });
@@ -745,6 +748,19 @@ test.describe("financeiro: contas fixas, centro de custo e categoria", () => {
     await g.getByRole("button", { name: "Lançar", exact: true }).click();
     const aguas = page.getByRole("row").filter({ hasText: "Água do escritório" });
     expect(await aguas.count()).toBeGreaterThanOrEqual(3);
+    // o a pagar do mês soma só a deste mês, não as vezes seguintes
+    await expect(
+      page
+        .locator("span", { hasText: /^A pagar em/ })
+        .first()
+        .locator(".."),
+    ).toContainText("150");
+    await expect(
+      page
+        .locator("span", { hasText: /^A pagar em/ })
+        .first()
+        .locator(".."),
+    ).not.toContainText("600");
     await expect(aguas.filter({ hasText: "valor estimado" }).first()).toBeVisible();
 
     // a seção vem do centro: aparece na Locação e não nas Vendas
@@ -1179,5 +1195,33 @@ test.describe("captação de locação e JetImob", () => {
     await g.getByLabel("Código no JetImob").fill("ZZ999");
     await g.getByRole("button", { name: "Buscar no JetImob pelo código" }).click();
     await expect(page.getByText("O código ZZ999 não está no JetImob")).toBeVisible({ timeout: 20000 });
+  });
+});
+
+test.describe("taxa de administração nos contratos", () => {
+  test("coluna ao lado do aluguel, total ao lado dos ativos e taxa com vírgula sem passar pelo Salvar", async ({ page }) => {
+    let imovel = "";
+    await comExemplos(page, "socios", (d) => {
+      // contrato trazido do Drive: sem início e fim, o "Salvar contrato" fica travado
+      const k = { ...d.contratos[0], aluguel: 3000, imoveisDoDono: 1, taxaAdmPct: undefined, inicio: "", fim: "", status: "ativo" as const };
+      d.contratos = [k];
+      imovel = k.imovel;
+    });
+    await page.goto("/locacao");
+    const total = page.getByText("Taxa de administração", { exact: true }).locator("..");
+    await expect(total).toContainText("R$ 300");
+    const linha = page.getByRole("row").filter({ hasText: imovel });
+    await expect(linha).toContainText("R$ 300,00");
+
+    const taxa = page.getByLabel(`Taxa de administração de ${imovel} (%)`);
+    await expect(taxa).toHaveAttribute("placeholder", "10");
+    await taxa.fill("8,5");
+    await taxa.blur();
+    await expect(page.getByText("Taxa de 8,5% salva")).toBeVisible();
+    await expect(linha).toContainText("R$ 255,00");
+    await expect(total).toContainText("R$ 255");
+
+    await page.reload();
+    await expect(page.getByLabel(`Taxa de administração de ${imovel} (%)`)).toHaveValue("8,5");
   });
 });

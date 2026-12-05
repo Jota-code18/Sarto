@@ -213,6 +213,25 @@ describe("financeiro", () => {
     expect(r.hoje).toEqual({ receber: 0, pagar: 40 });
   });
 
+  it("a pagar e a receber somam só o mês escolhido: a conta fixa dos meses seguintes fica nos meses dela", () => {
+    const contas = [
+      conta({ id: "nov", valor: 100, vencimento: "2026-11-20" }),
+      conta({ id: "dez", valor: 100, vencimento: "2026-12-20" }),
+      conta({ id: "jan", valor: 100, vencimento: "2027-01-20" }),
+      // de outubro, atrasada: fora do total de novembro, mas no vencido
+      conta({ id: "out", valor: 30, vencimento: "2026-10-20" }),
+      // vence em novembro, mas é de outubro (mês de referência)
+      conta({ id: "ref", valor: 7, vencimento: "2026-11-05", competencia: "2026-10" }),
+      conta({ id: "rec", valor: 50, vencimento: "2026-12-01", tipo: "receber" }),
+    ];
+    const nov = resumoContas(contas, "2026-11-15");
+    expect(nov.pagar).toEqual({ total: 100, vencido: 37, nVencido: 2 });
+    expect(nov.receber.total).toBe(0);
+    const dez = resumoContas(contas, "2026-11-15", "2026-12");
+    expect([dez.pagar.total, dez.receber.total, dez.pagar.vencido]).toEqual([100, 50, 37]);
+    expect(resumoContas(contas, "2026-11-15", "2026-10").pagar.total).toBe(37);
+  });
+
   it("plano de contas: vendas por tipo, intermediação separada do 1º aluguel e transitórias por seção", () => {
     const loc = categoriasSugeridas("receber", "locacao");
     expect(loc).toEqual(expect.arrayContaining(["Intermediação", "1º aluguel e intermediação", "Taxa de vistoria"]));

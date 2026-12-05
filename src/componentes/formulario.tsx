@@ -1,6 +1,8 @@
 "use client";
 import { useEffect, useId, useState } from "react";
 import { brl, docValido, lerValor, mascaraDoc, mascaraTel, soDigitos } from "@/lib/formato";
+
+const mostrarNumero = (v: number) => (v ? v.toLocaleString("pt-BR", { maximumFractionDigits: 4 }) : "");
 import { cx } from "./ui";
 
 export interface CampoDef {
@@ -61,6 +63,53 @@ export function Dinheiro({ id, valor, onMuda, className }: { id: string; valor: 
   );
 }
 
+/**
+ * Número com vírgula: o texto fica como a pessoa digitou enquanto o campo está em foco.
+ * O input type="number" apagava "8," no meio da digitação e não aceitava 8,5.
+ */
+export function CampoNumero({
+  id,
+  valor,
+  onMuda,
+  onSair,
+  className,
+  placeholder,
+  rotulo,
+}: {
+  id: string;
+  valor: number;
+  onMuda: (v: number) => void;
+  onSair?: () => void;
+  className?: string;
+  placeholder?: string;
+  rotulo?: string;
+}) {
+  const [t, setT] = useState(mostrarNumero(valor));
+  const [foco, setFoco] = useState(false);
+  useEffect(() => {
+    if (!foco) setT(mostrarNumero(valor));
+  }, [valor, foco]);
+  return (
+    <input
+      id={id}
+      className={cx("campo tabular-nums", className)}
+      inputMode="decimal"
+      aria-label={rotulo}
+      placeholder={placeholder}
+      value={t}
+      onFocus={() => setFoco(true)}
+      onChange={(e) => {
+        setT(e.target.value);
+        onMuda(Math.max(0, lerValor(e.target.value)));
+      }}
+      onBlur={() => {
+        setFoco(false);
+        onSair?.();
+      }}
+    />
+  );
+}
+
 function Campo({ def, valor, onMuda }: { def: CampoDef; valor: Qualquer; onMuda: (v: unknown) => void }) {
   const id = useId();
   const t = def.tipo ?? "texto";
@@ -88,7 +137,7 @@ function Campo({ def, valor, onMuda }: { def: CampoDef; valor: Qualquer; onMuda:
       ) : t === "dinheiro" ? (
         <Dinheiro id={id} valor={valor ?? 0} onMuda={onMuda} />
       ) : t === "numero" ? (
-        <input id={id} className="campo tabular-nums" type="number" step="any" min={0} value={valor || ""} onChange={(e) => onMuda(Number(e.target.value) || 0)} />
+        <CampoNumero id={id} valor={valor ?? 0} onMuda={onMuda} />
       ) : t === "sim" ? (
         <label className="flex min-h-10 cursor-pointer items-center gap-3 pt-1 sm:pt-5">
           <input type="checkbox" className="size-[18px] accent-carvao" checked={!!valor} onChange={(e) => onMuda(e.target.checked)} />

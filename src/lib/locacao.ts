@@ -8,9 +8,12 @@ import type { Checklist, Cobranca, ContaInquilino, Contrato, FunilLocacao, Imove
  * no contrato, quando houver, vale mais que a regra: cada proprietário negocia a sua.
  */
 export function taxaAdm(c: Pick<Contrato, "aluguel" | "imoveisDoDono" | "taxaAdmPct">, r: Regras) {
-  if (c.taxaAdmPct && c.taxaAdmPct > 0) return c.taxaAdmPct;
+  if ((c.taxaAdmPct ?? 0) > 0) return c.taxaAdmPct as number;
   return c.aluguel > r.taxaReduzidaAcima || c.imoveisDoDono >= r.taxaReduzidaImoveis ? r.taxaReduzida : r.taxaPadrao;
 }
+
+/** Taxa de administração de um mês, em reais: a % do contrato (ou a regra) sobre o aluguel */
+export const valorTaxaAdm = (c: Pick<Contrato, "aluguel" | "imoveisDoDono" | "taxaAdmPct">, r: Regras) => arred((c.aluguel * taxaAdm(c, r)) / 100);
 
 /** Contrato antigo só tinha "no boleto: sim ou não" */
 export const modoEncargos = (k: Pick<Contrato, "encargos" | "encargosNoBoleto">): ModoEncargos => k.encargos ?? (k.encargosNoBoleto ? "no_boleto" : "separados");

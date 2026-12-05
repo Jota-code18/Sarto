@@ -210,7 +210,7 @@ export default function Financeiro() {
   const daSecao = <T extends { secao?: Secao; centroCusto?: string }>(xs: T[]) =>
     xs.filter((x) => (secao === "geral" || secaoDe(x) === secao) && (!centro || centroDe(x) === centro));
   const contas = daSecao(dados.contasPagar);
-  const resumo = resumoContas(contas, h);
+  const resumo = resumoContas(contas, h, comp);
   const lanDoMes = daSecao(dados.lancamentos).filter((l) => l.data.startsWith(comp));
   const lan = lanDoMes.filter((l) => !categoria || l.categoria === categoria).sort((a, b) => b.data.localeCompare(a.data));
   const ent = lan.filter((l) => l.valor > 0).reduce((a, l) => a + l.valor, 0);
@@ -241,10 +241,12 @@ export default function Financeiro() {
   const abertas = contas.filter((c) => !c.pagoEm);
   const pagasNoMes = contas.filter((c) => c.pagoEm?.startsWith(comp));
   const doMes = resultadoDoMes(contas, comp);
+  // a pagar e a receber: as do mês escolhido e as atrasadas de antes; as vezes futuras das contas fixas ficam nos meses delas
+  const doMesOuAtrasada = abertas.filter((c) => competenciaDe(c) === comp || (c.vencimento < h && competenciaDe(c) < comp));
   const FILTROS: { id: Filtro; nome: string; xs: ContaPagar[] }[] = [
     { id: "abertas", nome: "Em aberto", xs: abertas },
-    { id: "pagar", nome: "A pagar", xs: abertas.filter((c) => tipoDe(c) === "pagar") },
-    { id: "receber", nome: "A receber", xs: abertas.filter((c) => tipoDe(c) === "receber") },
+    { id: "pagar", nome: `A pagar em ${brComp(comp)}`, xs: doMesOuAtrasada.filter((c) => tipoDe(c) === "pagar") },
+    { id: "receber", nome: `A receber em ${brComp(comp)}`, xs: doMesOuAtrasada.filter((c) => tipoDe(c) === "receber") },
     { id: "vencidas", nome: "Vencidas", xs: abertas.filter((c) => c.vencimento < h) },
     { id: "pagas", nome: `Quitadas em ${brComp(comp)}`, xs: pagasNoMes },
     { id: "mes", nome: `Contas de ${brComp(comp)}`, xs: doMes.contas },
@@ -1245,12 +1247,12 @@ export default function Financeiro() {
       <Numeros>
         <Numero
           valor={<span className="text-ok">{brlInteiro(resumo.receber.total)}</span>}
-          nome="A receber"
+          nome={`A receber em ${brComp(comp)}`}
           nota={resumo.receber.nVencido ? `vencido ${brl(resumo.receber.vencido, false)} (${resumo.receber.nVencido})` : "nada vencido"}
         />
         <Numero
           valor={<span className="text-erro">{brlInteiro(resumo.pagar.total)}</span>}
-          nome="A pagar"
+          nome={`A pagar em ${brComp(comp)}`}
           nota={resumo.pagar.nVencido ? `vencido ${brl(resumo.pagar.vencido, false)} (${resumo.pagar.nVencido})` : "nada vencido"}
         />
         <Numero
