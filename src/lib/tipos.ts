@@ -606,7 +606,31 @@ export interface Minuta {
 
 /** Seção do financeiro: geral da Sarto ou locação (o dinheiro da locação fica no Asaas) */
 export type Secao = "geral" | "locacao" | "vendas";
-export type Repete = "unica" | "semanal" | "mensal" | "anual" | "parcelada";
+/** De quanto em quanto tempo a conta volta, como no Aloed */
+export type Frequencia = "semanal" | "quinzenal" | "mensal" | "bimestral" | "trimestral" | "semestral" | "anual";
+export type Repete = "unica" | Frequencia | "parcelada";
+/** Conta fixa ou recorrente: cada vez é uma conta, ligada às outras pela série */
+export interface Serie {
+  /** id comum a todas as vezes: o da primeira */
+  id: string;
+  /** esta é a vez n */
+  n: number;
+  freq: Frequencia;
+  /** quantas vezes ao todo; sem o campo, sem fim (as próximas vão sendo criadas) */
+  de?: number;
+  /** dia do vencimento nas frequências de mês: o 31 não vira 28 para sempre */
+  dia?: number;
+  /** o valor muda a cada vez (água, energia): as próximas ficam com o último valor, estimado */
+  variavel?: boolean;
+  /** a série terminou nesta vez: nada nasce depois dela */
+  fim?: boolean;
+}
+/** Centro de custo: cada um pertence a uma seção do financeiro */
+export interface CentroCusto {
+  id: string;
+  nome: string;
+  secao: Secao;
+}
 /** Conta a pagar ou a receber (a coleção guarda as duas; o nome ficou do começo) */
 export type DescontarDe = "proprietario" | "inquilino" | "comprador";
 export interface ContaPagar {
@@ -662,6 +686,10 @@ export interface ContaPagar {
   formaReceber?: string;
   /** sem o campo, vale recorrente: mensal ou única */
   repete?: Repete;
+  /** conta fixa ou recorrente: a vez n da série */
+  serie?: Serie;
+  /** valor ainda estimado (conta fixa que varia): vira o real quando a conta chega ou é paga */
+  estimado?: boolean;
   /** parcela n de N; grupo é o id comum às parcelas */
   parcela?: { n: number; de: number; grupo: string };
   /** despesa paga pela Sarto por outra pessoa, a descontar dela depois (ex.: matrícula do imóvel, do proprietário) */
@@ -893,6 +921,7 @@ export interface Dados {
   minutas: Minuta[];
   contasPagar: ContaPagar[];
   lancamentos: Lancamento[];
+  centrosCusto: CentroCusto[];
   posts: Post[];
   metricas: MetricaMkt[];
   eventos: Evento[];

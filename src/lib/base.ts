@@ -31,6 +31,7 @@ export function dadosVazios(): Dados {
     minutas: [],
     contasPagar: [],
     lancamentos: [],
+    centrosCusto: [],
     posts: [],
     metricas: [],
     eventos: reunioesFixas(),

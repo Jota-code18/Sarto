@@ -44,6 +44,7 @@ async function conferir(page: Page, isMobile: boolean) {
 const ABAS = [
   { href: "/financeiro", aba: "Caixa" },
   { href: "/financeiro", aba: "DRE" },
+  { href: "/financeiro", aba: "Plano de contas" },
 ];
 
 test.describe("todas as telas", () => {

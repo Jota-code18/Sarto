@@ -10,6 +10,7 @@ export default {
     "src/lib/caixa.ts",
     "src/lib/repasses.ts",
     "src/lib/financeiro.ts",
+    "src/lib/recorrencia.ts",
     "src/lib/contratacao.ts",
   ],
   ignorePatterns: [".next", "public", "skill", ".playwright-mcp"],
