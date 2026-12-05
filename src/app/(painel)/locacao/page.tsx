@@ -4,8 +4,9 @@ import { FinanceiroLigado } from "@/componentes/financeiroLigado";
 import { apagarAnexos } from "@/lib/arquivos";
 import { FileText, Plus, Upload } from "lucide-react";
 import Link from "next/link";
-import { useMemo, useState } from "react";
-import { CAMPOS_PESSOA, Formulario, type GrupoDef, obrigatoriosVazios } from "@/componentes/formulario";
+import { useEffect, useMemo, useState } from "react";
+import { usePosso } from "@/componentes/ficha";
+import { CAMPOS_PESSOA, CampoNumero, Formulario, type GrupoDef, obrigatoriosVazios } from "@/componentes/formulario";
 import {
   Abas,
   Botao,
@@ -49,6 +50,7 @@ import {
   situacao,
   taxaAdm,
   tipoGarantia,
+  valorTaxaAdm,
 } from "@/lib/locacao";
 import { acumulado12, buscarIndice, novoAluguel } from "@/lib/reajuste";
 import { pode } from "@/lib/regras";
@@ -438,9 +440,49 @@ function Contas({ k }: { k: Contrato }) {
   );
 }
 
+/**
+ * Taxa de administração editável na própria linha: grava sozinha ao sair do campo, sem passar
+ * pelo "Salvar contrato" (que pede início e fim, e os contratos trazidos do Drive ainda não têm).
+ */
+const pctBr = (v: number) => v.toLocaleString("pt-BR", { maximumFractionDigits: 2 });
+
+function TaxaNaLinha({ k, regras, editavel }: { k: Contrato; regras: Regras; editavel: boolean }) {
+  const { salvar, avisar } = acao();
+  const [pct, setPct] = useState(k.taxaAdmPct ?? 0);
+  useEffect(() => setPct(k.taxaAdmPct ?? 0), [k.taxaAdmPct]);
+  const regra = taxaAdm({ ...k, taxaAdmPct: 0 }, regras);
+  const valor = valorTaxaAdm({ ...k, taxaAdmPct: pct }, regras);
+  return (
+    <>
+      {editavel ? (
+        <span className="flex items-center justify-end gap-1">
+          <CampoNumero
+            id={`taxa-${k.id}`}
+            rotulo={`Taxa de administração de ${k.imovel} (%)`}
+            className="w-[76px] text-right"
+            placeholder={pctBr(regra)}
+            valor={pct}
+            onMuda={setPct}
+            onSair={() => {
+              if (pct === (k.taxaAdmPct ?? 0)) return;
+              salvar("contratos", { ...k, taxaAdmPct: pct || undefined });
+              avisar(pct ? `Taxa de ${pctBr(pct)}% salva` : `Taxa volta à regra (${pctBr(regra)}%)`);
+            }}
+          />
+          %
+        </span>
+      ) : (
+        `${pctBr(taxaAdm({ ...k, taxaAdmPct: pct }, regras))}%`
+      )}
+      <span className="block text-[12px] text-cinza">{k.aluguel ? brl(valor) : "sem aluguel"}</span>
+    </>
+  );
+}
+
 export default function Locacao() {
   const { dados, regras, perfil } = useSarto();
   const { salvar, remover, avisar, registrar, varios } = acao();
+  const editaContrato = usePosso("contratos", true);
   const pc = useParam("c");
   const [aberto, setAberto] = useState<string | null>(pc);
   const [ed, setEd] = useState<Contrato | null>(null);
@@ -661,6 +703,14 @@ export default function Locacao() {
               false,
             )} por mês`}
           />
+          <Numero
+            valor={brl(
+              vivos.reduce((a, l) => a + valorTaxaAdm(l.k, regras), 0),
+              false,
+            )}
+            nome="Taxa de administração"
+            nota="por mês, dos contratos ativos"
+          />
           <Numero valor={vivos.filter((l) => l.cor === "vermelho").length} nome="Para resolver" />
           <Numero valor={vivos.filter((l) => l.al.some((a) => a.tipo === "reajuste")).length} nome="Reajuste em 45 dias" />
           <Numero valor={vivos.filter((l) => l.al.some((a) => a.tipo === "seguro" || a.tipo === "garantia" || a.tipo === "fim")).length} nome="Seguro, garantia ou fim" />
@@ -743,12 +793,13 @@ export default function Locacao() {
           </tbody>
         </Tabela>
       ) : (
-        <Tabela className="md:min-w-[900px]">
+        <Tabela className="md:min-w-[1000px]">
           <thead>
             <tr>
               <th>Imóvel</th>
               <th>Inquilino</th>
               <th className="n">Aluguel</th>
+              <th className="n">Taxa de adm.</th>
               <th>Checklist</th>
               <th>Documentos</th>
               <th>O que está fora do lugar</th>
@@ -770,6 +821,9 @@ export default function Locacao() {
                 <td className="n">
                   {brl(k.aluguel)}
                   <span className="block text-[12px] text-cinza">dia {k.diaVencimento}</span>
+                </td>
+                <td className="n">
+                  <TaxaNaLinha k={k} regras={regras} editavel={editaContrato} />
                 </td>
                 <td>
                   <span className="flex gap-1" title={CHECK_CONTRATO.map((c) => `${c.curto}: ${k.checklist[c.id] ? "ok" : "falta"}`).join("\n")}>

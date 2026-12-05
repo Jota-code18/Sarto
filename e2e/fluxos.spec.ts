@@ -1197,3 +1197,31 @@ test.describe("captação de locação e JetImob", () => {
     await expect(page.getByText("O código ZZ999 não está no JetImob")).toBeVisible({ timeout: 20000 });
   });
 });
+
+test.describe("taxa de administração nos contratos", () => {
+  test("coluna ao lado do aluguel, total ao lado dos ativos e taxa com vírgula sem passar pelo Salvar", async ({ page }) => {
+    let imovel = "";
+    await comExemplos(page, "socios", (d) => {
+      // contrato trazido do Drive: sem início e fim, o "Salvar contrato" fica travado
+      const k = { ...d.contratos[0], aluguel: 3000, imoveisDoDono: 1, taxaAdmPct: undefined, inicio: "", fim: "", status: "ativo" as const };
+      d.contratos = [k];
+      imovel = k.imovel;
+    });
+    await page.goto("/locacao");
+    const total = page.getByText("Taxa de administração", { exact: true }).locator("..");
+    await expect(total).toContainText("R$ 300");
+    const linha = page.getByRole("row").filter({ hasText: imovel });
+    await expect(linha).toContainText("R$ 300,00");
+
+    const taxa = page.getByLabel(`Taxa de administração de ${imovel} (%)`);
+    await expect(taxa).toHaveAttribute("placeholder", "10");
+    await taxa.fill("8,5");
+    await taxa.blur();
+    await expect(page.getByText("Taxa de 8,5% salva")).toBeVisible();
+    await expect(linha).toContainText("R$ 255,00");
+    await expect(total).toContainText("R$ 255");
+
+    await page.reload();
+    await expect(page.getByLabel(`Taxa de administração de ${imovel} (%)`)).toHaveValue("8,5");
+  });
+});

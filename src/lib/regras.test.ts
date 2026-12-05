@@ -8,7 +8,7 @@ import { dadosDemo } from "./exemplo.fixture";
 import { lerCsv, lerExtratoCsv, lerOfx } from "./extrato";
 import { cnpjValido, cpfValido, csv, lerValor, linkWhats, valorExtenso } from "./formato";
 import { camposDe, camposVazios, dividirComissao, etapaDaVenda, itensDaVenda, pendenciasVenda, preencher, prazoPix } from "./juridico";
-import { acrescimos, alertasContrato, calcularRepasse, corContrato, gerarCobrancas, situacao, taxaAdm } from "./locacao";
+import { acrescimos, alertasContrato, calcularRepasse, corContrato, gerarCobrancas, situacao, taxaAdm, valorTaxaAdm } from "./locacao";
 import { MODELOS_PROVISORIOS } from "./modelos";
 import { acumulado12, novoAluguel } from "./reajuste";
 import { REGRAS } from "./regras";
@@ -104,6 +104,15 @@ describe("locação", () => {
     expect(taxaAdm(contrato({ aluguel: 7000 }), REGRAS)).toBe(10);
     expect(taxaAdm(contrato({ aluguel: 7000.01 }), REGRAS)).toBe(8);
     expect(taxaAdm(contrato({ imoveisDoDono: 3 }), REGRAS)).toBe(8);
+  });
+  it("taxa em reais: a do contrato vale mais que a regra, com casas decimais", () => {
+    expect(valorTaxaAdm(contrato({ aluguel: 3000 }), REGRAS)).toBe(300);
+    expect(valorTaxaAdm(contrato({ aluguel: 7500 }), REGRAS)).toBe(600);
+    expect(valorTaxaAdm(contrato({ aluguel: 3000, taxaAdmPct: 8.5 }), REGRAS)).toBe(255);
+    expect(valorTaxaAdm(contrato({ aluguel: 0 }), REGRAS)).toBe(0);
+    // taxa zerada ou negativa no contrato não vale: volta à regra
+    expect(valorTaxaAdm(contrato({ aluguel: 3000, taxaAdmPct: -5 }), REGRAS)).toBe(300);
+    expect(valorTaxaAdm(contrato({ aluguel: 3000, taxaAdmPct: 0 }), REGRAS)).toBe(300);
   });
   it("multa e juros proporcionais ao atraso", () => {
     const a = acrescimos(cobranca(), contrato(), "2026-05-25");
