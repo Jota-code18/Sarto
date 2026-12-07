@@ -375,10 +375,9 @@ test.describe("pessoas e JetImob", () => {
 });
 
 test.describe("financeiro", () => {
-  test("despesa com e sem fornecedor: aprova, paga, lança já paga e confere pelo extrato sem contar duas vezes", async ({ page }, info) => {
+  test("despesa com e sem fornecedor: aprova, paga, lança já paga e o caixa bate com a conta do banco", async ({ page }, info) => {
     test.skip(info.project.name !== "computador", "uma rodada basta");
     test.setTimeout(90_000);
-    const dia = new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
     await page.goto("/financeiro");
 
     // com fornecedor, a pagar: espera aprovação
@@ -409,15 +408,20 @@ test.describe("financeiro", () => {
     await expect(page.getByRole("row").filter({ hasText: "DAS de novembro" })).toContainText("PIX");
     await expect(page.getByRole("row").filter({ hasText: "Fornecedor de energia" })).toContainText("Paga");
 
-    const ofx = `<OFX><BANKTRANLIST><STMTTRN><TRNTYPE>DEBIT<DTPOSTED>${dia.replaceAll("-", "")}<TRNAMT>-321.45<FITID>e2e-1<MEMO>PAG ENERGIA</STMTTRN></BANKTRANLIST></OFX>`;
-    await page.getByLabel("Importar extrato").setInputFiles({ name: "extrato.ofx", mimeType: "application/x-ofx", buffer: Buffer.from(ofx) });
-    await expect(page.getByText("1 conta conferida nesta seção.")).toBeVisible();
-    await page.getByRole("tab", { name: /Lançamentos/ }).click();
-    await expect(page.getByText("extrato, conferido com conta")).toBeVisible();
-    // uma linha só (o lançamento manual saiu), com a descrição da Sarto e o texto do banco embaixo
+    // o resultado conta as duas despesas
+    await expect(page.getByText(/despesas R\$\s411/)).toBeVisible();
+    await expect(page.getByLabel("Importar extrato")).toHaveCount(0);
+
+    // no caixa, cada pagamento aparece uma vez; escolhida a conta, o saldo fecha como no banco
+    await page.getByRole("tab", { name: /^Caixa/ }).click();
     await expect(page.getByRole("button", { name: "Fornecedor de energia" })).toHaveCount(1);
-    await expect(page.getByText("no banco: PAG ENERGIA")).toBeVisible();
-    await expect(page.getByText(/saiu R\$\s411/)).toBeVisible();
+    await page.getByLabel("Conta bancária").selectOption("Inter");
+    await expect(page.locator("p").filter({ hasText: /^Saldo no começo de/ })).toContainText(/saiu R\$\s411/);
+    await expect(page.getByRole("table").first().getByRole("columnheader", { name: "Saldo" })).toBeVisible();
+    await expect(page.getByRole("row").filter({ hasText: "DAS de novembro" })).toHaveCount(1);
+
+    await page.getByRole("tab", { name: "Resultado" }).click();
+    await expect(page.getByRole("listitem").filter({ hasText: /^Despesas/ })).toContainText("411,35");
 
     await page.goto("/pessoas");
     await page.getByRole("tab", { name: /Fornecedores/ }).click();
@@ -463,7 +467,7 @@ test.describe("financeiro: pago x vencimento, Geral com tudo e adiantamentos", (
     await g.getByLabel("Pago em").fill(ontem);
     await g.getByRole("button", { name: "Salvar", exact: true }).click();
     if (ontem.slice(0, 7) === hojeSp.slice(0, 7)) {
-      await page.getByRole("tab", { name: /Lançamentos/ }).click();
+      await page.getByRole("tab", { name: /^Caixa/ }).click();
       await expect(page.getByRole("row").filter({ hasText: "Água" })).toContainText(ontem.split("-").reverse().join("/"));
       await page.getByRole("tab", { name: /Contas/ }).click();
     }
@@ -536,7 +540,7 @@ test.describe("financeiro: editar tudo e quem é quem (issue #97)", () => {
     await g.getByRole("button", { name: "Lançar como paga" }).click();
 
     // pelo lançamento do caixa, a conta abre inteira: liga ao corretor, muda valor e forma
-    await page.getByRole("tab", { name: /Lançamentos/ }).click();
+    await page.getByRole("tab", { name: /^Caixa/ }).click();
     await page.getByRole("button", { name: /Recebedor da comissão/ }).click();
     g = page.getByRole("dialog");
     await expect(g.getByRole("heading", { name: "Recebedor da comissão" })).toBeVisible();
