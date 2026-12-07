@@ -795,6 +795,39 @@ test.describe("financeiro: contas fixas, centro de custo e categoria", () => {
     await page.getByLabel("Categoria", { exact: true }).selectOption("");
     expect(await aguas.count()).toBeGreaterThanOrEqual(2);
   });
+
+  test("excluir uma conta fixa acaba com ela: não reaparece no mês seguinte", async ({ page }, info) => {
+    test.skip(info.project.name !== "computador", "uma rodada basta; o celular passa em todas as telas");
+    await comExemplos(page, "socios", (d) => {
+      d.contasPagar = [];
+      d.lancamentos = [];
+    });
+    await page.goto("/financeiro");
+    await page.getByRole("button", { name: "Novo lançamento" }).first().click();
+    let g = page.getByRole("dialog");
+    await g.getByLabel(/^Valor/).fill("6200");
+    await g.getByLabel("Outra categoria").fill("Aluguel do escritório");
+    await g.getByRole("button", { name: "Conta fixa ou recorrente", exact: true }).click();
+    await g.getByRole("button", { name: "Lançar", exact: true }).click();
+    const alugueis = page.getByRole("row").filter({ hasText: "Aluguel do escritório" });
+    expect(await alugueis.count()).toBeGreaterThanOrEqual(3);
+
+    // excluir pela primeira: a escolha aparece na confirmação e, na conta fixa, já vem em "esta e as próximas"
+    await alugueis
+      .first()
+      .getByRole("button", { name: /Aluguel do escritório/ })
+      .first()
+      .click();
+    await page.getByRole("dialog").getByRole("button", { name: "Excluir", exact: true }).click();
+    g = page.getByRole("dialog", { name: /Excluir esta e as próximas/ });
+    await expect(g.getByRole("button", { name: /Esta e as próximas/ })).toHaveAttribute("aria-pressed", "true");
+    await expect(g).toContainText("não volta nos próximos meses");
+    await g.getByRole("button", { name: "Excluir as contas" }).click();
+    await expect(alugueis).toHaveCount(0);
+    await page.reload();
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await expect(alugueis).toHaveCount(0);
+  });
 });
 
 test.describe("funil de contrato de locação", () => {

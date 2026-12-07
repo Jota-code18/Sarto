@@ -269,6 +269,7 @@ export function Gaveta({
 
 export function Confirmar({ aberta, titulo, texto, sim, onSim, onNao }: { aberta: boolean; titulo: string; texto: ReactNode; sim: string; onSim: () => void; onNao: () => void }) {
   const r = useRef<HTMLDialogElement>(null);
+  const idTitulo = useId();
   useEffect(() => {
     const d = r.current;
     if (!d) return;
@@ -279,6 +280,7 @@ export function Confirmar({ aberta, titulo, texto, sim, onSim, onNao }: { aberta
     <dialog
       ref={r}
       className="caixa"
+      aria-labelledby={idTitulo}
       onCancel={(e) => {
         if (e.target !== r.current) return;
         e.preventDefault();
@@ -287,7 +289,9 @@ export function Confirmar({ aberta, titulo, texto, sim, onSim, onNao }: { aberta
     >
       {aberta && (
         <div className="p-6">
-          <h2 className="text-[17px] font-semibold">{titulo}</h2>
+          <h2 id={idTitulo} className="text-[17px] font-semibold">
+            {titulo}
+          </h2>
           <div className="mt-2 text-cinza">{texto}</div>
           <div className="mt-5 flex justify-end gap-2">
             <Botao onClick={onNao}>Cancelar</Botao>

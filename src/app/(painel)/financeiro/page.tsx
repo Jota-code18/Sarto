@@ -1509,7 +1509,14 @@ export default function Financeiro() {
           cp && (
             <>
               {salva && (
-                <Botao tom="texto" onClick={() => setApaga(true)}>
+                <Botao
+                  tom="texto"
+                  onClick={() => {
+                    // conta fixa sem fim: excluir, por padrão, encerra a conta fixa (as já pagas ficam)
+                    if (!cp.escopo && cp.serie && !cp.serie.de && proximasDaMesma(cp, dados.contasPagar).length) setCp({ ...cp, escopo: "proximas" });
+                    setApaga(true);
+                  }}
+                >
                   Excluir
                 </Botao>
               )}
@@ -1669,9 +1676,21 @@ export default function Financeiro() {
         aberta={apaga}
         titulo={cp?.escopo === "proximas" ? "Excluir esta e as próximas?" : "Excluir esta conta?"}
         texto={
-          cp?.escopo === "proximas"
-            ? `Saem esta e as ${proximasDaMesma(cp, dados.contasPagar).length} seguintes ainda não pagas, com os documentos anexados. ${cp.serie ? "A conta fixa termina na anterior." : ""} As já pagas ficam.`
-            : `Ela sai das contas e do caixa, com os documentos anexados. Se já foi conferida com o extrato, a linha do banco volta para No extrato sem conta.${cp?.serie && !cp.serie.de ? " As outras vezes da conta fixa continuam." : ""}`
+          <>
+            {cp && proximasDaMesma(cp, dados.contasPagar).length > 0 && (
+              <div className="mb-3 text-carvao">
+                <Pilulas
+                  rotulo="Excluir"
+                  opcoes={["Só esta", `Esta e as próximas (${proximasDaMesma(cp, dados.contasPagar).length})`]}
+                  valor={cp.escopo === "proximas" ? `Esta e as próximas (${proximasDaMesma(cp, dados.contasPagar).length})` : "Só esta"}
+                  onMuda={(v) => setCp({ ...cp, escopo: v.startsWith("Esta e") ? "proximas" : "esta" })}
+                />
+              </div>
+            )}
+            {cp?.escopo === "proximas"
+              ? `Saem esta e as ${proximasDaMesma(cp, dados.contasPagar).length} seguintes ainda não pagas, com os documentos anexados. ${cp.serie ? "A conta fixa acaba aqui e não volta nos próximos meses." : ""} As já pagas ficam.`
+              : `Ela sai das contas e do caixa, com os documentos anexados. Se já foi conferida com o extrato, a linha do banco volta para No extrato sem conta.${cp?.serie && !cp.serie.de && !cp.serie.fim ? (proximasDaMesma(cp, dados.contasPagar).length ? " As outras vezes da conta fixa continuam." : " Era a última vez lançada: a conta fixa acaba aqui.") : ""}`}
+          </>
         }
         sim={cp?.escopo === "proximas" ? "Excluir as contas" : "Excluir conta"}
         onNao={() => setApaga(false)}

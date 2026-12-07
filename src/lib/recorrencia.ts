@@ -165,9 +165,9 @@ export function confirmarValor(c: ContaPagar, contas: ContaPagar[]): ContaPagar[
 }
 
 /**
- * Excluir numa série. "Só esta": se era a última de uma série sem fim, a seguinte nasce antes,
- * para a série não recriar a que saiu. "Esta e as próximas": saem esta e as seguintes não pagas,
- * e a série termina na anterior que ficou.
+ * Excluir numa série. "Só esta" tira só ela; se era a última que existe de uma série sem fim, a
+ * conta fixa acaba na anterior (antes, a seguinte nascia e a conta parecia só mudar de mês).
+ * "Esta e as próximas": saem esta e as seguintes não pagas, e a série termina na anterior que ficou.
  */
 export function excluirDaSerie(c: ContaPagar, contas: ContaPagar[], escopo: "esta" | "proximas"): { remover: string[]; salvar: ContaPagar[] } {
   const s = c.serie;
@@ -179,9 +179,9 @@ export function excluirDaSerie(c: ContaPagar, contas: ContaPagar[], escopo: "est
     return { remover: sai, salvar: fecha };
   }
   if (!s || s.de || s.fim) return { remover: [c.id], salvar: [] };
-  const u = ultimas(contas).get(s.id);
-  if (u?.id !== c.id) return { remover: [c.id], salvar: [] };
-  return { remover: [c.id], salvar: [proxima(u)] };
+  if (ultimas(contas).get(s.id)?.id !== c.id) return { remover: [c.id], salvar: [] };
+  // a última que existe: excluir é encerrar a conta fixa na anterior, nunca empurrar para o mês seguinte
+  return excluirDaSerie(c, contas, "proximas");
 }
 
 /** Divide o valor (ou repete o valor de cada parcela) em N vezes, na frequência escolhida */
