@@ -104,7 +104,11 @@ export async function enviar(aoSair = false) {
     status = r.status;
     if (!r.ok) throw new Error(String(r.status));
     const j = (await r.json().catch(() => ({}))) as { recusadas?: number };
-    if (j.recusadas) s.avisar(`${j.recusadas === 1 ? "1 mudança não foi gravada" : `${j.recusadas} mudanças não foram gravadas`}: seu perfil não pode mudar isso.`, "erro");
+    if (j.recusadas) {
+      s.avisar(`${j.recusadas === 1 ? "1 mudança não foi gravada" : `${j.recusadas} mudanças não foram gravadas`}: seu perfil não pode mudar isso.`, "erro");
+      // a cópia deste navegador ficou com o que o banco recusou: a próxima leitura é completa e desfaz
+      useSarto.setState({ marca: null });
+    }
     if (marcarConectado && !fila.length) {
       localStorage.setItem(CHAVE_CONECTADO, "1");
       marcarConectado = false;
