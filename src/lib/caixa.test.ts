@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CATEGORIA_TRANSFERENCIA, dre, fluxoDeCaixa, SEM_CONTA, saldosPorConta, transferir } from "./caixa";
+import { CATEGORIA_TRANSFERENCIA, dre, ehDeTerceiros, extratoDaConta, fluxoDeCaixa, resultadoDoCaixa, SEM_CONTA, saldosPorConta, transferir } from "./caixa";
 import type { ContaPagar, Lancamento } from "./tipos";
 
 const lan = (x: Partial<Lancamento> = {}): Lancamento => ({ id: "l", data: "2026-03-10", descricao: "", valor: 100, categoria: "Taxa de administração", origem: "manual", ...x });
@@ -101,5 +101,99 @@ describe("DRE", () => {
     expect(dre(contas, lancs, "2026", "competencia", { centro: "Comercial" }).despesas.map((l) => l.categoria)).toEqual(["Repasse de comissão"]);
     expect(dre(contas, lancs, "2026", "competencia", { secao: "locacao" }).receitas.map((l) => l.categoria)).toEqual(["Taxa de administração"]);
     expect(dre(contas, lancs, "2025", "competencia").receitas.map((l) => l.categoria)).toEqual(["Outras receitas"]);
+  });
+});
+
+describe("resultado pelo caixa", () => {
+  const lancs = [
+    lan({ id: "a", data: "2026-03-05", valor: 1000, categoria: "Taxa de administração", secao: "locacao" }),
+    lan({ id: "b", data: "2026-03-05", valor: 5000, categoria: "Aluguel", secao: "locacao" }),
+    lan({ id: "c", data: "2026-03-06", valor: -4500, categoria: "Repasse a proprietário", secao: "locacao" }),
+    lan({ id: "d", data: "2026-03-07", valor: -200.1, categoria: "Energia" }),
+    lan({ id: "e", data: "2026-03-08", valor: -0.2, categoria: "Energia" }),
+    lan({ id: "f", data: "2026-03-09", valor: -300, categoria: CATEGORIA_TRANSFERENCIA, transferencia: "g", conta: "Inter" }),
+    lan({ id: "g", data: "2026-03-09", valor: 300, categoria: CATEGORIA_TRANSFERENCIA, transferencia: "f", conta: "Sicoob" }),
+    lan({ id: "h", data: "2026-03-10", valor: -50, categoria: "" }),
+    lan({ id: "i", data: "2026-04-01", valor: 999, categoria: "Taxa de administração", secao: "locacao" }),
+  ];
+
+  it("conta só o que é da Sarto e mostra terceiros e transferências à parte", () => {
+    const r = resultadoDoCaixa(lancs, "2026-03");
+    expect(r.receitas).toBe(1000);
+    expect(r.despesas).toBe(250.3);
+    expect(r.resultado).toBe(749.7);
+    expect(r.terceiros).toEqual({ entrou: 5000, saiu: 4500 });
+    expect(r.transferido).toBe(300);
+    expect(r.porCategoria.receitas).toEqual([{ categoria: "Taxa de administração", valor: 1000 }]);
+    expect(r.porCategoria.despesas).toEqual([
+      { categoria: "Energia", valor: 200.3 },
+      { categoria: "Sem categoria", valor: 50 },
+    ]);
+  });
+
+  it("junta a mesma categoria, ordena do maior para o menor e reconhece transferência só pela categoria", () => {
+    const r = resultadoDoCaixa(
+      [
+        lan({ id: "1", valor: -10, categoria: "" }),
+        lan({ id: "2", valor: -20, categoria: "" }),
+        lan({ id: "3", valor: -40, categoria: "Energia" }),
+        lan({ id: "4", valor: 500, categoria: CATEGORIA_TRANSFERENCIA }),
+        lan({ id: "5", valor: -500, categoria: CATEGORIA_TRANSFERENCIA }),
+        lan({ id: "6", valor: -80, categoria: "Repasse a proprietário", secao: "locacao", transferencia: "7" }),
+      ],
+      "2026-03",
+    );
+    expect(r.porCategoria.despesas).toEqual([
+      { categoria: "Energia", valor: 40 },
+      { categoria: "Sem categoria", valor: 30 },
+    ]);
+    expect(r.despesas).toBe(70);
+    expect(r.transferido).toBe(500);
+    expect(r.terceiros).toEqual({ entrou: 0, saiu: 0 });
+  });
+
+  it("mês sem nada dá zero", () => {
+    expect(resultadoDoCaixa(lancs, "2026-02")).toMatchObject({ receitas: 0, despesas: 0, resultado: 0, transferido: 0 });
+  });
+
+  it("terceiros dependem da seção e transferência nunca é de terceiros", () => {
+    expect(ehDeTerceiros(lan({ categoria: "Aluguel", secao: "locacao", valor: 10 }))).toBe(true);
+    expect(ehDeTerceiros(lan({ categoria: "Aluguel", valor: -10 }))).toBe(false);
+    expect(ehDeTerceiros(lan({ categoria: "Sinal a repassar", secao: "vendas", valor: 10 }))).toBe(true);
+    // o sinal a repassar é entrada; a saída do mesmo nome não está no plano como transitória
+    expect(ehDeTerceiros(lan({ categoria: "Sinal a repassar", secao: "vendas", valor: -10 }))).toBe(false);
+    expect(ehDeTerceiros(lan({ categoria: "Sinal repassado", secao: "vendas", valor: -10 }))).toBe(true);
+    expect(ehDeTerceiros(lan({ categoria: "Repasse a proprietário", secao: "locacao", valor: -10, transferencia: "x" }))).toBe(false);
+  });
+});
+
+describe("extrato da conta", () => {
+  const lancs = [
+    lan({ id: "antes", data: "2026-02-20", valor: 100, conta: "Inter", secao: "vendas" }),
+    lan({ id: "b", data: "2026-03-15", valor: -30.1, conta: "Inter" }),
+    lan({ id: "a", data: "2026-03-02", valor: 50.2, conta: "Inter", secao: "locacao" }),
+    lan({ id: "t", data: "2026-03-20", valor: -20, conta: "Inter", categoria: CATEGORIA_TRANSFERENCIA, transferencia: "u" }),
+    lan({ id: "outra", data: "2026-03-05", valor: 999, conta: "Sicoob" }),
+    lan({ id: "sem", data: "2026-03-05", valor: 7 }),
+    lan({ id: "depois", data: "2026-04-01", valor: 1, conta: "Inter" }),
+  ];
+
+  it("parte do saldo inicial e do que veio antes e soma linha a linha, em ordem de data", () => {
+    const r = extratoDaConta(lancs, "Inter", "2026-03", 1000);
+    expect(r.abertura).toBe(1100);
+    expect(r.linhas.map((x) => [x.l.id, x.saldo])).toEqual([
+      ["a", 1150.2],
+      ["b", 1120.1],
+      ["t", 1100.1],
+    ]);
+    expect(r.entrou).toBe(50.2);
+    expect(r.saiu).toBe(50.1);
+    expect(r.fechamento).toBe(1100.1);
+  });
+
+  it("sem conta junta o que foi lançado sem conta", () => {
+    const r = extratoDaConta(lancs, SEM_CONTA, "2026-03");
+    expect(r.linhas.map((x) => x.l.id)).toEqual(["sem"]);
+    expect(r).toMatchObject({ abertura: 0, entrou: 7, saiu: 0, fechamento: 7 });
   });
 });

@@ -42,6 +42,83 @@ export function transferir(de: string, para: string, valor: number, dia: Dia, ob
 
 const ehTransferencia = (l: Lancamento) => !!l.transferencia || l.categoria === CATEGORIA_TRANSFERENCIA;
 
+/** Dinheiro que só passa pela Sarto (aluguel do proprietário, condomínio, IPTU, sinal): fica fora do resultado */
+export const ehDeTerceiros = (l: Lancamento) => !ehTransferencia(l) && ehTransitoria(l.categoria, l.valor < 0 ? "pagar" : "receber", secaoDe(l));
+
+export interface PorCategoria {
+  categoria: string;
+  valor: number;
+}
+export interface ResultadoDoCaixa {
+  receitas: number;
+  despesas: number;
+  resultado: number;
+  /** o que entrou e saiu, mas era de outra pessoa */
+  terceiros: { entrou: number; saiu: number };
+  /** o que mudou de uma conta da Sarto para outra */
+  transferido: number;
+  porCategoria: { receitas: PorCategoria[]; despesas: PorCategoria[] };
+}
+
+/**
+ * Resultado do mês pelo caixa: só o que é da Sarto, pela data em que entrou ou saiu. Dinheiro de
+ * terceiros e transferência entre contas aparecem à parte, para o caixa fechar com o banco.
+ */
+export function resultadoDoCaixa(lancamentos: Lancamento[], mes: string): ResultadoDoCaixa {
+  const doMes = lancamentos.filter((l) => l.data.slice(0, 7) === mes);
+  const soma = (xs: Lancamento[]) => xs.reduce((a, l) => a + Math.abs(cent(l.valor)), 0);
+  const proprios = doMes.filter((l) => !ehTransferencia(l) && !ehDeTerceiros(l));
+  const terceiros = doMes.filter(ehDeTerceiros);
+  const porCategoria = (xs: Lancamento[]) =>
+    [...xs.reduce((m, l) => m.set(l.categoria || "Sem categoria", (m.get(l.categoria || "Sem categoria") ?? 0) + Math.abs(cent(l.valor))), new Map<string, number>())]
+      .map(([categoria, v]) => ({ categoria, valor: reais(v) }))
+      .sort((a, b) => b.valor - a.valor);
+  const entram = proprios.filter((l) => l.valor > 0);
+  const saem = proprios.filter((l) => l.valor < 0);
+  const receitas = soma(entram);
+  const despesas = soma(saem);
+  return {
+    receitas: reais(receitas),
+    despesas: reais(despesas),
+    resultado: reais(receitas - despesas),
+    terceiros: { entrou: reais(soma(terceiros.filter((l) => l.valor > 0))), saiu: reais(soma(terceiros.filter((l) => l.valor < 0))) },
+    transferido: reais(soma(doMes.filter((l) => ehTransferencia(l) && l.valor > 0))),
+    porCategoria: { receitas: porCategoria(entram), despesas: porCategoria(saem) },
+  };
+}
+
+export interface ExtratoDaConta {
+  abertura: number;
+  linhas: { l: Lancamento; saldo: number }[];
+  entrou: number;
+  saiu: number;
+  fechamento: number;
+}
+
+/**
+ * Uma conta bancária no mês, como no extrato do banco: saldo de abertura, cada linha com o saldo
+ * depois dela e o saldo no fim. Vale para todas as seções e conta as transferências, porque o banco
+ * conta. SEM_CONTA junta o que foi lançado sem conta.
+ */
+export function extratoDaConta(lancamentos: Lancamento[], conta: string, mes: string, inicial = 0): ExtratoDaConta {
+  const daConta = lancamentos.filter((l) => (conta === SEM_CONTA ? !l.conta : l.conta === conta));
+  let saldo = cent(inicial) + daConta.filter((l) => l.data.slice(0, 7) < mes).reduce((a, l) => a + cent(l.valor), 0);
+  const abertura = saldo;
+  let entrou = 0;
+  let saiu = 0;
+  const linhas = daConta
+    .filter((l) => l.data.slice(0, 7) === mes)
+    .sort((a, b) => a.data.localeCompare(b.data))
+    .map((l) => {
+      const v = cent(l.valor);
+      saldo += v;
+      if (v > 0) entrou += v;
+      else saiu -= v;
+      return { l, saldo: reais(saldo) };
+    });
+  return { abertura: reais(abertura), linhas, entrou: reais(entrou), saiu: reais(saiu), fechamento: reais(saldo) };
+}
+
 export interface MesDoFluxo {
   mes: string;
   entrou: number;
