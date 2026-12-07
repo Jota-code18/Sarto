@@ -1,6 +1,6 @@
 "use client";
 import { Plus } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Formulario } from "@/componentes/formulario";
 import { Barras, Botao, Cabecalho, Cartao, Gaveta, Nota, Numero, Numeros, Selo, Vazio, Tabela } from "@/componentes/ui";
 import { brComp, competencia, hoje } from "@/lib/datas";
@@ -38,12 +38,30 @@ const INTEG: { nome: string; faz: string; st: "pronta" | "manual" | "espera"; fa
   { nome: "Instagram e Meta Ads", faz: "Resultado orgânico e pago", st: "espera", falta: "Acesso profissional" },
   { nome: "Canal Pro", faz: "Importa o relatório com a nota de qualidade", st: "manual", falta: "Usuário da Sarto no Canal Pro" },
 ];
+/** O ClickUp é conferido na hora pelo servidor: a chave fica na Vercel */
+type EstadoClickup = { ligado: boolean; conectado?: boolean; equipe?: string; listas?: string[]; total?: number; erro?: string };
+function linhaClickup(c: EstadoClickup | null): (typeof INTEG)[number] {
+  const faz = "Tarefas para a IA do painel: ler, criar, mudar status e comentar";
+  if (!c) return { nome: "ClickUp", faz, st: "manual", falta: "Conferindo a ligação…" };
+  if (!c.ligado) return { nome: "ClickUp", faz, st: "espera", falta: "CLICKUP_TOKEN na Vercel" };
+  if (!c.conectado) return { nome: "ClickUp", faz, st: "manual", falta: `A chave não funcionou (${c.erro ?? "erro"}): gere outra no ClickUp e troque na Vercel` };
+  const n = c.listas?.length ?? 0;
+  return { nome: "ClickUp", faz: `${faz}. Equipe ${c.equipe}: ${n} de ${c.total} listas liberadas para a IA`, st: "pronta", falta: "API da Anthropic para a IA começar a usar" };
+}
 const ST = { pronta: { n: "Funcionando", t: "ok" }, manual: { n: "Modo manual", t: "alerta" }, espera: { n: "Esperando a Sarto", t: "neutro" } } as const;
 
 export default function Custos() {
   const { dados, regras } = useSarto();
   const { salvar, remover, avisar } = acao();
   const [ed, setEd] = useState<Custo | null>(null);
+  const [clickup, setClickup] = useState<EstadoClickup | null>(null);
+  useEffect(() => {
+    fetch("/api/clickup")
+      .then((r) => (r.ok ? r.json() : { ligado: false }))
+      .then(setClickup)
+      .catch(() => setClickup({ ligado: true, conectado: false, erro: "sem resposta" }));
+  }, []);
+  const integ = [...INTEG, linhaClickup(clickup)];
   const comp = competencia(hoje());
   const mes = dados.custos.filter((c) => c.comp === comp);
   const total = mes.reduce((a, c) => a + c.valor, 0);
@@ -59,9 +77,9 @@ export default function Custos() {
       </Cabecalho>
       <Numeros>
         <Numero valor={brl(total)} nome={`Custo em ${brComp(comp)}`} nota={regras.limiteCustos ? `limite de ${brl(regras.limiteCustos)}` : "sem limite definido"} />
-        <Numero valor={INTEG.filter((i) => i.st === "pronta").length} nome="Funcionando" />
-        <Numero valor={INTEG.filter((i) => i.st === "manual").length} nome="Em modo manual" />
-        <Numero valor={INTEG.filter((i) => i.st === "espera").length} nome="Esperando a Sarto" />
+        <Numero valor={integ.filter((i) => i.st === "pronta").length} nome="Funcionando" />
+        <Numero valor={integ.filter((i) => i.st === "manual").length} nome="Em modo manual" />
+        <Numero valor={integ.filter((i) => i.st === "espera").length} nome="Esperando a Sarto" />
       </Numeros>
       {regras.limiteCustos > 0 && total > regras.limiteCustos && (
         <div className="mb-5">
@@ -92,7 +110,7 @@ export default function Custos() {
             </tr>
           </thead>
           <tbody>
-            {INTEG.map((i) => (
+            {integ.map((i) => (
               <tr key={i.nome}>
                 <td className="font-medium">{i.nome}</td>
                 <td>{i.faz}</td>
