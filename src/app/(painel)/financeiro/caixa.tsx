@@ -1,13 +1,13 @@
 "use client";
 import { useId, useState } from "react";
 import { Dinheiro } from "@/componentes/formulario";
-import { Botao, Cartao, Colunas, cx, Nota, Tabela, Vazio } from "@/componentes/ui";
-import { type Dre, dre, fluxoDeCaixa, type LinhaDre, type Regime, saldosPorConta, transferir } from "@/lib/caixa";
+import { Barras, Botao, Cartao, Colunas, cx, Nota, Tabela, Vazio } from "@/componentes/ui";
+import { type Dre, dre, fluxoDeCaixa, type LinhaDre, type PorCategoria, type Regime, resultadoDoCaixa, saldosPorConta, transferir } from "@/lib/caixa";
 import { brComp, brCompLongo, hoje, maisComp } from "@/lib/datas";
-import { CONTAS_BANCARIAS, centrosDe, SECOES, secaoDe } from "@/lib/financeiro";
+import { CONTAS_BANCARIAS, centrosDe, resultadoDoMes, SECOES, secaoDe } from "@/lib/financeiro";
 import { baixarArquivo, brl, brlInteiro, csv } from "@/lib/formato";
 import { acao, useSarto } from "@/lib/store";
-import type { Secao } from "@/lib/tipos";
+import type { ContaPagar, Lancamento, Secao } from "@/lib/tipos";
 
 type Recorte = Secao | "todas";
 
@@ -246,7 +246,7 @@ export function AbaDre({ comp }: { comp: string }) {
         Repasse a proprietário, condomínio, IPTU e outras transitórias não entram: o dinheiro só passa pela Sarto.
       </Nota>
       {vazio ? (
-        <Vazio>Nada lançado em {ano} com esse filtro. Lance contas ou importe o extrato para montar a DRE.</Vazio>
+        <Vazio>Nada lançado em {ano} com esse filtro. Dê baixa nas contas ou lance à mão na aba Caixa para montar a DRE.</Vazio>
       ) : (
         <>
           <Cartao titulo={`Resultado por mês em ${ano}`}>
@@ -274,6 +274,72 @@ export function AbaDre({ comp }: { comp: string }) {
             </tbody>
           </Tabela>
         </>
+      )}
+    </div>
+  );
+}
+
+const barras = (xs: PorCategoria[]) => xs.slice(0, 10).map((x) => ({ nome: x.categoria, valor: x.valor, rotulo: brl(x.valor, false) }));
+
+/**
+ * Só o resultado da Sarto no mês, pelo caixa: o que entrou e saiu que é dela. Aluguel do
+ * proprietário, condomínio, IPTU, sinal e transferência entre contas ficam de fora.
+ */
+export function AbaResultado({ lancamentos, contas, comp }: { lancamentos: Lancamento[]; contas: ContaPagar[]; comp: string }) {
+  const r = resultadoDoCaixa(lancamentos, comp);
+  const meses = [-5, -4, -3, -2, -1, 0].map((n) => maisComp(comp, n));
+  const serie = meses.map((m) => ({ nome: brComp(m), valor: Math.max(0, resultadoDoCaixa(lancamentos, m).resultado) }));
+  const porConta = resultadoDoMes(contas, comp);
+  const nada = !lancamentos.some((l) => l.data.slice(0, 7) >= meses[0] && l.data.slice(0, 7) <= comp);
+  const fora = r.terceiros.entrou || r.terceiros.saiu || r.transferido;
+
+  return (
+    <div className="space-y-5">
+      <Nota>
+        Só o que é da Sarto, pela data em que entrou ou saiu. Aluguel, condomínio, IPTU, sinal, repasse a proprietário e transferência entre contas ficam de fora: eles estão na aba
+        Caixa.
+      </Nota>
+      {nada ? (
+        <Vazio>Nada entrou nem saiu nos últimos seis meses com esse filtro. Dê baixa nas contas ou lance à mão na aba Caixa.</Vazio>
+      ) : (
+        <div className="grid gap-5 lg:grid-cols-2">
+          <Cartao titulo={`Resultado de ${brCompLongo(comp)}`}>
+            <ul className="divide-y divide-linha">
+              <li className="flex items-center justify-between gap-3 py-2 text-[14px]">
+                <span>Receitas</span>
+                <b className="tabular-nums text-ok">{brl(r.receitas)}</b>
+              </li>
+              <li className="flex items-center justify-between gap-3 py-2 text-[14px]">
+                <span>Despesas</span>
+                <b className="tabular-nums text-erro">{brl(r.despesas)}</b>
+              </li>
+              <li className="flex items-center justify-between gap-3 py-2 text-[15px] font-semibold">
+                <span>Resultado</span>
+                <span className={cx("tabular-nums", r.resultado < 0 && "text-erro")}>{brl(r.resultado)}</span>
+              </li>
+            </ul>
+            <p className="mt-2 text-[13px] text-cinza">
+              Pelas contas do mês, pagas ou não: <span className="whitespace-nowrap">{brl(porConta.resultado)}</span>
+              {porConta.emAberto ? ` (${porConta.emAberto} em aberto)` : ""}.
+            </p>
+            {fora ? (
+              <p className="mt-1 text-[13px] text-cinza">
+                Fora do resultado: de terceiros entrou {brl(r.terceiros.entrou, false)} e saiu {brl(r.terceiros.saiu, false)}
+                {r.transferido ? `; ${brl(r.transferido, false)} passou de uma conta para outra` : ""}.
+              </p>
+            ) : null}
+          </Cartao>
+          <Cartao titulo="Resultado por mês">
+            <Colunas dados={serie} formato={brlInteiro} />
+            <p className="mt-2 text-[12px] text-cinza">Meses com prejuízo aparecem zerados no gráfico.</p>
+          </Cartao>
+          <Cartao titulo={`Receitas por categoria em ${brComp(comp)}`}>
+            <Barras dados={barras(r.porCategoria.receitas)} vazio="Nenhuma receita neste mês." />
+          </Cartao>
+          <Cartao titulo={`Despesas por categoria em ${brComp(comp)}`}>
+            <Barras dados={barras(r.porCategoria.despesas)} vazio="Nenhuma despesa neste mês." />
+          </Cartao>
+        </div>
       )}
     </div>
   );

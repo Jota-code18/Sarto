@@ -1,39 +1,18 @@
 "use client";
-import { ChevronLeft, ChevronRight, Plus, Upload } from "lucide-react";
+import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import Link from "next/link";
 import { useId, useState } from "react";
 import { usePosso } from "@/componentes/ficha";
 import { useParam } from "@/componentes/uso";
 import { Dinheiro, Formulario } from "@/componentes/formulario";
-import {
-  Abas,
-  Anexar,
-  Barras,
-  Botao,
-  Busca,
-  Cabecalho,
-  Cartao,
-  Colunas,
-  Confirmar,
-  cx,
-  estiloBotao,
-  Gaveta,
-  Nota,
-  Numero,
-  Numeros,
-  Selo,
-  Tabela,
-  type Tom,
-  Vazio,
-} from "@/componentes/ui";
+import { Abas, Anexar, Botao, Busca, Cabecalho, Confirmar, cx, Gaveta, Nota, Numero, Numeros, Selo, Tabela, type Tom, Vazio } from "@/componentes/ui";
 import { apagarAnexos } from "@/lib/arquivos";
 import { br, brComp, brCompLongo, brHora, competencia, diaNoMes, hoje, maisComp, maisDias, prazo } from "@/lib/datas";
-import { categorizar, lerExtratoCsv, lerOfx } from "@/lib/extrato";
+import { ehDeTerceiros, extratoDaConta, resultadoDoCaixa, SEM_CONTA } from "@/lib/caixa";
 import {
   acompanharLancamento,
   aDescontar,
   adiantamentosEmAberto,
-  aplicarPar,
   type Baixa,
   categoriasSugeridas,
   centroDaSecao,
@@ -41,7 +20,6 @@ import {
   centrosDe,
   comCentro,
   competenciaDe,
-  conferirExtrato,
   CONTA_PADRAO,
   CONTAS_BANCARIAS,
   corrigirPagamento,
@@ -92,10 +70,10 @@ import { pode } from "@/lib/regras";
 import { dividirPrimeiroAluguel, PRIMEIRO_ALUGUEL, repassesDoPrimeiro } from "@/lib/repasses";
 import { acao, useSarto } from "@/lib/store";
 import type { ContaPagar, Frequencia, Lancamento, Secao } from "@/lib/tipos";
-import { AbaCaixa, AbaDre } from "./caixa";
+import { AbaCaixa, AbaDre, AbaResultado } from "./caixa";
 import { PlanoDeContas } from "./plano";
 
-type Aba = "contas" | "lancamentos" | "conferencia" | "resumo" | "caixa" | "dre" | "plano" | "vinculos";
+type Aba = "contas" | "caixa" | "resultado" | "dre" | "plano" | "vinculos";
 type Filtro = "abertas" | "pagar" | "receber" | "vencidas" | "pagas" | "mes" | "descontar";
 /**
  * a conta em edição; o resto só existe na tela: jaPago e pagoNoDia viram baixa (ou correção da
@@ -176,7 +154,7 @@ export default function Financeiro() {
   const idContrato = useId();
   const idPago = useId();
   const idCentro = useId();
-  const idContaExtrato = useId();
+  const idContaCaixa = useId();
   const idDescontar = useId();
   const idCentroConta = useId();
   const idFreq = useId();
@@ -196,7 +174,8 @@ export default function Financeiro() {
   const [apaga, setApaga] = useState(false);
   const [apagaLa, setApagaLa] = useState(false);
   const [bx, setBx] = useState<EmBaixa | null>(null);
-  const [contaExtrato, setContaExtrato] = useState("");
+  /** a conta bancária do caixa; vazio são todas */
+  const [contaCaixa, setContaCaixa] = useState("");
   const [categoria, setCategoria] = useState("");
   const centros = centrosDe(dados.centrosCusto);
   /** o centro da conta entra na lista, mesmo que tenha saído do cadastro */
@@ -211,24 +190,15 @@ export default function Financeiro() {
     xs.filter((x) => (secao === "geral" || secaoDe(x) === secao) && (!centro || centroDe(x) === centro));
   const contas = daSecao(dados.contasPagar);
   const resumo = resumoContas(contas, h, comp);
-  const lanDoMes = daSecao(dados.lancamentos).filter((l) => l.data.startsWith(comp));
-  const lan = lanDoMes.filter((l) => !categoria || l.categoria === categoria).sort((a, b) => b.data.localeCompare(a.data));
-  const ent = lan.filter((l) => l.valor > 0).reduce((a, l) => a + l.valor, 0);
-  const sai = lan.filter((l) => l.valor < 0).reduce((a, l) => a - l.valor, 0);
-  const cat = [...lan.filter((l) => l.valor < 0).reduce((m, l) => m.set(l.categoria, (m.get(l.categoria) ?? 0) - l.valor), new Map<string, number>())]
-    .map(([nome, valor]) => ({ nome, valor, rotulo: brl(valor, false) }))
-    .sort((a, b) => b.valor - a.valor);
-  const serie = [-5, -4, -3, -2, -1, 0].map((n) => {
-    const c = maisComp(comp, n);
-    return {
-      nome: brComp(c),
-      valor: Math.max(
-        0,
-        daSecao(dados.lancamentos).reduce((a, l) => a + (l.data.startsWith(c) ? l.valor : 0), 0),
-      ),
-    };
-  });
-  const conf = conferirExtrato(dados.contasPagar, dados.lancamentos, secao === "geral" ? undefined : secao);
+  const lanSecao = daSecao(dados.lancamentos);
+  const lanDoMes = lanSecao.filter((l) => l.data.startsWith(comp));
+  const res = resultadoDoCaixa(lanSecao, comp);
+  // com uma conta escolhida, o caixa vira o extrato dela: todas as seções, em ordem de data, com o saldo
+  const ext = contaCaixa ? extratoDaConta(dados.lancamentos, contaCaixa, comp, regras.saldosIniciais[contaCaixa] ?? 0) : null;
+  const baseCaixa = ext ? ext.linhas.map((x) => x.l) : [...lanDoMes].sort((a, b) => b.data.localeCompare(a.data));
+  const lan = baseCaixa.filter((l) => !categoria || l.categoria === categoria);
+  /** o saldo linha a linha só fecha com a conta inteira, sem filtro de categoria */
+  const saldoDe = new Map(ext && !categoria ? ext.linhas.map((x) => [x.l.id, x.saldo]) : []);
   const fornecedores = dados.pessoas.filter((p) => p.tipos.includes("fornecedor")).sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
   /** categorias já usadas neste tipo e nesta seção: despesa não sugere categoria de receita */
   const usadas = (tipo: "pagar" | "receber", sec: Secao) => [
@@ -275,39 +245,6 @@ export default function Financeiro() {
   const nomeContrato = (id?: string) => {
     const k = id ? dados.contratos.find((x) => x.id === id) : undefined;
     return k ? `${k.codigo} ${k.imovel}` : "";
-  };
-
-  const importar = async (f?: File) => {
-    if (!f) return;
-    const buf = await f.arrayBuffer();
-    // bancos ainda exportam em latin1
-    let t = new TextDecoder("utf-8").decode(buf);
-    if (t.includes("�")) t = new TextDecoder("windows-1252").decode(buf);
-    const ls = /<OFX>|<STMTTRN>/i.test(t) ? lerOfx(t) : lerExtratoCsv(t);
-    if (!ls.length) return avisar("Não reconheci o arquivo. Use OFX ou CSV com Data, Descrição e Valor.", "erro");
-    // a linha já importada é reconhecida pelo texto do banco, mesmo depois de a descrição mudar
-    const chave = (l: { data: string; descricao: string; valor: number; fitid?: string; banco?: string }) => l.fitid ?? `${l.data}|${l.banco ?? l.descricao}|${l.valor}`;
-    const tem = new Set(dados.lancamentos.map((l) => chave(l)));
-    const novos = ls
-      .filter((l) => !tem.has(chave(l)))
-      .map(
-        (l): Lancamento => ({ id: novoId(), ...l, banco: l.descricao, categoria: categorizar(l.descricao), origem: "extrato", secao, conta: contaExtrato || CONTA_PADRAO[secao] }),
-      );
-    varios("lancamentos", novos);
-    // o que bate com conta paga já sai conferido, sem contar duas vezes
-    const pares = conferirExtrato(dados.contasPagar, [...dados.lancamentos, ...novos], secao === "geral" ? undefined : secao).pares;
-    confirmar(pares);
-    registrar("Financeiro", `importou ${novos.length} lançamentos do extrato (${SECOES.find((s) => s.id === secao)?.nome})`);
-    avisar(`${novos.length} novos, ${ls.length - novos.length} já existiam${pares.length ? `, ${pares.length} conferidos com contas pagas` : ""}`);
-    setAba("conferencia");
-  };
-  const confirmar = (pares: ReturnType<typeof conferirExtrato>["pares"]) => {
-    for (const p of pares) {
-      const r = aplicarPar(p);
-      salvar("contasPagar", r.conta);
-      salvar("lancamentos", r.extrato);
-      if (r.remover) remover("lancamentos", r.remover);
-    }
   };
 
   const baixar = (c: ContaPagar, dia = h, b: Baixa = {}, base = dados.contasPagar) => {
@@ -1165,22 +1102,8 @@ export default function Financeiro() {
       <Cabecalho
         area="GESTÃO FINANCEIRO"
         titulo="Financeiro"
-        texto="Tudo o que entra e sai da Sarto, da locação e das vendas: lance em segundos, aprove, dê baixa e confira com o extrato do banco."
+        texto="Tudo o que entra e sai da Sarto, da locação e das vendas: lance em segundos, aprove, dê baixa e acompanhe o caixa e o resultado."
       >
-        <label htmlFor={idContaExtrato} className="sr-only">
-          Conta do extrato
-        </label>
-        <select id={idContaExtrato} className="campo w-auto" value={contaExtrato || CONTA_PADRAO[secao]} onChange={(e) => setContaExtrato(e.target.value)}>
-          {CONTAS_BANCARIAS.map((x) => (
-            <option key={x} value={x}>
-              Extrato do {x}
-            </option>
-          ))}
-        </select>
-        <label className={cx(estiloBotao(), "cursor-pointer")}>
-          <Upload size={16} /> Importar extrato
-          <input type="file" accept=".ofx,.csv,.txt" className="sr-only" onChange={(e) => importar(e.target.files?.[0])} />
-        </label>
         <Botao tom="cheio" onClick={() => novo()}>
           <Plus size={16} /> Novo lançamento
         </Botao>
@@ -1230,7 +1153,7 @@ export default function Financeiro() {
       )}
       {secao === "locacao" && (
         <div className="mb-5">
-          <Nota>O dinheiro da locação fica no Asaas: importe aqui o extrato do Asaas para conferir.</Nota>
+          <Nota>O dinheiro da locação fica no Asaas: na aba Caixa, escolha a conta Asaas para bater com o extrato de lá.</Nota>
         </div>
       )}
       {secao === "vendas" && (
@@ -1261,15 +1184,12 @@ export default function Financeiro() {
           nota={`entra ${brl(resumo.semana.entra, false)} · sai ${brl(resumo.semana.sai, false)}`}
         />
         <Numero
-          valor={<span className={ent - sai < 0 ? "text-erro" : "text-ok"}>{brlInteiro(ent - sai)}</span>}
-          nome={`Caixa de ${brComp(comp)}`}
+          valor={<span className={res.resultado < 0 ? "text-erro" : "text-ok"}>{brlInteiro(res.resultado)}</span>}
+          nome={`Resultado de ${brComp(comp)}`}
           nota={
             <>
-              entrou {brl(ent, false)} · saiu {brl(sai, false)}
-              <span className="block">
-                contas do mês {brl(doMes.resultado, false)}
-                {doMes.emAberto ? ` (${doMes.emAberto} em aberto)` : ""}
-              </span>
+              receitas {brl(res.receitas, false)} · despesas {brl(res.despesas, false)}
+              <span className="block">sem dinheiro de terceiros</span>
             </>
           }
         />
@@ -1282,17 +1202,15 @@ export default function Financeiro() {
         onMuda={setAba}
         itens={[
           { id: "contas", nome: "Contas", n: abertas.length },
-          { id: "lancamentos", nome: "Lançamentos", n: lan.length },
-          { id: "conferencia", nome: "Conferência", n: conf.pares.length + conf.semExtrato.length },
-          { id: "resumo", nome: "Resumo" },
-          { id: "caixa", nome: "Caixa" },
+          { id: "caixa", nome: "Caixa", n: lan.length },
+          { id: "resultado", nome: "Resultado" },
           { id: "dre", nome: "DRE" },
           { id: "plano", nome: "Plano de contas" },
           { id: "vinculos", nome: "Corretores e vendas" },
         ]}
       />
       {aba === "contas" && tabelaContas()}
-      {aba === "caixa" && <AbaCaixa comp={comp} podeMexer={aprova} />}
+      {aba === "resultado" && <AbaResultado lancamentos={lanSecao} contas={contas} comp={comp} />}
       {aba === "dre" && <AbaDre comp={comp} />}
       {aba === "plano" && (
         <PlanoDeContas
@@ -1307,28 +1225,27 @@ export default function Financeiro() {
           }}
         />
       )}
-      {aba === "resumo" && (
-        <div className="grid gap-5 lg:grid-cols-2">
-          <Cartao titulo="Resultado por mês">
-            <Colunas dados={serie} formato={brlInteiro} />
-          </Cartao>
-          <Cartao titulo={`Saídas por categoria em ${brComp(comp)}`}>
-            <Barras dados={cat.slice(0, 10)} vazio="Sem saídas neste mês." />
-          </Cartao>
-        </div>
-      )}
-      {aba === "lancamentos" &&
-        (lanDoMes.length === 0 ? (
-          <Vazio>Nenhum lançamento em {brCompLongo(comp)}. Importe o extrato do banco em OFX ou dê baixa nas contas.</Vazio>
-        ) : (
-          <>
+      {aba === "caixa" && (
+        <div className="space-y-6">
+          <div>
             <div className="mb-3 flex flex-wrap justify-end gap-2">
+              <label htmlFor={idContaCaixa} className="sr-only">
+                Conta bancária
+              </label>
+              <select id={idContaCaixa} className="campo w-auto" value={contaCaixa} onChange={(e) => setContaCaixa(e.target.value)}>
+                <option value="">Todas as contas</option>
+                {[...CONTAS_BANCARIAS, SEM_CONTA].map((x) => (
+                  <option key={x} value={x}>
+                    {x}
+                  </option>
+                ))}
+              </select>
               <label htmlFor={idCategoriaLan} className="sr-only">
-                Categoria dos lançamentos
+                Categoria do caixa
               </label>
               <select id={idCategoriaLan} className="campo w-auto" value={categoria} onChange={(e) => setCategoria(e.target.value)}>
                 <option value="">Todas as categorias</option>
-                {categoriasDe(lanDoMes).map((x) => (
+                {categoriasDe(baseCaixa).map((x) => (
                   <option key={x} value={x}>
                     {x}
                   </option>
@@ -1346,7 +1263,7 @@ export default function Financeiro() {
                     origem: "manual",
                     secao,
                     centroCusto: centroDaSecao(secao, centros),
-                    conta: CONTA_PADRAO[secao],
+                    conta: contaCaixa && contaCaixa !== SEM_CONTA ? contaCaixa : CONTA_PADRAO[secao],
                     sai: true,
                   })
                 }
@@ -1355,12 +1272,22 @@ export default function Financeiro() {
               </Botao>
               <Botao
                 pequeno
+                disabled={!lan.length}
                 onClick={() =>
                   baixarArquivo(
-                    `financeiro-${secao}-${comp}.csv`,
+                    `caixa-${semAcento(contaCaixa || secao).replace(/[^a-z0-9]+/g, "-")}-${comp}.csv`,
                     csv([
-                      ["Data", "Descrição", "Categoria", "Valor", "Origem", "Conferido"],
-                      ...lan.map((l) => [br(l.data), l.descricao, l.categoria, l.valor, l.origem, l.contaId ? "sim" : ""]),
+                      ["Data", "Descrição", "Conta", "Categoria", "Valor", "De terceiros", "Origem", ...(saldoDe.size ? ["Saldo"] : [])],
+                      ...lan.map((l) => [
+                        br(l.data),
+                        l.descricao,
+                        l.conta ?? "",
+                        l.categoria,
+                        l.valor,
+                        ehDeTerceiros(l) ? "sim" : "",
+                        l.origem,
+                        ...(saldoDe.size ? [saldoDe.get(l.id) ?? ""] : []),
+                      ]),
                     ]),
                     "text/csv;charset=utf-8",
                   )
@@ -1369,134 +1296,70 @@ export default function Financeiro() {
                 Exportar planilha
               </Botao>
             </div>
-            <Tabela className="md:min-w-[640px]">
-              <thead>
-                <tr>
-                  <th>Data</th>
-                  <th>Descrição</th>
-                  <th>Categoria</th>
-                  <th className="n">Valor</th>
-                </tr>
-              </thead>
-              <tbody>
-                {lan.map((l) => (
-                  <tr key={l.id} className="clica">
-                    <td>{br(l.data)}</td>
-                    <td>
-                      <button
-                        type="button"
-                        className="text-left hover:underline"
-                        onClick={() => {
-                          // o que veio de uma conta abre a conta inteira: corretor, venda, contrato, quem recebe
-                          const k = l.contaId ? dados.contasPagar.find((x) => x.id === l.contaId) : undefined;
-                          if (k) setCp(k);
-                          else setLa({ ...l, valor: Math.abs(l.valor), sai: l.valor < 0 });
-                        }}
-                      >
-                        {l.descricao}
-                      </button>
-                      <span className="block text-[12px] text-cinza">
-                        {l.origem === "extrato" ? (l.contaId ? "extrato, conferido com conta" : "extrato") : l.origem}
-                        {l.banco && l.banco !== l.descricao && ` · no banco: ${l.banco}`}
-                      </span>
-                    </td>
-                    <td>{l.categoria || "Sem categoria"}</td>
-                    <td className={cx("n font-medium", l.valor < 0 ? "text-erro" : "text-ok")}>{brl(l.valor)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </Tabela>
-          </>
-        ))}
-      {aba === "conferencia" && (
-        <div className="space-y-6">
-          {!daSecao(dados.lancamentos).some((l) => l.origem === "extrato") ? (
-            <Vazio>Importe o extrato do banco em OFX (botão Importar extrato) para conferir o que foi pago e recebido.</Vazio>
-          ) : (
-            <>
-              <Cartao
-                titulo={`Batem com o extrato (${conf.pares.length})`}
-                acao={
-                  conf.pares.length > 0 ? (
-                    <Botao
-                      pequeno
-                      tom="cheio"
-                      onClick={() => {
-                        confirmar(conf.pares);
-                        registrar("Financeiro", `conferiu ${conf.pares.length} contas com o extrato`);
-                        avisar("Conferidas");
-                      }}
-                    >
-                      Confirmar {conf.pares.length}
-                    </Botao>
-                  ) : undefined
-                }
-              >
-                {conf.pares.length === 0 ? (
-                  <p className="text-cinza">Nada esperando confirmação.</p>
-                ) : (
-                  <ul className="divide-y divide-linha">
-                    {conf.pares.map((p) => (
-                      <li key={p.conta.id} className="flex flex-wrap justify-between gap-2 py-2 text-[14px]">
-                        <span>
-                          {nomeConta(p.conta)} <span className="text-cinza">pago em {br(p.conta.pagoEm ?? "")}</span>
-                        </span>
-                        <span className="text-cinza">
-                          extrato {br(p.extrato.data)}: {p.extrato.banco ?? p.extrato.descricao} · <b className="text-carvao">{brl(p.extrato.valor)}</b>
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </Cartao>
-              <Cartao titulo={`Pagas ou recebidas sem linha no extrato (${conf.semExtrato.length})`}>
-                {conf.semExtrato.length === 0 ? (
-                  <p className="text-cinza">Todas as contas quitadas apareceram no extrato.</p>
-                ) : (
-                  <ul className="divide-y divide-linha">
-                    {conf.semExtrato.map((c) => (
-                      <li key={c.id} className="flex flex-wrap justify-between gap-2 py-2 text-[14px]">
-                        <button type="button" className="text-left hover:underline" onClick={() => setCp(c)}>
-                          {nomeConta(c)}
-                        </button>
-                        <span className="text-cinza">
-                          {tipoDe(c) === "pagar" ? "paga" : "recebida"} em {br(c.pagoEm ?? "")} · {brl(c.valor)}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                <p className="mt-2 text-[12px] text-cinza">Confira se o pagamento saiu de outra conta ou se o extrato desse período ainda não foi importado.</p>
-              </Cartao>
-              <Cartao titulo={`No extrato sem conta (${conf.soNoExtrato.length})`}>
-                {conf.soNoExtrato.length === 0 ? (
-                  <p className="text-cinza">Toda linha do extrato tem conta.</p>
-                ) : (
-                  <ul className="divide-y divide-linha">
-                    {conf.soNoExtrato
-                      .sort((a, b) => b.data.localeCompare(a.data))
-                      .slice(0, 50)
-                      .map((l) => (
-                        <li key={l.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-[14px]">
-                          <span>
-                            {br(l.data)} · {l.descricao} <span className="text-cinza">({l.categoria || "sem categoria"})</span>
-                          </span>
-                          <span className="flex items-center gap-2">
-                            <b className={l.valor < 0 ? "text-erro" : "text-ok"}>{brl(l.valor)}</b>
-                            <Botao pequeno onClick={() => setLa({ ...l, valor: Math.abs(l.valor), sai: l.valor < 0 })}>
-                              Categoria
-                            </Botao>
-                          </span>
-                        </li>
-                      ))}
-                  </ul>
-                )}
-              </Cartao>
-              <p className="text-[13px] text-cinza">
-                {conf.conferidas.length} {conf.conferidas.length === 1 ? "conta conferida" : "contas conferidas"} nesta seção.
+            {ext && (
+              <p className="mb-3 text-[13px] text-cinza">
+                Saldo no começo de {brCompLongo(comp)}: <b className="text-carvao">{brl(ext.abertura)}</b> · entrou <b className="text-ok">{brl(ext.entrou, false)}</b> · saiu{" "}
+                <b className="text-erro">{brl(ext.saiu, false)}</b> · saldo no fim: <b className="text-carvao">{brl(ext.fechamento)}</b>
+                <span className="block">Aparece tudo o que passou por {contaCaixa}, de todas as seções, para bater com o extrato do banco.</span>
               </p>
-            </>
-          )}
+            )}
+            {lan.length === 0 ? (
+              <Vazio>
+                {contaCaixa ? `Nada passou por ${contaCaixa} em ${brCompLongo(comp)}` : `Nada entrou nem saiu em ${brCompLongo(comp)}`}
+                {categoria ? " nessa categoria" : ""}. Dê baixa nas contas ou lance à mão.
+              </Vazio>
+            ) : (
+              <Tabela className="md:min-w-[640px]">
+                <thead>
+                  <tr>
+                    <th>Data</th>
+                    <th>Descrição</th>
+                    {!contaCaixa && <th>Conta</th>}
+                    <th>Categoria</th>
+                    <th className="n">Valor</th>
+                    {saldoDe.size > 0 && <th className="n">Saldo</th>}
+                  </tr>
+                </thead>
+                <tbody>
+                  {lan.map((l) => (
+                    <tr key={l.id} className="clica">
+                      <td>{br(l.data)}</td>
+                      <td>
+                        <button
+                          type="button"
+                          className="text-left hover:underline"
+                          onClick={() => {
+                            // o que veio de uma conta abre a conta inteira: corretor, venda, contrato, quem recebe
+                            const k = l.contaId ? dados.contasPagar.find((x) => x.id === l.contaId) : undefined;
+                            if (k) setCp(k);
+                            else setLa({ ...l, valor: Math.abs(l.valor), sai: l.valor < 0 });
+                          }}
+                        >
+                          {l.descricao}
+                        </button>
+                        <span className="block text-[12px] text-cinza">
+                          {l.origem === "extrato" ? (l.contaId ? "extrato, conferido com conta" : "extrato") : l.origem}
+                          {l.banco && l.banco !== l.descricao && ` · no banco: ${l.banco}`}
+                        </span>
+                      </td>
+                      {!contaCaixa && <td>{l.conta ?? "—"}</td>}
+                      <td>
+                        {l.categoria || "Sem categoria"}
+                        {ehDeTerceiros(l) && (
+                          <span className="ml-1.5">
+                            <Selo>de terceiros</Selo>
+                          </span>
+                        )}
+                      </td>
+                      <td className={cx("n font-medium", l.valor < 0 ? "text-erro" : "text-ok")}>{brl(l.valor)}</td>
+                      {saldoDe.size > 0 && <td className={cx("n", (saldoDe.get(l.id) ?? 0) < 0 && "text-erro")}>{brl(saldoDe.get(l.id) ?? 0)}</td>}
+                    </tr>
+                  ))}
+                </tbody>
+              </Tabela>
+            )}
+          </div>
+          <AbaCaixa comp={comp} podeMexer={aprova} />
         </div>
       )}
       {aba === "vinculos" && <Vinculos contas={contas} nomeCorretor={nomeCorretor} nomeVenda={nomeVenda} nomeContrato={nomeContrato} />}

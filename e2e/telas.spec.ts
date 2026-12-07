@@ -43,6 +43,7 @@ async function conferir(page: Page, isMobile: boolean) {
 /** Abas que não abrem sozinhas e precisam passar pelas mesmas regras */
 const ABAS = [
   { href: "/financeiro", aba: "Caixa" },
+  { href: "/financeiro", aba: "Resultado" },
   { href: "/financeiro", aba: "DRE" },
   { href: "/financeiro", aba: "Plano de contas" },
 ];

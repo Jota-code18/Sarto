@@ -291,6 +291,7 @@ function parecenca(c: Pick<ContaPagar, "fornecedor" | "descricao">, l: Pick<Lanc
  * Conferência com o extrato: cada conta paga (ou recebida) e ainda não conferida procura no
  * extrato uma linha com o mesmo valor, na mesma direção, até 5 dias de distância. Quando o valor
  * se repete, ganha a linha do banco com o nome de quem recebeu; depois, a data mais perto.
+ * A tela não importa mais OFX: isto fica para quando o banco for ligado por API e as linhas chegarem sozinhas.
  */
 /** Sem seção, confere a Sarto inteira (a visão Geral) */
 export function conferirExtrato(contas: ContaPagar[], lancamentos: Lancamento[], secao?: Secao) {
