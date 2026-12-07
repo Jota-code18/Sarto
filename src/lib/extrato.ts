@@ -1,30 +1,4 @@
-import { lerData } from "./datas";
-import { lerValor, semAcento } from "./formato";
-
-export interface LinhaExtrato {
-  data: string;
-  descricao: string;
-  valor: number;
-  fitid?: string;
-}
-
-/** OFX é SGML: as tags de folha nem sempre são fechadas */
-export function lerOfx(t: string): LinhaExtrato[] {
-  const tag = (b: string, n: string) => new RegExp(`<${n}>([^<\\r\\n]*)`, "i").exec(b)?.[1].trim() ?? "";
-  return t
-    .split(/<STMTTRN>/i)
-    .slice(1)
-    .map((b) => {
-      const d = tag(b, "DTPOSTED");
-      return {
-        data: d ? `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}` : "",
-        descricao: tag(b, "MEMO") || tag(b, "NAME"),
-        valor: Number(tag(b, "TRNAMT").replace(",", ".")) || 0,
-        fitid: tag(b, "FITID") || undefined,
-      };
-    })
-    .filter((x) => x.data && x.valor);
-}
+import { semAcento } from "./formato";
 
 function partirCsv(linha: string, sep: string) {
   const out: string[] = [];
@@ -60,24 +34,10 @@ export function lerCsv(t: string): Record<string, string>[] {
   });
 }
 
-export function lerExtratoCsv(t: string): LinhaExtrato[] {
-  return lerCsv(t)
-    .map((o) => {
-      const k = Object.keys(o);
-      const col = (re: RegExp) => o[k.find((x) => re.test(x)) ?? ""] ?? "";
-      const cred = lerValor(col(/credito|entrada/));
-      const deb = lerValor(col(/debito|saida/));
-      const bruto = col(/^valor/);
-      return {
-        data: lerData(col(/data|date/)) ?? "",
-        descricao: col(/descri|historico|lancamento|memo|title/),
-        valor: bruto ? lerValor(bruto) : cred ? Math.abs(cred) : -Math.abs(deb),
-      };
-    })
-    .filter((x) => x.data && x.valor);
-}
-
-/** Primeira categoria do extrato, com os nomes do financeiro; a pessoa troca se precisar */
+/**
+ * Primeira categoria de uma linha do banco, com os nomes do financeiro; a pessoa troca se precisar.
+ * O extrato por OFX saiu do painel: isto fica para as linhas que vierem quando o banco for ligado por API.
+ */
 const REGRAS: [RegExp, string][] = [
   [/repasse/, "Repasse a proprietário"],
   [/salario|folha|pro.?labore/, "RH e folha"],

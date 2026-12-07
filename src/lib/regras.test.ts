@@ -5,7 +5,7 @@ import { diaNoMes, maisMeses, segundaDe } from "./datas";
 import { dadosVazios, semExemplos } from "./base";
 import { captacaoDoAnuncio, funilDoAnuncio, tipoDaCaptacao } from "./comercial";
 import { dadosDemo } from "./exemplo.fixture";
-import { lerCsv, lerExtratoCsv, lerOfx } from "./extrato";
+import { lerCsv } from "./extrato";
 import { cnpjValido, cpfValido, csv, lerValor, linkWhats, valorExtenso } from "./formato";
 import { camposDe, camposVazios, dividirComissao, etapaDaVenda, itensDaVenda, pendenciasVenda, preencher, prazoPix } from "./juridico";
 import { acrescimos, alertasContrato, calcularRepasse, corContrato, gerarCobrancas, situacao, taxaAdm, valorTaxaAdm } from "./locacao";
@@ -373,15 +373,7 @@ describe("comercial", () => {
   });
 });
 
-describe("extrato e planilha", () => {
-  it("lê OFX sem tag de fechamento", () => {
-    const l = lerOfx("<OFX><STMTTRN><TRNTYPE>DEBIT\n<DTPOSTED>20261110120000[-3:BRT]\n<TRNAMT>-320.50\n<FITID>A1\n<MEMO>INTERNET\n</STMTTRN></OFX>");
-    expect(l).toEqual([{ data: "2026-11-10", descricao: "INTERNET", valor: -320.5, fitid: "A1" }]);
-  });
-  it("lê CSV do banco com valor ou crédito e débito", () => {
-    expect(lerExtratoCsv("Data;Histórico;Valor\n10/11/2026;PIX;1.500,00")[0]).toEqual({ data: "2026-11-10", descricao: "PIX", valor: 1500 });
-    expect(lerExtratoCsv('Data,Descrição,Crédito,Débito\n10/11/2026,TARIFA,,"12,90"')[0].valor).toBe(-12.9);
-  });
+describe("planilha", () => {
   it("normaliza cabeçalho", () => {
     expect(lerCsv("Área (m²);Preço\n120;10")[0]).toEqual({ area_m: "120", preco: "10" });
   });
