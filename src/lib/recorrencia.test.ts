@@ -97,18 +97,34 @@ describe("séries", () => {
     expect(liga.map((x) => x.serie?.variavel)).toEqual([true, true]);
   });
 
-  it("excluir só esta, sendo a última de uma série sem fim, cria a seguinte antes; esta e as próximas encerra", () => {
+  it("excluir só esta, sendo a última de uma série sem fim, encerra a conta fixa em vez de criar a seguinte", () => {
     const xs = criarSerie(conta({ vencimento: "2026-01-10" }), "mensal", "2026-01-05");
     const ultima = xs[xs.length - 1];
     const so = excluirDaSerie(ultima, xs, "esta");
     expect(so.remover).toEqual([ultima.id]);
-    expect(so.salvar.map((x) => x.id)).toEqual(["c1-4"]);
+    // a anterior vira a última, com fim: nada nasce no mês seguinte
+    expect(so.salvar.map((x) => [x.id, x.serie?.fim])).toEqual([["c1-2", true]]);
+    const depoisDeExcluir = [...xs.filter((x) => x.id !== ultima.id && x.id !== "c1-2"), ...so.salvar];
+    expect(completarSeries(depoisDeExcluir, "2026-06-01")).toEqual([]);
+    // a única que restava, já paga ou não: sai e não volta
+    const unica = { ...xs[0], pagoEm: undefined };
+    expect(excluirDaSerie(unica, [unica], "esta")).toEqual({ remover: ["c1"], salvar: [] });
+    // excluir uma do meio não mexe nas outras
     expect(excluirDaSerie(xs[1], xs, "esta")).toEqual({ remover: ["c1-2"], salvar: [] });
     const fim = excluirDaSerie(xs[1], xs, "proximas");
     expect(fim.remover).toEqual(["c1-2", "c1-3"]);
     expect(fim.salvar.map((x) => [x.id, x.serie?.fim])).toEqual([["c1", true]]);
     const resto = [{ ...xs[0], serie: { ...(xs[0].serie as NonNullable<ContaPagar["serie"]>), fim: true } }];
     expect(completarSeries(resto, "2026-06-01")).toEqual([]);
+  });
+
+  it("excluir a última com as anteriores pagas também encerra: nada de empurrar a conta para o mês seguinte", () => {
+    const xs = criarSerie(conta({ vencimento: "2026-01-10" }), "mensal", "2026-01-05").map((x, i, todas) => (i < todas.length - 1 ? { ...x, pagoEm: x.vencimento } : x));
+    const ultima = xs[xs.length - 1];
+    const r = excluirDaSerie(ultima, xs, "esta");
+    expect(r.remover).toEqual([ultima.id]);
+    expect(r.salvar.every((x) => x.serie?.fim && x.serie.n < (ultima.serie?.n ?? 0))).toBe(true);
+    expect(r.salvar.some((x) => x.vencimento > ultima.vencimento)).toBe(false);
   });
 });
 
@@ -125,7 +141,7 @@ describe("no meio das outras contas", () => {
     // a última de b é a de maior n, mesmo fora de ordem; a com fim não cresce
     expect(completarSeries(todas, "2026-03-01").map((x) => x.id)).toEqual(["b-4", "b-5"]);
     const ultimaDeB = b[b.length - 1];
-    expect(excluirDaSerie(ultimaDeB, todas, "esta").salvar.map((x) => x.id)).toEqual([`b-${(ultimaDeB.serie?.n ?? 0) + 1}`]);
+    expect(excluirDaSerie(ultimaDeB, todas, "esta").salvar.map((x) => [x.id, x.serie?.fim])).toEqual([[`b-${(ultimaDeB.serie?.n ?? 0) - 1}`, true]]);
   });
 
   it("vezes vazia, zero ou negativa é sem fim; a data no limite do horizonte entra", () => {
