@@ -23,7 +23,7 @@ export const ETAPAS_VENDA: (EtapaContrato & { n: number; quem: string })[] = [
   {
     n: 2,
     id: "documentacao",
-    nome: "Solicitando documentação",
+    nome: "Documentação solicitada",
     quem: "Igor",
     itens: [
       { id: "pedido_vendedor", nome: "Pedido de documentos enviado ao vendedor" },

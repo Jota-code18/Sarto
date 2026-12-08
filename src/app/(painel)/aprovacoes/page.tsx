@@ -50,7 +50,7 @@ export default function Aprovacoes() {
           }
         >
           {repasses.length === 0 ? (
-            <p className="text-cinza">Nenhum repasse esperando aprovação.</p>
+            <p className="text-cinza">Nenhum repasse pendente de aprovação.</p>
           ) : (
             <Tabela className="md:min-w-[720px]">
               <thead>
@@ -168,7 +168,7 @@ export default function Aprovacoes() {
           }
         >
           {contasPagar.length === 0 ? (
-            <p className="text-cinza">Nenhuma conta a pagar esperando aprovação.</p>
+            <p className="text-cinza">Nenhuma conta a pagar pendente de aprovação.</p>
           ) : (
             <Tabela className="md:min-w-[640px]">
               <thead>

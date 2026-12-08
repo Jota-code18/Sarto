@@ -242,7 +242,7 @@ export function relatorioLocacao(b: Base, r: Regras, comp: string = competencia(
   add({
     id: "repasse_pendente",
     grupo: "Repasse",
-    nome: "Repasses esperando aprovação ou envio",
+    nome: "Repasses a aprovar ou enviar",
     valor: pendentes.length
       ? `${pendentes.length}, ${brl(
           pendentes.reduce((a, x) => a + x.liquido, 0),
@@ -308,7 +308,7 @@ export function relatorioLocacao(b: Base, r: Regras, comp: string = competencia(
   add({
     id: "funil",
     grupo: "Carteira",
-    nome: "Imóveis esperando inquilino",
+    nome: "Imóveis sem inquilino",
     valor: funilAtivo.length ? `${funilAtivo.length}, há ${num(medioFunil)} dias em média` : "Nenhum no funil",
     meta: "Alugar em até 30 dias",
     estado: funilAtivo.length
@@ -342,7 +342,7 @@ export function relatorioLocacao(b: Base, r: Regras, comp: string = competencia(
   add({
     id: "garantia",
     grupo: "Proteção",
-    nome: "Garantias vencidas ou vencendo em 45 dias",
+    nome: "Garantias vencidas ou a vencer em 45 dias",
     valor: String(garantia.length),
     meta: "Nenhuma vencida",
     estado: garantia.some((a) => a.cor === "vermelho") ? "fora" : garantia.length ? "atencao" : ativos.length ? "ok" : "sem_dado",
@@ -407,7 +407,7 @@ export function relatorioLocacao(b: Base, r: Regras, comp: string = competencia(
   add({
     id: "multas",
     grupo: "Atendimento",
-    nome: "Multas esperando decisão",
+    nome: "Multas a decidir",
     valor: String(multas.length),
     meta: "Decidir na semana",
     estado: multas.some((m) => diasEntre(m.criadaEm, ref) > 7) ? "atencao" : "ok",

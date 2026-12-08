@@ -48,7 +48,7 @@ function linhaClickup(c: EstadoClickup | null): (typeof INTEG)[number] {
   const n = c.listas?.length ?? 0;
   return { nome: "ClickUp", faz: `${faz}. Equipe ${c.equipe}: ${n} de ${c.total} listas liberadas para a IA`, st: "pronta", falta: "API da Anthropic para a IA começar a usar" };
 }
-const ST = { pronta: { n: "Funcionando", t: "ok" }, manual: { n: "Modo manual", t: "alerta" }, espera: { n: "Esperando a Sarto", t: "neutro" } } as const;
+const ST = { pronta: { n: "Ligada", t: "ok" }, manual: { n: "Modo manual", t: "alerta" }, espera: { n: "Pendente da Sarto", t: "neutro" } } as const;
 
 export default function Custos() {
   const { dados, regras } = useSarto();
@@ -70,16 +70,16 @@ export default function Custos() {
     .sort((a, b) => b.valor - a.valor);
   return (
     <>
-      <Cabecalho area="GESTÃO CUSTOS" titulo="Custos e integrações" texto="O que o sistema gasta por módulo e o que está ligado. Hoje tudo que está funcionando é gratuito.">
+      <Cabecalho area="GESTÃO CUSTOS" titulo="Custos e integrações" texto="O que o sistema gasta por módulo e o que está ligado. Hoje tudo que está ligado é gratuito.">
         <Botao tom="cheio" onClick={() => setEd({ id: novoId(), comp, modulo: "IA", descricao: "", valor: 0 })}>
           <Plus size={16} /> Lançar custo
         </Botao>
       </Cabecalho>
       <Numeros>
         <Numero valor={brl(total)} nome={`Custo em ${brComp(comp)}`} nota={regras.limiteCustos ? `limite de ${brl(regras.limiteCustos)}` : "sem limite definido"} />
-        <Numero valor={integ.filter((i) => i.st === "pronta").length} nome="Funcionando" />
+        <Numero valor={integ.filter((i) => i.st === "pronta").length} nome="Ligadas" />
         <Numero valor={integ.filter((i) => i.st === "manual").length} nome="Em modo manual" />
-        <Numero valor={integ.filter((i) => i.st === "espera").length} nome="Esperando a Sarto" />
+        <Numero valor={integ.filter((i) => i.st === "espera").length} nome="Pendentes da Sarto" />
       </Numeros>
       {regras.limiteCustos > 0 && total > regras.limiteCustos && (
         <div className="mb-5">

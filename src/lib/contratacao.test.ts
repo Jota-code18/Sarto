@@ -53,7 +53,7 @@ describe("funil de contrato de locação", () => {
   it("tem as colunas pedidas pela Sarto, na ordem", () => {
     expect(COLUNAS_PADRAO.contratoLocacao.map((c) => c.nome)).toEqual([
       "Proposta fechada",
-      "Solicitando documentação",
+      "Documentação solicitada",
       "Documentação completa",
       "Documentação no painel para análise jurídica",
       "Análise jurídica (24h)",

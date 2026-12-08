@@ -35,7 +35,7 @@ export const ETAPAS_CONTRATO: EtapaContrato[] = [
   { id: "proposta", nome: "Proposta fechada", itens: [{ id: "proposta", nome: "Proposta aceita pelo proprietário" }] },
   {
     id: "documentacao",
-    nome: "Solicitando documentação",
+    nome: "Documentação solicitada",
     itens: [
       { id: "pedido", nome: "Pedido de documentos enviado ao inquilino" },
       { id: "pedido_proprietario", nome: "Pedido de documentos enviado ao proprietário" },

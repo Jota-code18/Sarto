@@ -32,7 +32,7 @@ const GRUPOS: GrupoDef[] = [
         tipo: "opcoes",
         col: 6,
         opcoes: [
-          { id: "entrando", nome: "Entrando" },
+          { id: "entrando", nome: "Em cadastro" },
           { id: "ativo", nome: "Ativo" },
           { id: "inativo", nome: "Inativo" },
         ],
@@ -192,7 +192,7 @@ export default function Corretores() {
       )}
       <Numeros>
         <Numero valor={por("ativo").length} nome="Ativos" />
-        <Numero valor={por("entrando").length} nome="Entrando" />
+        <Numero valor={por("entrando").length} nome="Em cadastro" />
         <Numero valor={por("entrando").reduce((a, c) => a + todos.filter((i) => !c.checklist[i.id] && i.quem === "Igor").length, 0)} nome="Itens com o Igor" />
         <Numero valor={por("entrando").reduce((a, c) => a + todos.filter((i) => !c.checklist[i.id] && i.quem === "Yan").length, 0)} nome="Itens com o marketing" />
       </Numeros>
@@ -200,7 +200,7 @@ export default function Corretores() {
         atual={aba}
         onMuda={setAba}
         itens={[
-          { id: "entrando", nome: "Entrando", n: por("entrando").length },
+          { id: "entrando", nome: "Em cadastro", n: por("entrando").length },
           { id: "ativo", nome: "Ativos", n: por("ativo").length },
           { id: "inativo", nome: "Inativos", n: por("inativo").length },
         ]}

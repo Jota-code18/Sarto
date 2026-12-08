@@ -26,7 +26,7 @@ const SIT: Record<SituacaoCert, { nome: string; tom: Tom }> = {
   pendente: { nome: "A emitir", tom: "neutro" },
   solicitada: { nome: "Solicitada", tom: "alerta" },
   valida: { nome: "Válida", tom: "ok" },
-  vencendo: { nome: "Vencendo", tom: "alerta" },
+  vencendo: { nome: "A vencer", tom: "alerta" },
   vencida: { nome: "Vencida", tom: "erro" },
   dispensada: { nome: "Dispensada", tom: "neutro" },
 };
