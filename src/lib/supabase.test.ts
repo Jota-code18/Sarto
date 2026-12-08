@@ -40,6 +40,14 @@ beforeAll(async () => {
     alter table storage.objects enable row level security;
     grant select, insert, update, delete on storage.objects to authenticated;
   `);
+  // o mínimo do Vault do Supabase (lá a senha é cifrada; aqui só guardada), para testar o banco de senhas
+  await db.exec(`
+    create schema vault;
+    create table vault.secrets (id uuid primary key default gen_random_uuid(), secret text);
+    create function vault.create_secret(new_secret text) returns uuid language sql as $v$ insert into vault.secrets (secret) values (new_secret) returning id $v$;
+    create function vault.update_secret(secret_id uuid, new_secret text) returns void language sql as $v$ update vault.secrets set secret = new_secret where id = secret_id $v$;
+    create view vault.decrypted_secrets as select id, secret as decrypted_secret from vault.secrets;
+  `);
   for (const m of [
     "0001_base.sql",
     "0002_arquivos.sql",
@@ -55,6 +63,7 @@ beforeAll(async () => {
     "0012_documentos.sql",
     "0013_assinaturas.sql",
     "0014_centros_de_custo.sql",
+    "0015_banco_de_senhas.sql",
   ])
     await db.exec(readFileSync(`supabase/migrations/${m}`, "utf8"));
   for (const id of [SOCIO, LOCACAO, CORRETOR, INATIVO, SEM_CONVITE]) await db.exec(`insert into auth.users values ('${id}')`);
@@ -211,5 +220,60 @@ describe("histórico, WhatsApp e IA", () => {
       /duplicate key/,
     );
     await expect(db.exec("insert into public.conversas (telefone) values ('+55 62 9999')")).rejects.toThrow(/check constraint/);
+  });
+});
+
+describe("banco de senhas", () => {
+  async function servidor<T>(sql: string): Promise<T[]> {
+    await db.exec("begin; set local role service_role;");
+    try {
+      const r = await db.query<T>(sql);
+      await db.exec("commit");
+      return r.rows;
+    } catch (e) {
+      await db.exec("rollback");
+      throw e;
+    }
+  }
+  const um = async <T>(sql: string) => (await servidor<T>(sql))[0];
+
+  it("o navegador não lê a tabela nem chama as funções, nem logado", async () => {
+    for (const q of [SOCIO, LOCACAO, null]) {
+      await expect(como(q, "select * from public.senhas")).rejects.toThrow(/permission denied/);
+      await expect(como(q, "select * from public.senhas_quem_apaga")).rejects.toThrow(/permission denied/);
+      await expect(como(q, "select public.senha_ver(gen_random_uuid())")).rejects.toThrow(/permission denied/);
+      await expect(como(q, "select public.senha_criar('x', 'y', '', 'z')")).rejects.toThrow(/permission denied/);
+    }
+  });
+  it("cadastra, mostra e muda pelo servidor; a senha fica fora da tabela", async () => {
+    const { id } = await um<{ id: string }>("select public.senha_criar('  Porta da frente ', 'segredo-1', 'tem alarme', 'S') as id");
+    const linha = await um<{ nome: string; obs: string; criado_por: string }>(`select * from public.senhas where id = '${id}'`);
+    expect(linha).toMatchObject({ nome: "Porta da frente", obs: "tem alarme", criado_por: "S" });
+    expect(JSON.stringify(linha)).not.toContain("segredo-1");
+    expect(await um(`select public.senha_ver('${id}') as s`)).toEqual({ s: "segredo-1" });
+    // sem senha nova, muda só nome e observação
+    expect(await um(`select public.senha_mudar('${id}', 'Porta', null, '', 'L') as ok`)).toEqual({ ok: true });
+    expect(await um(`select public.senha_ver('${id}') as s`)).toEqual({ s: "segredo-1" });
+    expect(await um(`select public.senha_mudar('${id}', 'Porta', 'segredo-2', '', 'L') as ok`)).toEqual({ ok: true });
+    expect(await um(`select public.senha_ver('${id}') as s`)).toEqual({ s: "segredo-2" });
+    expect(await um(`select atualizado_por from public.senhas where id = '${id}'`)).toEqual({ atualizado_por: "L" });
+    expect(await um("select public.senha_mudar(gen_random_uuid(), 'x', 'y', '', 'L') as ok")).toEqual({ ok: false });
+    await expect(servidor("select public.senha_criar('   ', 'x', '', 'S')")).rejects.toThrow(/check constraint/);
+  });
+  it("só quem está na lista, com conta ativa, apaga; o segredo sai junto", async () => {
+    const { id } = await um<{ id: string }>("select public.senha_criar('Google', 'g-1', '', 'S') as id");
+    const segredo = (await um<{ segredo: string }>(`select segredo from public.senhas where id = '${id}'`)).segredo;
+    // sócio fora da lista não apaga
+    expect(await um(`select public.pode_apagar_senhas('${SOCIO}') as ok`)).toEqual({ ok: false });
+    expect(await um(`select public.senha_apagar('${id}', '${SOCIO}') as ok`)).toEqual({ ok: false });
+    // conta desativada na lista também não
+    await db.exec(`insert into public.senhas_quem_apaga values ('${INATIVO}'), ('${LOCACAO}')`);
+    expect(await um(`select public.senha_apagar('${id}', '${INATIVO}') as ok`)).toEqual({ ok: false });
+    expect(await um(`select count(*)::int as n from public.senhas where id = '${id}'`)).toEqual({ n: 1 });
+    expect(await um(`select public.pode_apagar_senhas('${LOCACAO}') as ok`)).toEqual({ ok: true });
+    expect(await um(`select public.senha_apagar('${id}', '${LOCACAO}') as ok`)).toEqual({ ok: true });
+    expect(await um(`select count(*)::int as n from public.senhas where id = '${id}'`)).toEqual({ n: 0 });
+    expect((await db.query(`select count(*)::int as n from vault.secrets where id = '${segredo}'`)).rows).toEqual([{ n: 0 }]);
+    expect(await um(`select public.senha_apagar('${id}', '${LOCACAO}') as ok`)).toEqual({ ok: false });
   });
 });
