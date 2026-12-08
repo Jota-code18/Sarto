@@ -59,6 +59,8 @@ export const MENU: { grupo: string; itens: Item[] }[] = [
       { href: "/marketing", nome: "Marketing", perfis: ["socios", "marketing", "comercial"] },
       { href: "/rotina", nome: "Rotina do escritório" },
       { href: "/pessoas", nome: "Cadastro de pessoas", perfis: TODOS_GESTORES },
+      // todos com conta cadastram e veem; quem apaga é conferido no banco (senhas_quem_apaga)
+      { href: "/senhas", nome: "Banco de senhas" },
       { href: "/custos", nome: "Custos e integrações", perfis: ["socios", "administrativo"], acesso: "financeiro" },
       { href: "/pendencias", nome: "O que falta da Sarto", perfis: TODOS_GESTORES },
       { href: "/usuarios", nome: "Usuários", perfis: ["socios", "administrativo"] },

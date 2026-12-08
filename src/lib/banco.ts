@@ -87,3 +87,26 @@ export async function lerArquivo(caminho: string): Promise<Uint8Array> {
 export async function apagarArquivo(caminho: string) {
   await pedir(objeto(caminho), { method: "DELETE" });
 }
+
+/**
+ * Banco de senhas (migração 0015): a senha fica no Vault do Supabase e só sai pela função senha_ver.
+ * A lista não leva senha. Apagar confere no banco se a pessoa está em senhas_quem_apaga.
+ */
+type LinhaSenha = { id: string; nome: string; obs: string; criado_por: string; criado_em: string; atualizado_por: string; atualizado_em: string };
+const rpc = async <T>(f: string, args: Record<string, unknown>): Promise<T> =>
+  (await pedir(`/rest/v1/rpc/${f}`, { method: "POST", headers: json, body: JSON.stringify(args) })).json() as Promise<T>;
+
+export async function listarSenhas() {
+  const l = (await (await pedir("/rest/v1/senhas?select=id,nome,obs,criado_por,criado_em,atualizado_por,atualizado_em&order=nome&limit=2000")).json()) as LinhaSenha[];
+  return l.map((s) => ({ id: s.id, nome: s.nome, obs: s.obs, criadoPor: s.criado_por, criadoEm: s.criado_em, atualizadoPor: s.atualizado_por, atualizadoEm: s.atualizado_em }));
+}
+export const criarSenha = (nome: string, senha: string, obs: string, quem: string) => rpc<string>("senha_criar", { p_nome: nome, p_senha: senha, p_obs: obs, p_quem: quem });
+export const verSenha = (id: string) => rpc<string | null>("senha_ver", { p_id: id });
+export const mudarSenha = (id: string, nome: string, senha: string | null, obs: string, quem: string) =>
+  rpc<boolean>("senha_mudar", { p_id: id, p_nome: nome, p_senha: senha, p_obs: obs, p_quem: quem });
+export const apagarSenha = (id: string, usuario: string) => rpc<boolean>("senha_apagar", { p_id: id, p_usuario: usuario });
+export const podeApagarSenhas = (usuario: string) => rpc<boolean>("pode_apagar_senhas", { p_usuario: usuario });
+export async function nomeDaSenha(id: string): Promise<string | null> {
+  const l = (await (await pedir(`/rest/v1/senhas?select=nome&id=eq.${encodeURIComponent(id)}`)).json()) as { nome: string }[];
+  return l[0]?.nome ?? null;
+}
