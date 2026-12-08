@@ -1,5 +1,5 @@
-import { competencia, type Dia, diasEntre, maisComp, maisDias, maisMeses } from "./datas";
-import { arred } from "./formato";
+import { br, competencia, type Dia, diasEntre, maisComp, maisDias, maisMeses } from "./datas";
+import { arred, brl } from "./formato";
 import type { Contrato } from "./tipos";
 
 /**
@@ -66,6 +66,38 @@ export function alugueisRestantes(k: Base & Pick<Contrato, "fim">, saida: Dia) {
     n++;
   }
   return arred(total);
+}
+
+/** O que o bloco Condições especiais edita: vale para o contrato e para a ficha do card no funil */
+export type Condicoes = Pick<Contrato, "carencia" | "faixas" | "primeiroReajuste" | "indiceSubstituto" | "avisoPrevioDias" | "multaSemAviso">;
+
+/** Só as condições preenchidas, para levar da ficha do card ao contrato sem campo vazio */
+export function condicoesDe(x: Condicoes): Condicoes {
+  const c: Condicoes = {};
+  if (x.carencia?.length) c.carencia = [...x.carencia];
+  if (x.faixas?.length) c.faixas = x.faixas.map((f) => ({ ...f }));
+  if (x.primeiroReajuste) c.primeiroReajuste = x.primeiroReajuste;
+  if (x.indiceSubstituto) c.indiceSubstituto = x.indiceSubstituto;
+  if (x.avisoPrevioDias) c.avisoPrevioDias = x.avisoPrevioDias;
+  if (x.multaSemAviso) c.multaSemAviso = x.multaSemAviso;
+  return c;
+}
+
+/** As condições em frases, para a ficha que vai ao jurídico */
+export function textoCondicoes(x: Condicoes): string[] {
+  const l: string[] = [];
+  if (x.carencia?.length) l.push(`Carência: aluguel nº ${x.carencia.join(", ")}`);
+  if (x.faixas?.length)
+    l.push(
+      `Aluguel escalonado: ${[...x.faixas]
+        .sort((a, b) => a.aPartirDoMes - b.aPartirDoMes)
+        .map((f) => `a partir do nº ${f.aPartirDoMes}, ${brl(f.aluguel)}`)
+        .join("; ")}`,
+    );
+  if (x.primeiroReajuste) l.push(`Primeiro reajuste em ${br(x.primeiroReajuste)}`);
+  if (x.indiceSubstituto) l.push(`Índice substituto: ${x.indiceSubstituto}`);
+  if (x.multaSemAviso) l.push(`Sem aviso prévio: multa de ${x.multaSemAviso} ${x.multaSemAviso === 1 ? "aluguel" : "aluguéis"}`);
+  return l;
 }
 
 export interface TrechoCronograma {

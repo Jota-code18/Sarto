@@ -1,3 +1,4 @@
+import { textoCondicoes } from "./condicoes";
 import { br } from "./datas";
 import { brl, mascaraDoc, mascaraTel, semAcento } from "./formato";
 import { NOMES_GARANTIA, tipoGarantia } from "./locacao";
@@ -200,7 +201,7 @@ export function textoFicha(c: ContratacaoLocacao): string {
     `Aluguel: ${v(c.aluguel, brl)}`,
     `Condomínio: ${v(f.condominio, brl)}. IPTU por mês: ${v(f.iptuMensal, brl)}. Encargos: ${f.encargos ? encargos[f.encargos] : "a combinar"}`,
     `Pagamento: ${f.pagamento === "antecipado" ? "antecipado (1º aluguel na assinatura)" : f.pagamento === "vencido" ? "vencido (paga o mês usado)" : "a combinar"}, vencimento dia ${v(f.diaVencimento)}`,
-    `Início: ${v(f.inicio, br)}. Prazo: ${v(f.meses)} meses`,
+    `Início: ${v(f.inicio, br)}. Prazo: ${v(f.meses)} meses. Reajuste anual pelo ${f.indice ?? "IPCA"}`,
     `Garantia: ${g ? NOMES_GARANTIA[g] : "a combinar"}${f.garantiaEmpresa ? `, ${f.garantiaEmpresa}` : ""}${f.garantiaValor ? `, ${brl(f.garantiaValor)}` : ""}`,
   );
   if (g === "fiador") linhas.push(linhaPessoa("Fiador", f.fiador));
@@ -214,6 +215,8 @@ export function textoFicha(c: ContratacaoLocacao): string {
     `Pintura e limpeza na entrega: ${v(f.entrega)}`,
     `Cláusulas especiais: ${v(f.clausulas)}`,
   );
+  const cond = op === "nova" ? textoCondicoes(f) : [];
+  if (cond.length) linhas.push("", "Condições especiais:", ...cond.map((x) => `- ${x}`));
   if (c.obs.trim()) linhas.push("", `Observações: ${c.obs.trim()}`);
   return linhas.join("\n");
 }
