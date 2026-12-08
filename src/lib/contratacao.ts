@@ -121,18 +121,28 @@ const vistoriaAssinada = (check: Checklist) => ITENS_VISTORIA.every((i) => !!che
 /** Chaves só com contrato assinado e vistoria assinada por todos */
 export const chavesLiberadas = (check: Checklist) => !!check.assinado && vistoriaAssinada(check);
 
-export const NOMES_OPERACAO: Record<Operacao, string> = { nova: "Nova locação", renovacao: "Renovação", aditivo: "Aditivo", distrato: "Distrato" };
+export const NOMES_OPERACAO: Record<Operacao, string> = {
+  nova: "Nova locação",
+  renovacao: "Renovação",
+  aditivo: "Aditivo",
+  distrato: "Distrato",
+  cancelamento: "Cancelamento de contrato",
+};
+
+/** Distrato e cancelamento encerram o contrato: pedem a data de saída e levam o contrato para a saída */
+export const encerraContrato = (op: Operacao = "nova") => op === "distrato" || op === "cancelamento";
 
 /**
  * Renovação, aditivo e distrato passam pelo mesmo funil com menos etapas: o contrato já existe,
  * a documentação e a vistoria de entrada já foram feitas. Renovação revê a garantia (seguro
- * fiança e título vencem); distrato tem vistoria de saída e devolução das chaves.
+ * fiança e título vencem); distrato e cancelamento têm vistoria de saída e devolução das chaves.
  */
 const ETAPAS_DA_OPERACAO: Record<Operacao, string[] | null> = {
   nova: null,
   renovacao: ["proposta", "confeccao", "conferencia", "assinatura", "garantia"],
   aditivo: ["proposta", "confeccao", "conferencia", "assinatura"],
   distrato: ["proposta", "confeccao", "conferencia", "assinatura", "vistoria", "chaves"],
+  cancelamento: ["proposta", "confeccao", "conferencia", "assinatura", "vistoria", "chaves"],
 };
 export const etapasDa = (op: Operacao = "nova") => {
   const ids = ETAPAS_DA_OPERACAO[op];
@@ -145,7 +155,7 @@ export function faltaParaContrato(c: ContratacaoLocacao, check: Checklist = chec
   const op = c.operacao ?? "nova";
   if (op !== "nova" && !c.contratoId) f.push("Contrato que vai mudar");
   if (op === "renovacao" && !c.ficha?.novoFim) f.push("Novo fim do contrato");
-  if (op === "distrato" && !c.ficha?.saidaEm) f.push("Data de saída");
+  if (encerraContrato(op) && !c.ficha?.saidaEm) f.push("Data de saída");
   if (op === "nova") {
     if (!c.inquilino.nome.trim()) f.push("Nome do inquilino");
     if (!c.proprietario.nome.trim()) f.push("Nome do proprietário");
@@ -184,7 +194,7 @@ export function textoFicha(c: ContratacaoLocacao): string {
     linhaPessoa("Inquilino", c.inquilino),
   ];
   if (op === "renovacao") linhas.push(`Novo fim: ${v(f.novoFim, br)}`, `Novo aluguel: ${v(f.novoAluguel || c.aluguel, brl)}`);
-  if (op === "distrato") linhas.push(`Saída combinada em: ${v(f.saidaEm, br)}`);
+  if (encerraContrato(op)) linhas.push(`Saída combinada em: ${v(f.saidaEm, br)}`);
   linhas.push(
     "",
     `Aluguel: ${v(c.aluguel, brl)}`,

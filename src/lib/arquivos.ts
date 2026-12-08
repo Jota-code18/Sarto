@@ -1,5 +1,6 @@
 "use client";
 import { createStore, del, get, keys, set } from "idb-keyval";
+import { arquivosDe } from "./anexos";
 import { novoId } from "./formato";
 import { MIME, recusa, type Tipo, tipoReal } from "./tipoArquivo";
 import type { Anexos } from "./tipos";
@@ -55,7 +56,7 @@ export async function apagar(k: string) {
 }
 /** Apagar é apagar: os anexos saem junto com o cadastro */
 export function apagarAnexos(...listas: (Anexos | undefined)[]) {
-  for (const l of listas) for (const a of Object.values(l ?? {})) if (a) void apagar(a.chave).catch(() => undefined);
+  for (const l of listas) for (const a of Object.values(l ?? {})) for (const x of arquivosDe(a)) void apagar(x.chave).catch(() => undefined);
 }
 
 /**

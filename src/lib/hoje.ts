@@ -1,5 +1,5 @@
 import { faltaAniversario } from "./agenda";
-import { resumoDossie } from "./certidoes";
+import { ondeFicaODossie, resumoDossie } from "./certidoes";
 import { CHECK_CORRETOR } from "./comercial";
 import { atraso, ETAPAS_CONTRATO } from "./contratacao";
 import { competencia, diasEntre, hoje, prazo } from "./datas";
@@ -207,7 +207,7 @@ function pendencias(d: Dados, r: Regras): Pend[] {
         area: "Certidões",
         texto: `${s.vencidas} ${s.vencidas === 1 ? "certidão vencida" : "certidões vencidas"}`,
         detalhe: ds.titulo,
-        href: `/certidoes?d=${ds.id}`,
+        href: ondeFicaODossie(ds, d.contratos),
         grave: true,
         perfis: ["juridico", "comercial"],
       });
@@ -217,7 +217,7 @@ function pendencias(d: Dados, r: Regras): Pend[] {
         area: "Certidões",
         texto: `${s.positivas} ${s.positivas === 1 ? "certidão positiva" : "certidões positivas"} sem parecer`,
         detalhe: ds.titulo,
-        href: `/certidoes?d=${ds.id}`,
+        href: ondeFicaODossie(ds, d.contratos),
         grave: true,
         perfis: ["juridico", "comercial", "socios"],
       });
@@ -227,7 +227,7 @@ function pendencias(d: Dados, r: Regras): Pend[] {
         area: "Certidões",
         texto: `${s.pendentes} ${s.pendentes === 1 ? "certidão a emitir" : "certidões a emitir"}`,
         detalhe: ds.titulo,
-        href: `/certidoes?d=${ds.id}`,
+        href: ondeFicaODossie(ds, d.contratos),
         grave: false,
         perfis: ["comercial", "juridico"],
       });

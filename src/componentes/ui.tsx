@@ -4,7 +4,8 @@ import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } f
 import { brHora } from "@/lib/datas";
 import type { CobrancaCert } from "@/lib/certidoes";
 import { abrir, apagar, conferir, guardar } from "@/lib/arquivos";
-import type { Anexo, Anexos, Checklist } from "@/lib/tipos";
+import { arquivosDe, juntarArquivos } from "@/lib/anexos";
+import type { Anexo, Anexos, Arquivo, Checklist } from "@/lib/tipos";
 import { acao } from "@/lib/store";
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
@@ -317,79 +318,131 @@ export interface ItemAuto {
 }
 
 /** O item de certidões: marcado pelo painel quando o dossiê está em dia */
-export const autoCertidoes = (c: CobrancaCert, dossieId?: string): ItemAuto => ({
+export const autoCertidoes = (c: CobrancaCert): ItemAuto => ({
   texto: c.texto,
-  regra: "O painel marca este item quando cada certidão tem o PDF guardado e está dentro da validade.",
+  regra: "O painel marca este item quando cada certidão tem o PDF guardado e está dentro da validade. As certidões sobem na aba Dossiê.",
   falta: c.falta,
-  href: dossieId ? `/certidoes?d=${encodeURIComponent(dossieId)}` : undefined,
-  link: "Ver e anexar as certidões",
 });
 
 /** Onde o arquivo fica no bucket; a pasta decide quem pode baixar */
 export type Pasta = "doc" | "contrato" | "venda" | "captdoc" | "conta" | "documento";
 
-/** Anexa um PDF ou foto, conferido pelo conteúdo. Tirar o anexo apaga o arquivo. */
-export function Anexar({ anexo, pasta, rotulo, onMuda, travado }: { anexo?: Anexo; pasta: Pasta; rotulo: string; onMuda: (a: Anexo | undefined) => void; travado?: boolean }) {
+/**
+ * Anexa PDFs ou fotos, conferidos pelo conteúdo. Um item aceita vários arquivos; tirar um apaga o
+ * arquivo. Com comObs, o item ganha uma observação (ex.: o que o laudo de vistoria apontou).
+ */
+export function Anexar({
+  anexo,
+  pasta,
+  rotulo,
+  onMuda,
+  travado,
+  comObs,
+}: {
+  anexo?: Anexo;
+  pasta: Pasta;
+  rotulo: string;
+  onMuda: (a: Anexo | undefined) => void;
+  travado?: boolean;
+  comObs?: boolean;
+}) {
   const [indo, setIndo] = useState(false);
+  const [obs, setObs] = useState(anexo?.obs ?? "");
+  useEffect(() => setObs(anexo?.obs ?? ""), [anexo?.obs]);
   const id = useId();
-  const subir = async (f?: File) => {
-    if (!f) return;
-    const ruim = await conferir(f, ["pdf", "jpeg", "png", "webp", "heic"]);
-    if (ruim) return acao().avisar(ruim, "erro");
+  const idObs = useId();
+  const lista = arquivosDe(anexo);
+  const subir = async (fs: File[]) => {
+    if (!fs.length) return;
+    for (const f of fs) {
+      const ruim = await conferir(f, ["pdf", "jpeg", "png", "webp", "heic"]);
+      if (ruim) return acao().avisar(fs.length > 1 ? `${f.name}: ${ruim}` : ruim, "erro");
+    }
     setIndo(true);
+    const novos: Arquivo[] = [];
     try {
-      const chave = await guardar(f, pasta);
-      if (anexo) void apagar(anexo.chave).catch(() => undefined);
-      onMuda({ chave, nome: f.name.slice(0, 120), ...acao().feito() });
+      for (const f of fs) novos.push({ chave: await guardar(f, pasta), nome: f.name.slice(0, 120), ...acao().feito() });
     } catch (e) {
       acao().avisar((e as Error).message, "erro");
     } finally {
       setIndo(false);
+      // o que subiu antes de um erro fica guardado
+      if (novos.length) onMuda(juntarArquivos([...lista, ...novos], anexo?.obs));
     }
   };
-  const ver = async () => {
-    if (anexo && !(await abrir(anexo.chave, anexo.nome).catch(() => false))) acao().avisar("Não consegui abrir: o arquivo é de quem vê RH ou não está neste aparelho.", "erro");
+  const ver = async (x: Arquivo) => {
+    if (!(await abrir(x.chave, x.nome).catch(() => false))) acao().avisar("Não consegui abrir: o arquivo é de quem vê RH ou não está neste aparelho.", "erro");
+  };
+  const tirar = (x: Arquivo) => {
+    void apagar(x.chave).catch(() => undefined);
+    onMuda(
+      juntarArquivos(
+        lista.filter((y) => y.chave !== x.chave),
+        anexo?.obs,
+      ),
+    );
   };
   return (
-    <div className="flex flex-wrap items-center gap-2 text-[13px]">
-      {anexo ? (
-        <>
-          <button type="button" className={estiloBotao("linha", true)} onClick={() => void ver()} title={`${anexo.por}, ${brHora(anexo.em)}`}>
-            <Paperclip size={14} aria-hidden /> <span className="max-w-48 truncate">{anexo.nome}</span>
-          </button>
+    <div className="space-y-2 text-[13px]">
+      {(lista.length > 0 || !travado) && (
+        <div className="flex flex-wrap items-center gap-2">
+          {lista.map((x) => (
+            <span key={x.chave} className="flex items-center gap-1">
+              <button type="button" className={estiloBotao("linha", true)} onClick={() => void ver(x)} title={`${x.por}, ${brHora(x.em)}`}>
+                <Paperclip size={14} aria-hidden /> <span className="max-w-48 truncate">{x.nome}</span>
+              </button>
+              {!travado && (
+                <button
+                  type="button"
+                  className={estiloBotao("texto", true)}
+                  aria-label={lista.length > 1 ? `Tirar ${x.nome} de ${rotulo}` : `Tirar o anexo de ${rotulo}`}
+                  onClick={() => tirar(x)}
+                >
+                  <X size={14} aria-hidden /> Tirar
+                </button>
+              )}
+            </span>
+          ))}
           {!travado && (
-            <button
-              type="button"
-              className={estiloBotao("texto", true)}
-              aria-label={`Tirar o anexo de ${rotulo}`}
-              onClick={() => {
-                void apagar(anexo.chave).catch(() => undefined);
-                onMuda(undefined);
-              }}
-            >
-              <X size={14} aria-hidden /> Tirar
-            </button>
+            <label htmlFor={id} className={cx(estiloBotao("linha", true), "cursor-pointer", indo && "opacity-60")}>
+              <Paperclip size={14} aria-hidden /> {indo ? "Enviando…" : lista.length ? "Anexar mais" : "Anexar arquivo"}
+              <input
+                id={id}
+                type="file"
+                multiple
+                accept=".pdf,image/*"
+                aria-label={`Anexar ${rotulo}`}
+                className="sr-only"
+                disabled={indo}
+                onChange={(e) => {
+                  void subir([...(e.target.files ?? [])]);
+                  e.target.value = "";
+                }}
+              />
+            </label>
           )}
-        </>
-      ) : (
-        !travado && (
-          <label htmlFor={id} className={cx(estiloBotao("linha", true), "cursor-pointer", indo && "opacity-60")}>
-            <Paperclip size={14} aria-hidden /> {indo ? "Enviando…" : "Anexar arquivo"}
-            <input
-              id={id}
-              type="file"
-              accept=".pdf,image/*"
-              aria-label={`Anexar ${rotulo}`}
-              className="sr-only"
-              disabled={indo}
-              onChange={(e) => {
-                void subir(e.target.files?.[0]);
-                e.target.value = "";
-              }}
-            />
-          </label>
-        )
+        </div>
       )}
+      {comObs &&
+        lista.length > 0 &&
+        (travado ? (
+          obs && <p className="text-cinza">Observação: {obs}</p>
+        ) : (
+          <div>
+            <label htmlFor={idObs} className="mb-1 block text-[12px] font-medium">
+              Observação sobre {rotulo.toLowerCase()}
+            </label>
+            <textarea
+              id={idObs}
+              className="campo"
+              rows={2}
+              value={obs}
+              placeholder="Ex.: parede da sala com trinca, registrada nas fotos 12 a 14"
+              onChange={(e) => setObs(e.target.value)}
+              onBlur={() => obs.trim() !== (anexo?.obs ?? "") && onMuda(juntarArquivos(lista, obs))}
+            />
+          </div>
+        ))}
     </div>
   );
 }
@@ -404,7 +457,7 @@ export function Itens({
   pasta,
   onAnexos,
 }: {
-  itens: { id: string; nome: string; quem?: string; doc?: boolean }[];
+  itens: { id: string; nome: string; quem?: string; doc?: boolean; obs?: boolean }[];
   check: Checklist;
   onMuda: (c: Checklist) => void;
   travado?: boolean;
@@ -463,6 +516,7 @@ export function Itens({
                   pasta={pasta}
                   rotulo={i.nome}
                   travado={travado}
+                  comObs={i.obs}
                   onMuda={(x) => {
                     const n = { ...anexos, [i.id]: x };
                     if (!x) delete n[i.id];

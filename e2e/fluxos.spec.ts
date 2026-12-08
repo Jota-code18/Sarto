@@ -221,14 +221,28 @@ test.describe("certidões no checklist", () => {
     await expect(item).toBeDisabled();
     await expect(item).not.toBeChecked();
     await expect(page.getByText("Dossiê de certidões não aberto")).toBeVisible();
-    // abrir o dossiê cria as certidões a emitir; de volta ao funil, o item mostra o que falta
+    // o dossiê fica na aba Dossiê do card: abrir cria as certidões a emitir, sem sair do funil
     await page.getByRole("button", { name: "Consultas e certidões" }).click();
-    await expect(page).toHaveURL(/\/certidoes\?d=/);
-    await page.goto("/locacao/contratacao");
-    await page.getByRole("button", { name: /Ap\. 703 Ed\. Horizonte/ }).click();
-    await expect(page.getByText(/^0 de \d+ em dia$/)).toBeVisible();
+    await expect(page.getByRole("tab", { name: "Dossiê" })).toHaveAttribute("aria-selected", "true");
+    await page.getByRole("button", { name: "Abrir dossiê" }).click();
     await expect(page.getByText(/: a emitir$/).first()).toBeVisible();
-    await expect(page.getByRole("link", { name: "Ver e anexar as certidões" })).toHaveAttribute("href", /^\/certidoes\?d=/);
+    await expect(page).toHaveURL(/\/locacao\/contratacao/);
+    await page.getByRole("tab", { name: "Proposta" }).click();
+    await expect(page.getByText(/^0 de \d+ em dia$/)).toBeVisible();
+    await expect(page.getByRole("link", { name: "Ver e anexar as certidões" })).toHaveCount(0);
+  });
+  test("a tela Certidões do jurídico é só consulta e leva ao card", async ({ page }) => {
+    await comExemplos(page);
+    await page.goto("/certidoes");
+    await expect(page.getByRole("button", { name: /Novo dossiê/ })).toHaveCount(0);
+    await page
+      .getByRole("button", { name: /Casa Residencial Exemplo/ })
+      .first()
+      .click();
+    await expect(page.getByText(/^Só consulta\./)).toBeVisible();
+    await expect(page.getByRole("link", { name: "Abrir onde anexar" })).toHaveAttribute("href", /^\/pos-venda\/contrato\?v=vd_0&aba=dossie$/);
+    await expect(page.getByRole("button", { name: "Editar parte" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /Excluir dossiê/ })).toHaveCount(0);
   });
 });
 
@@ -250,16 +264,24 @@ test.describe("cadastro", () => {
     expect(await page.evaluate(() => (window as unknown as { __xss?: number }).__xss)).toBeUndefined();
   });
   test("certidão que não é PDF de verdade é recusada", async ({ page }) => {
-    await page.goto("/certidoes");
+    await comExemplos(page);
+    await page.goto("/locacao/contratacao");
+    await page.getByRole("button", { name: /Ap\. 703 Ed\. Horizonte/ }).click();
+    await page.getByRole("tab", { name: "Dossiê" }).click();
+    await page.getByRole("button", { name: "Abrir dossiê" }).click();
     await page
-      .getByRole("button", { name: /Abrir dossiê/ })
+      .getByText(/: a emitir$/)
       .first()
       .click();
-    const pdf = page.locator('input[type=file][accept="application/pdf"]').first();
-    if (await pdf.count()) {
-      await pdf.setInputFiles({ name: "certidao.pdf", mimeType: "application/pdf", buffer: Buffer.from("<html><script>alert(1)</script></html>") });
-      await expect(page.getByText(/não é PDF/)).toBeVisible();
-    }
+    await page
+      .locator('input[type=file][accept="application/pdf"]')
+      .first()
+      .setInputFiles({
+        name: "certidao.pdf",
+        mimeType: "application/pdf",
+        buffer: Buffer.from("<html><script>alert(1)</script></html>"),
+      });
+    await expect(page.getByText(/não é PDF/)).toBeVisible();
   });
   test("sair apaga o acesso deste aparelho", async ({ page, isMobile }) => {
     await entrar(page);

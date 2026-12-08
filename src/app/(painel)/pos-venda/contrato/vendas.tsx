@@ -5,11 +5,12 @@ import { MessageCircle, Plus, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { FimDoContrato, Pareceres, PastaDrive } from "@/componentes/contrato";
+import { AbaDossie } from "@/componentes/dossie";
 import { CAMPOS_PESSOA, Formulario, type GrupoDef } from "@/componentes/formulario";
 import { Finalizar, Kanban, SeletorColuna, useColunas } from "@/componentes/quadro";
 import { Abas, autoCertidoes, Botao, Cabecalho, Confirmar, Copiar, cx, estiloBotao, Fita, Gaveta, Itens, Nota, Numero, Numeros, Selo, Vazio, Tabela } from "@/componentes/ui";
 import { useParam } from "@/componentes/uso";
-import { certidoesPadrao, cobrarCertidoes, comCertidoes, resumoDossie } from "@/lib/certidoes";
+import { cobrarCertidoes, comCertidoes, montarDossie, parteDoNegocio, resumoDossie } from "@/lib/certidoes";
 import { agora, br, brHora, competencia, hoje } from "@/lib/datas";
 import { nomeConta, TIPOS_VENDA, tipoDe } from "@/lib/financeiro";
 import { atraso, COLUNA_ASSINATURA, checklistDoCard, darParecer, driveValido, ITENS_AUTOMATICOS, parecerAtual, pedidoDeDocumentos, podeFinalizar } from "@/lib/contratacao";
@@ -32,7 +33,7 @@ import { pode, quemPode } from "@/lib/regras";
 import { contasDaVenda } from "@/lib/repasses";
 import { acao, useSarto } from "@/lib/store";
 import type { ItemAuto } from "@/componentes/ui";
-import type { Parte, Venda } from "@/lib/tipos";
+import type { Venda } from "@/lib/tipos";
 
 const vazia = { nome: "", doc: "", tel: "", email: "" };
 
@@ -46,7 +47,8 @@ export function PainelVendas({ fase }: { fase: "pos" | "contrato" }) {
   const { salvar, remover, avisar, registrar, varios, feito } = acao();
   const pv = useParam("v");
   const [ed, setEd] = useState<Venda | null>(() => dados.vendas.find((v) => v.id === pv) ?? null);
-  const [aba, setAba] = useState<"etapas" | "dados" | "comissao" | "avisos">("etapas");
+  const pAba = useParam("aba");
+  const [aba, setAba] = useState<"etapas" | "dados" | "comissao" | "avisos" | "dossie">(pAba === "dossie" ? "dossie" : "etapas");
   const [apaga, setApaga] = useState(false);
   const colunasPos = useColunas("vendas");
   const colunasCon = useColunas("contratoVenda");
@@ -89,7 +91,7 @@ export function PainelVendas({ fase }: { fase: "pos" | "contrato" }) {
   const check = ed ? comCertidoes(checklistDoCard(ed), "certidoes", cert) : {};
   const parecer = ed ? parecerAtual(ed) : undefined;
   const auto: Record<string, ItemAuto> = {
-    certidoes: autoCertidoes(cert, dossie?.id),
+    certidoes: autoCertidoes(cert),
     drive: {
       texto: driveValido(ed?.drive) ? "Pasta ligada ao card" : "Cole o link da pasta do Drive abaixo",
       regra: "O painel marca este item quando o card tem o link da pasta do Drive.",
@@ -188,30 +190,12 @@ export function PainelVendas({ fase }: { fase: "pos" | "contrato" }) {
     return true;
   };
 
+  /** Abre o dossiê da venda com o vendedor e o imóvel, já com as certidões a emitir */
   const abrirDossie = () => {
-    if (!ed) return;
-    if (dossie) return window.location.assign(`/certidoes?d=${dossie.id}`);
-    const base: Parte = { id: "", papel: "", tipo: "PF", nome: "", doc: "", nascimento: "", mae: "", matricula: "", inscricao: "" };
-    const tipo = (d: string): Parte["tipo"] => (d.length > 11 ? "PJ" : "PF");
-    const partes: Parte[] = [
-      { ...base, id: novoId(), papel: "Vendedor", tipo: tipo(ed.vendedor.doc), nome: ed.vendedor.nome, doc: ed.vendedor.doc },
-      { ...base, id: novoId(), papel: "Imóvel", tipo: "IMOVEL", nome: ed.imovel },
-    ];
-    const id = novoId();
-    salvar("vendas", ed);
-    salvar("dossies", {
-      id,
-      titulo: ed.imovel,
-      origem: "venda",
-      origemId: ed.id,
-      partes,
-      parecer: "",
-      risco: "a_analisar",
-      criadoEm: hoje(),
-      certidoes: partes.flatMap((p) => certidoesPadrao(p.tipo).map((t) => ({ id: novoId(), parteId: p.id, tipo: t, status: "pendente" as const }))),
-    });
+    if (!ed || dossie) return;
+    const partes = [parteDoNegocio("Vendedor", ed.vendedor, novoId()), parteDoNegocio("Imóvel", { nome: ed.imovel }, novoId())];
+    salvar("dossies", montarDossie({ titulo: ed.imovel, origem: "venda", origemId: ed.id, partes }, novoId));
     registrar("Certidões", `abriu dossiê de ${ed.imovel}`);
-    window.location.assign(`/certidoes?d=${id}`);
   };
 
   const gerarMinuta = () => {
@@ -376,8 +360,21 @@ export function PainelVendas({ fase }: { fase: "pos" | "contrato" }) {
                 { id: "dados", nome: "Negociação" },
                 { id: "comissao", nome: "Comissão" },
                 { id: "avisos", nome: "Avisos", n: ed.avisos.length || undefined },
+                { id: "dossie", nome: "Dossiê" },
               ]}
             />
+            {aba === "dossie" && (
+              <AbaDossie
+                ds={dossie}
+                podeAbrir={!!existe && !!ed.vendedor.nome}
+                aviso={!existe ? "Salve a negociação antes de abrir o dossiê." : "Preencha o nome do vendedor para abrir o dossiê."}
+                onAbrir={abrirDossie}
+                onLigar={(d) => {
+                  salvar("dossies", { ...d, origem: "venda", origemId: ed.id });
+                  avisar("Dossiê ligado a esta venda");
+                }}
+              />
+            )}
             {aba === "etapas" && !existe && <Nota>Salve a negociação para começar o checklist.</Nota>}
             {aba === "etapas" && existe && !emContrato(ed) && !ed.finalizada && (
               <div className="space-y-5">
@@ -474,8 +471,8 @@ export function PainelVendas({ fase }: { fase: "pos" | "contrato" }) {
                         </>
                       )}
                       {e.id === "completa" && (
-                        <Botao pequeno onClick={abrirDossie}>
-                          {dossie ? "Abrir dossiê de certidões" : "Criar dossiê de certidões"}
+                        <Botao pequeno onClick={() => setAba("dossie")}>
+                          Dossiê de certidões
                         </Botao>
                       )}
                       {e.id === "minuta" && (
@@ -504,9 +501,9 @@ export function PainelVendas({ fase }: { fase: "pos" | "contrato" }) {
                       <p className="font-medium">
                         Certidões: {resumoDossie(dossie.certidoes).prontas} de {resumoDossie(dossie.certidoes).total}
                       </p>
-                      <Link href={`/certidoes?d=${dossie.id}`} className="underline underline-offset-4">
+                      <button type="button" className="min-h-11 underline underline-offset-4" onClick={() => setAba("dossie")}>
                         Abrir dossiê
-                      </Link>
+                      </button>
                     </div>
                     <p className="text-[13px] text-cinza">
                       Parecer: {{ a_analisar: "a analisar", liberado: "liberado", com_ressalva: "com ressalva", travado: "travado" }[dossie.risco]}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { etapasDa, faltaParaContrato, checklistDoCard, textoFicha } from "./contratacao";
+import { checklistDoCard, encerraContrato, etapasDa, faltaParaContrato, NOMES_OPERACAO, textoFicha } from "./contratacao";
 import { maisDiasUteis } from "./datas";
 import { chavesDe, documentosExigidos, levarParaContrato, novoDocumento, type Partes, resumoDocumentos, situacaoDocumentos } from "./documentos";
 import { alertasContrato, calcularRepasse, caucaoADevolver, fimAdministracao, gerarCobrancas, multaRescisoria, renovar, taxaAdm, tipoGarantia } from "./locacao";
@@ -246,6 +246,21 @@ describe("funil de contrato por operação e ficha-resumo", () => {
     expect(falta).toContain("Contrato que vai mudar");
     expect(falta).toContain("Novo fim do contrato");
     expect(falta.some((x) => x.includes("Inquilino: documento"))).toBe(false);
+  });
+  it("cancelamento de contrato segue o distrato: pede a data de saída, vistoria e chaves", () => {
+    expect(NOMES_OPERACAO.cancelamento).toBe("Cancelamento de contrato");
+    expect(etapasDa("cancelamento").map((e) => e.id)).toEqual(etapasDa("distrato").map((e) => e.id));
+    expect(encerraContrato("cancelamento")).toBe(true);
+    expect(encerraContrato("distrato")).toBe(true);
+    expect(encerraContrato("aditivo")).toBe(false);
+    expect(encerraContrato()).toBe(false);
+    const falta = faltaParaContrato(card({ operacao: "cancelamento", contratoId: "k1" }));
+    expect(falta).toContain("Data de saída");
+    expect(faltaParaContrato(card({ operacao: "cancelamento", contratoId: "k1", ficha: { saidaEm: "2027-01-10" } }))).not.toContain("Data de saída");
+    expect(faltaParaContrato(card({ operacao: "aditivo", contratoId: "k1" }))).not.toContain("Data de saída");
+    const t = textoFicha(card({ operacao: "cancelamento", ficha: { saidaEm: "2027-01-10" } }));
+    expect(t).toContain("FICHA-RESUMO DA LOCAÇÃO: CANCELAMENTO DE CONTRATO");
+    expect(t).toContain("Saída combinada em: 10/01/2027");
   });
   it("documentos completos no painel marcam a etapa do Drive sem link", () => {
     expect(checklistDoCard(card()).drive).toBeUndefined();

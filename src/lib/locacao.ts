@@ -1,4 +1,5 @@
-import { competencia, type Dia, diaNoMes, diasEntre, hoje, maisComp, maisDias, maisDiasUteis, maisMeses } from "./datas";
+import { competencia, type Dia, diaNoMes, diasEntre, hoje, maisDias, maisDiasUteis, maisMeses } from "./datas";
+import { aluguelDaComp, aluguelVigente, alugueisRestantes, comNovoAluguel, mesDoContrato, primeiraComp, primeiraCompPaga } from "./condicoes";
 import { arred, brl } from "./formato";
 import { mesmoCodigo } from "./jetimob";
 import type { Checklist, Cobranca, ContaInquilino, Contrato, FunilLocacao, ImovelSite, ModoEncargos, Regras, Renovacao, Repasse, TipoGarantia } from "./tipos";
@@ -17,9 +18,6 @@ export const valorTaxaAdm = (c: Pick<Contrato, "aluguel" | "imoveisDoDono" | "ta
 
 /** Contrato antigo só tinha "no boleto: sim ou não" */
 export const modoEncargos = (k: Pick<Contrato, "encargos" | "encargosNoBoleto">): ModoEncargos => k.encargos ?? (k.encargosNoBoleto ? "no_boleto" : "separados");
-
-/** Competência do 1º aluguel: no vencido, o mês seguinte ao início; no antecipado, o próprio mês */
-const primeiraComp = (k: Pick<Contrato, "inicio" | "pagamento">) => (k.pagamento === "antecipado" ? competencia(k.inicio) : maisComp(competencia(k.inicio), 1));
 
 /** Competências cobradas: do 1º aluguel até o último mês do prazo */
 function cobra(k: Contrato, comp: string) {
@@ -80,21 +78,26 @@ export const intermediacao = (k: Pick<Contrato, "modalidade">) => k.modalidade =
 
 export function gerarCobrancas(contratos: Contrato[], existentes: Cobranca[], comp: string, id: () => string): Cobranca[] {
   const tem = new Set(existentes.map((c) => `${c.contratoId}|${c.comp}`));
-  return contratos
-    .filter((k) => k.status !== "encerrado" && !intermediacao(k))
-    .filter((k) => cobra(k, comp))
-    .filter((k) => !tem.has(`${k.id}|${comp}`))
-    .map((k) => ({
-      id: id(),
-      contratoId: k.id,
-      comp,
-      vencimento: k.pagamento === "antecipado" && comp === competencia(k.inicio) ? k.inicio : diaNoMes(comp, k.diaVencimento),
-      aluguel: k.aluguel,
-      encargos: modoEncargos(k) === "no_boleto" ? arred(k.condominio + k.iptuMensal) : 0,
-      extra: 0,
-      extraMotivo: "",
-      avisos: [],
-    }));
+  return (
+    contratos
+      .filter((k) => k.status !== "encerrado" && !intermediacao(k))
+      .filter((k) => cobra(k, comp))
+      .filter((k) => !tem.has(`${k.id}|${comp}`))
+      .map((k) => ({
+        id: id(),
+        contratoId: k.id,
+        comp,
+        vencimento: k.pagamento === "antecipado" && comp === competencia(k.inicio) ? k.inicio : diaNoMes(comp, k.diaVencimento),
+        // escalonado: o valor da faixa; na carência, zero (os encargos do boleto continuam)
+        aluguel: aluguelDaComp(k, comp),
+        encargos: modoEncargos(k) === "no_boleto" ? arred(k.condominio + k.iptuMensal) : 0,
+        extra: 0,
+        extraMotivo: "",
+        avisos: [],
+      }))
+      // carência sem encargo no boleto: não há o que cobrar
+      .filter((c) => c.aluguel + c.encargos > 0)
+  );
 }
 
 /** Data prevista do repasse: dia fixo do mês ou N dias úteis depois de o aluguel cair */
@@ -114,9 +117,11 @@ const primeiraDaRenovacao = (c: Cobranca, k: Contrato) => (k.renovacoes ?? []).s
  * rescisória: a parte do proprietário entra no repasse, a da Sarto fica com ela.
  */
 export function calcularRepasse(c: Cobranca, k: Contrato, r: Regras, descontos: number, descontoMotivo: string, id: string): Repasse {
-  const tipoTaxa: Repasse["tipoTaxa"] = c.comp === primeiraComp(k) ? "captacao" : primeiraDaRenovacao(c, k) ? "renovacao" : "adm";
+  // com carência no começo, o 1º aluguel da Sarto é o primeiro pago de verdade
+  const tipoTaxa: Repasse["tipoTaxa"] = c.comp === primeiraCompPaga(k) ? "captacao" : primeiraDaRenovacao(c, k) ? "renovacao" : "adm";
   const encargos = modoEncargos(k) === "inclusos" ? Math.min(c.aluguel, arred(k.condominio + k.iptuMensal)) : 0;
-  const adm = taxaAdm(k, r);
+  // escalonado: a regra dos 10% ou 8% olha o valor da faixa daquele mês
+  const adm = taxaAdm(k.faixas?.length && c.aluguel > 0 ? { ...k, aluguel: c.aluguel } : k, r);
   const taxaPct = tipoTaxa === "captacao" ? k.taxaCaptacaoPct || r.taxaCaptacao : tipoTaxa === "renovacao" ? adm + (k.taxaRenovacaoPct || r.taxaRenovacao) : adm;
   const taxa = arred((c.aluguel * taxaPct) / 100);
   const rescisoria = /^multa rescis/i.test(c.extraMotivo ?? "") ? c.extra : 0;
@@ -146,16 +151,24 @@ export function calcularRepasse(c: Cobranca, k: Contrato, r: Regras, descontos: 
  * Multa rescisória pela saída antes do fim, proporcional ao tempo que falta (Lei 8.245, art. 4º).
  * Dois jeitos comuns no mercado: % dos aluguéis que faltam ou N aluguéis proporcionais.
  */
-export function multaRescisoria(k: Contrato, saida: Dia, r: Regras) {
+export function multaRescisoria(k: Contrato, saida: Dia, r: Regras, semAviso = false) {
   const total = Math.max(1, diasEntre(k.inicio, k.fim));
   const faltam = Math.max(0, diasEntre(saida, k.fim));
   const mesesFaltam = arred(faltam / 30);
-  const valor =
+  const vigente = aluguelVigente(k, saida);
+  const pct = (k.rescisoriaValor || r.rescisoriaPct) / 100;
+  const rescisoria =
     k.rescisoriaModo === "alugueis"
-      ? arred(((k.rescisoriaValor || 3) * k.aluguel * faltam) / total)
-      : arred(((k.rescisoriaValor || r.rescisoriaPct) / 100) * k.aluguel * (faltam / 30));
+      ? arred(((k.rescisoriaValor || 3) * vigente * faltam) / total)
+      : // escalonado ou com carência: a % sobre a soma dos aluguéis que faltam, faixa por faixa
+        k.faixas?.length || k.carencia?.length
+        ? arred(pct * alugueisRestantes(k, saida))
+        : arred(pct * k.aluguel * (faltam / 30));
+  // saiu sem o aviso prévio do contrato: mais N aluguéis (o vigente na saída)
+  const aviso = semAviso && k.multaSemAviso ? arred(k.multaSemAviso * vigente) : 0;
+  const valor = arred(rescisoria + aviso);
   const sarto = arred((valor * r.parteSartoRescisoria) / 100);
-  return { faltam, mesesFaltam, valor, sarto, proprietario: arred(valor - sarto) };
+  return { faltam, mesesFaltam, rescisoria, aviso, valor, sarto, proprietario: arred(valor - sarto) };
 }
 
 /** Fim do período atual do contrato de administração; com renovação automática, o próximo aniversário */
@@ -171,15 +184,29 @@ export function fimAdministracao(k: Contrato, r: Regras, ref: Dia = hoje()): Dia
 /** Renova o contrato: novo prazo e novo valor; a taxa de renovação cai no 1º aluguel do período */
 export function renovar(k: Contrato, fim: Dia, aluguel: number, feito?: Renovacao["feito"]): Contrato {
   const em = maisDias(k.fim, 1);
-  return { ...k, fim, aluguel, ultimoReajuste: em, renovacoes: [...(k.renovacoes ?? []), { em, fim, aluguel, feito }] };
+  return { ...comNovoAluguel(k, aluguel, em), fim, ultimoReajuste: em, renovacoes: [...(k.renovacoes ?? []), { em, fim, aluguel, feito }] };
 }
 
-export const proximoReajuste = (k: Contrato) => maisMeses(k.ultimoReajuste, 12);
+/** 12 meses depois do último; com reajuste adiado no contrato, nunca antes do primeiro combinado */
+export function proximoReajuste(k: Pick<Contrato, "ultimoReajuste" | "primeiroReajuste">) {
+  const base = maisMeses(k.ultimoReajuste, 12);
+  return k.primeiroReajuste && k.primeiroReajuste > base ? k.primeiroReajuste : base;
+}
+
+/** Próxima mudança de valor do escalonado (faixa nova ou carência), a partir de um dia */
+function proximaFaixa(k: Contrato, ref: Dia = hoje()): { em: Dia; aluguel: number } | null {
+  if (!k.faixas?.length) return null;
+  const n = mesDoContrato(k, ref);
+  const f = k.faixas.filter((x) => x.aPartirDoMes > n).sort((a, b) => a.aPartirDoMes - b.aPartirDoMes)[0];
+  if (!f) return null;
+  const em = maisMeses(k.inicio, f.aPartirDoMes - 1);
+  return em < k.fim ? { em, aluguel: f.aluguel } : null;
+}
 
 /** doc: true pede o arquivo (anexo no contrato) */
-export const CHECK_CONTRATO: { id: string; nome: string; curto: string; doc?: boolean }[] = [
+export const CHECK_CONTRATO: { id: string; nome: string; curto: string; doc?: boolean; obs?: boolean }[] = [
   { id: "documentos", nome: "Documentação completa", curto: "Docs", doc: true },
-  { id: "vistoria", nome: "Vistoria de entrada com laudo", curto: "Vistoria", doc: true },
+  { id: "vistoria", nome: "Vistoria de entrada com laudo", curto: "Vistoria", doc: true, obs: true },
   { id: "garantia", nome: "Garantia formalizada", curto: "Garantia", doc: true },
   { id: "seguro", nome: "Seguro incêndio contratado", curto: "Seguro", doc: true },
   { id: "energia", nome: "Energia no nome do inquilino (Equatorial)", curto: "Energia" },
@@ -190,9 +217,9 @@ export const CHECK_CONTRATO: { id: string; nome: string; curto: string; doc?: bo
 /** No contrato já assinado, as chaves só saem depois da vistoria de entrada com laudo */
 export const chavesTravadasNoContrato = (check: Checklist) => !check.vistoria && !check.chaves;
 
-export const CHECK_SAIDA: { id: string; nome: string; doc?: boolean }[] = [
+export const CHECK_SAIDA: { id: string; nome: string; doc?: boolean; obs?: boolean }[] = [
   { id: "aviso", nome: "Aviso de saída recebido por escrito", doc: true },
-  { id: "vistoria", nome: "Vistoria de saída com laudo", doc: true },
+  { id: "vistoria", nome: "Vistoria de saída com laudo", doc: true, obs: true },
   { id: "pintura", nome: "Pintura e limpeza conforme o contrato" },
   { id: "reparos", nome: "Reparos feitos ou descontados" },
   { id: "rescisoria", nome: "Multa rescisória cobrada ou dispensada" },
@@ -263,6 +290,9 @@ export function alertasContrato(k: Contrato, cobrancas: Cobranca[], contas: Cont
   // com renovação automática não há o que fazer: o painel só lembra a data em que o dono pode avisar
   const fa = fimAdministracao(k, r, ref);
   if (fa && k.adm?.renovaAuto === false) vence(fa, "administracao", "Contrato de administração vence", (k.adm.avisoDias || r.admAvisoDias) + 30);
+
+  const pf = proximaFaixa(k, ref);
+  if (pf && diasEntre(ref, pf.em) <= 45) add("amarelo", "reajuste", `Aluguel passa a ${brl(pf.aluguel)} em ${diasEntre(ref, pf.em)} dias, pelo escalonamento`, pf.em);
 
   const pr = proximoReajuste(k);
   const n = diasEntre(ref, pr);
