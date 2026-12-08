@@ -17,8 +17,19 @@ const SELO: Record<SituacaoDoc["estado"], [string, "ok" | "alerta" | "erro" | "n
 /** O arquivo de um documento: abrir, trocar ou tirar. Tirar apaga o arquivo e o registro. */
 function ArquivoDoc({ doc, rotulo }: { doc: Documento; rotulo: string }) {
   const { salvar, remover } = acao();
-  return <Anexar anexo={doc.arquivo} pasta="documento" rotulo={rotulo} onMuda={(a) => (a ? salvar("documentos", { ...doc, arquivo: a }) : remover("documentos", doc.id))} />;
+  return (
+    <Anexar
+      anexo={doc.arquivo}
+      pasta="documento"
+      rotulo={rotulo}
+      comObs={comObs(doc.tipo)}
+      onMuda={(a) => (a ? salvar("documentos", { ...doc, arquivo: a }) : remover("documentos", doc.id))}
+    />
+  );
 }
+
+/** O laudo de vistoria ganha observação: o que ele apontou, sem abrir o PDF */
+const comObs = (tipo: string) => /vistoria/.test(tipo);
 
 /**
  * Checklist de documentos de um contrato ou card do funil: o que está ok e o que falta, por parte.
@@ -81,7 +92,7 @@ export function ChecklistDocumentos({ partes, onDispensar }: { partes: Partes; o
                       ) : x.doc ? (
                         <ArquivoDoc doc={x.doc} rotulo={x.item.nome} />
                       ) : x.anexo ? (
-                        <Anexar anexo={x.anexo} pasta="contrato" rotulo={x.item.nome} travado onMuda={() => undefined} />
+                        <Anexar anexo={x.anexo} pasta="contrato" rotulo={x.item.nome} comObs={comObs(x.item.tipo)} travado onMuda={() => undefined} />
                       ) : (
                         x.estado !== "dispensado" && (
                           <Anexar pasta="documento" rotulo={x.item.nome} onMuda={(a) => a && salvar("documentos", novoDocumento(x.item, partes, a, novoId()))} />

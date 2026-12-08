@@ -9,10 +9,17 @@ export interface Feito {
   por: string;
 }
 export type Checklist = Record<string, Feito | undefined>;
-/** Documento anexado a um item ou campo. A chave aponta para o bucket (ou o navegador, sem banco). */
-export interface Anexo extends Feito {
+/** Um arquivo guardado. A chave aponta para o bucket (ou o navegador, sem banco). */
+export interface Arquivo extends Feito {
   chave: string;
   nome: string;
+}
+/** Documento anexado a um item ou campo: o primeiro arquivo, os outros em mais e uma observação */
+export interface Anexo extends Arquivo {
+  /** os outros arquivos do mesmo item (laudo em partes, várias fotos) */
+  mais?: Arquivo[];
+  /** observação sobre o que foi anexado, como a do laudo de vistoria */
+  obs?: string;
 }
 export type Anexos = Record<string, Anexo | undefined>;
 
@@ -263,6 +270,17 @@ export interface Contrato {
   /** multa rescisória: % dos aluguéis que faltam ou N aluguéis proporcionais ao tempo que falta */
   rescisoriaModo?: "pct_restante" | "alugueis";
   rescisoriaValor?: number;
+  /** contrato atípico: aluguéis (pelo nº, o 1º é a primeira cobrança) sem aluguel; os encargos continuam */
+  carencia?: number[];
+  /** aluguel escalonado: cada valor vale a partir do aluguel nº aPartirDoMes */
+  faixas?: FaixaAluguel[];
+  /** sem reajuste antes desta data; dali em diante, anual pelo índice */
+  primeiroReajuste?: Dia;
+  /** índice que entra se o do contrato deixar de existir */
+  indiceSubstituto?: "IGP-M" | "IPCA" | "INPC";
+  /** aviso prévio do inquilino para sair, em dias, e a multa em aluguéis de quem sai sem avisar */
+  avisoPrevioDias?: number;
+  multaSemAviso?: number;
   mobiliado?: boolean;
   moveis?: string;
   renovacoes?: Renovacao[];
@@ -278,6 +296,11 @@ export interface Contrato {
   anexos?: Anexos;
   anexosSaida?: Anexos;
   obs: string;
+}
+
+export interface FaixaAluguel {
+  aPartirDoMes: number;
+  aluguel: number;
 }
 
 export interface Cobranca {
@@ -352,7 +375,7 @@ export interface Parecer extends Feito {
 }
 /** Card do funil de contrato de locação: da proposta fechada à entrega das chaves */
 /** O que o card do funil de contrato faz: locação nova ou mudança num contrato que já existe */
-export type Operacao = "nova" | "renovacao" | "aditivo" | "distrato";
+export type Operacao = "nova" | "renovacao" | "aditivo" | "distrato" | "cancelamento";
 
 export interface ContratacaoLocacao {
   id: string;
@@ -414,7 +437,7 @@ interface FichaLocacao {
   /** renovação: novo fim e novo valor */
   novoFim?: Dia;
   novoAluguel?: number;
-  /** distrato: data de saída combinada */
+  /** distrato e cancelamento: data de saída combinada */
   saidaEm?: Dia;
   /** quando foi ao jurídico */
   enviada?: Feito;

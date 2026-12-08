@@ -1,3 +1,4 @@
+import { aluguelVigente } from "./condicoes";
 import { competencia, type Dia, diasEntre, hoje, maisDias } from "./datas";
 import { alertasContrato, intermediacao, situacao, totalCobranca } from "./locacao";
 import type { Base, GrupoRelatorio, Relatorio } from "./relatorioLocacao";
@@ -136,7 +137,14 @@ export function graficosLocacao(b: Base, r: Regras, comp: string = competencia(h
   const tem = (x: Contrato, tipo: string, vermelho = false) => (alertas.get(x.id) ?? []).some((a) => a.tipo === tipo && (!vermelho || a.cor === "vermelho"));
   const semSeguro = (x: Contrato) => !x.seguroVence || x.seguroVence < ref;
   const fim90 = (x: Contrato) => x.fim <= maisDias(ref, 90);
-  const linhaK = (x: Contrato) => ({ imovel: x.imovel, proprietario: x.proprietario.nome, inquilino: x.inquilino.nome, aluguel: x.aluguel, inicio: x.inicio, fim: x.fim });
+  const linhaK = (x: Contrato) => ({
+    imovel: x.imovel,
+    proprietario: x.proprietario.nome,
+    inquilino: x.inquilino.nome,
+    aluguel: aluguelVigente(x, ref),
+    inicio: x.inicio,
+    fim: x.fim,
+  });
   const colunasK: ColunaGrafico[] = [
     { k: "imovel", nome: "Imóvel" },
     { k: "proprietario", nome: "Proprietário" },
@@ -160,7 +168,7 @@ export function graficosLocacao(b: Base, r: Regras, comp: string = competencia(h
       { id: "garantia", nome: "Garantia vencendo", tom: "atencao", linhas: ativos.filter((x) => tem(x, "garantia")).map(linhaK) },
     ],
   };
-  const faixa = (min: number, max: number) => ativos.filter((x) => x.aluguel >= min && x.aluguel < max).map(linhaK);
+  const faixa = (min: number, max: number) => ativos.filter((x) => aluguelVigente(x, ref) >= min && aluguelVigente(x, ref) < max).map(linhaK);
   const aluguel: Grafico = {
     id: "aluguel",
     grupo: "Carteira",

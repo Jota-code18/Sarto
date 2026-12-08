@@ -372,3 +372,37 @@ export function comCertidoes(check: Checklist, id: string, c: CobrancaCert, em: 
   else delete n[id];
   return n;
 }
+
+/** Uma parte do dossiê a partir de quem está no negócio */
+export function parteDoNegocio(papel: string, p: { nome: string; doc?: string }, id: string): Parte {
+  const tipo: Parte["tipo"] = papel === "Imóvel" ? "IMOVEL" : (p.doc ?? "").replace(/\D/g, "").length > 11 ? "PJ" : "PF";
+  return { id, papel, tipo, nome: p.nome, doc: tipo === "IMOVEL" ? "" : (p.doc ?? ""), nascimento: "", mae: "", matricula: "", inscricao: "" };
+}
+
+/** Dossiê novo, já com as certidões a emitir de cada parte */
+export function montarDossie(
+  b: { titulo: string; origem: Dossie["origem"]; origemId?: string; partes: Parte[]; comCondominio?: boolean },
+  id: () => string,
+  dia: Dia = hoje(),
+): Dossie {
+  return {
+    id: id(),
+    titulo: b.titulo,
+    origem: b.origem,
+    origemId: b.origemId,
+    partes: b.partes,
+    parecer: "",
+    risco: "a_analisar",
+    criadoEm: dia,
+    certidoes: b.partes.flatMap((p) => certidoesPadrao(p.tipo, !!b.comCondominio).map((tipo) => ({ id: id(), parteId: p.id, tipo, status: "pendente" as const }))),
+  };
+}
+
+/** Onde o dossiê é montado (a aba Dossiê do card ou do contrato); avulso só tem a consulta */
+export function ondeFicaODossie(ds: Pick<Dossie, "id" | "origem" | "origemId">, contratos: { id: string }[]): string {
+  const id = ds.origemId ? encodeURIComponent(ds.origemId) : "";
+  if (id && ds.origem === "locacao") return contratos.some((k) => k.id === ds.origemId) ? `/locacao?c=${id}&aba=dossie` : `/locacao/contratacao?c=${id}&aba=dossie`;
+  if (id && ds.origem === "venda") return `/pos-venda/contrato?v=${id}&aba=dossie`;
+  if (id && ds.origem === "captacao") return `/captacao?c=${id}&aba=dossie`;
+  return `/certidoes?d=${encodeURIComponent(ds.id)}`;
+}

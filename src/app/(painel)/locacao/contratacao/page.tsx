@@ -3,14 +3,15 @@ import { Plus } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { EnvioClickSign } from "@/componentes/assinatura";
+import { AbaDossie } from "@/componentes/dossie";
 import { FimDoContrato, Pareceres, PastaDrive } from "@/componentes/contrato";
 import { ChecklistDocumentos } from "@/componentes/documentos";
 import { CAMPOS_PESSOA, Formulario, type GrupoDef } from "@/componentes/formulario";
 import { Kanban, SeletorColuna, useColunas } from "@/componentes/quadro";
-import { autoCertidoes, Botao, Cabecalho, Confirmar, Copiar, Fita, Gaveta, type ItemAuto, Itens, Nota, Selo, Vazio } from "@/componentes/ui";
+import { Abas, autoCertidoes, Botao, Cabecalho, Confirmar, Copiar, Fita, Gaveta, type ItemAuto, Itens, Nota, Selo, Vazio } from "@/componentes/ui";
 import { useParam } from "@/componentes/uso";
 import { comAssinaturas } from "@/lib/assinaturas";
-import { certidoesPadrao, cobrarCertidoes, comCertidoes } from "@/lib/certidoes";
+import { cobrarCertidoes, comCertidoes, montarDossie, parteDoNegocio } from "@/lib/certidoes";
 import {
   atraso,
   COLUNA_ASSINATURA,
@@ -19,6 +20,7 @@ import {
   checklistDoContrato,
   darParecer,
   driveValido,
+  encerraContrato,
   etapasDa,
   faltaParaContrato,
   ITENS_AUTOMATICOS,
@@ -36,7 +38,7 @@ import { NOMES_GARANTIA, renovar } from "@/lib/locacao";
 import { colunaDoCard } from "@/lib/quadro";
 import { quemPode } from "@/lib/regras";
 import { acao, useSarto } from "@/lib/store";
-import type { ContratacaoLocacao, Feito, Parte } from "@/lib/tipos";
+import type { ContratacaoLocacao, Feito, Operacao } from "@/lib/tipos";
 import { completarComJetimob, type ImovelJetimob, imovelPorCodigo } from "@/lib/jetimob";
 
 const GARANTIAS = Object.entries(NOMES_GARANTIA).map(([id, nome]) => ({ id, nome }));
@@ -66,7 +68,7 @@ const FICHA: GrupoDef[] = [
     campos: [
       { k: "ficha.novoFim", nome: "Novo fim", tipo: "data", col: 3, se: (v) => v.operacao === "renovacao" },
       { k: "ficha.novoAluguel", nome: "Novo aluguel", tipo: "dinheiro", col: 3, se: (v) => v.operacao === "renovacao" },
-      { k: "ficha.saidaEm", nome: "Data de saída", tipo: "data", col: 3, se: (v) => v.operacao === "distrato" },
+      { k: "ficha.saidaEm", nome: "Data de saída", tipo: "data", col: 3, se: (v) => encerraContrato(v.operacao as Operacao) },
     ],
   },
   {
@@ -116,7 +118,7 @@ const FICHA: GrupoDef[] = [
   {
     grupo: "Garantia",
     campos: [
-      { k: "ficha.garantiaTipo", nome: "Tipo", tipo: "opcoes", col: 3, opcoes: GARANTIAS, se: (v) => v.operacao !== "distrato" },
+      { k: "ficha.garantiaTipo", nome: "Tipo", tipo: "opcoes", col: 3, opcoes: GARANTIAS, se: (v) => !encerraContrato(v.operacao as Operacao) },
       { k: "ficha.garantiaValor", nome: "Valor", tipo: "dinheiro", col: 3, se: comGarantia("caucao", "titulo", "seguro_fianca", "fianca_empresa", "outra") },
       { k: "ficha.garantiaEmpresa", nome: "Seguradora ou empresa", col: 6, se: comGarantia("seguro_fianca", "fianca_empresa", "titulo", "outra") },
       ...CAMPOS_PESSOA("ficha.fiador", "Fiador").map((c) => ({ ...c, se: comGarantia("fiador") })),
@@ -179,6 +181,8 @@ export default function FunilContrato() {
   const { dados, regras } = useSarto();
   const { salvar, remover, avisar, registrar, feito, varios } = acao();
   const pc = useParam("c");
+  const pAba = useParam("aba");
+  const [aba, setAba] = useState<"proposta" | "dossie">(pAba === "dossie" ? "dossie" : "proposta");
   const colunas = useColunas("contratoLocacao");
   const cards = dados.contratacoes.map((c) => ({ ...novo(""), ...c }));
   const [ed, setEd] = useState<ContratacaoLocacao | null>(() => cards.find((c) => c.id === pc) ?? null);
@@ -258,7 +262,7 @@ export default function FunilContrato() {
           texto: parecer ? (parecer.aceita ? `Aceita por ${parecer.por}` : `Recusada por ${parecer.por}`) : "Esperando o parecer do jurídico",
           regra: `O jurídico (${quemPode("parecer")}) aceita ou recusa a documentação no card.`,
         },
-        certidoes: autoCertidoes(cert, doss?.id),
+        certidoes: autoCertidoes(cert),
         ...Object.fromEntries(
           doClicksign.map((id) => [
             id,
@@ -297,7 +301,7 @@ export default function FunilContrato() {
     if (ed) gravar({ ...ed, drive, driveEm: feito() });
   };
 
-  /** Finaliza o card: locação nova vira contrato; renovação, aditivo e distrato mudam o contrato que já existe */
+  /** Finaliza o card: locação nova vira contrato; renovação, aditivo, distrato e cancelamento mudam o contrato que já existe */
   const ativar = () => {
     if (!ed || !fim.pode) return;
     const quem = feito();
@@ -306,15 +310,16 @@ export default function FunilContrato() {
       const n =
         op === "renovacao" && ed.ficha?.novoFim
           ? renovar(alvo, ed.ficha.novoFim, ed.ficha.novoAluguel || alvo.aluguel, quem)
-          : op === "distrato"
+          : encerraContrato(op)
             ? { ...alvo, status: "encerrando" as const, saida: { ...alvo.saida, aviso: alvo.saida.aviso ?? quem } }
             : alvo;
-      const nota = `${NOMES_OPERACAO[op]} assinado em ${br(hoje())}${op === "distrato" && ed.ficha?.saidaEm ? `, saída em ${br(ed.ficha.saidaEm)}` : ""}`;
+      const nota = `${NOMES_OPERACAO[op]} assinado em ${br(hoje())}${encerraContrato(op) && ed.ficha?.saidaEm ? `, saída em ${br(ed.ficha.saidaEm)}` : ""}`;
       salvar("contratos", { ...n, obs: [n.obs, nota, ed.ficha?.clausulas].filter(Boolean).join("\n") });
       varios("documentos", levarParaContrato(dados.documentos, ed.id, alvo.id));
+      if (doss) salvar("dossies", { ...doss, origemId: alvo.id });
       remover("contratacoes", ed.id);
       registrar("Locação", `${NOMES_OPERACAO[op].toLowerCase()} de ${alvo.imovel} assinado`);
-      avisar(op === "distrato" ? "Contrato em saída. O checklist de saída e a multa rescisória estão na aba Saída." : `${NOMES_OPERACAO[op]} aplicado ao contrato.`);
+      avisar(encerraContrato(op) ? "Contrato em saída. O checklist de saída e a multa rescisória estão na aba Saída." : `${NOMES_OPERACAO[op]} aplicado ao contrato.`);
       return setEd(null);
     }
     const id = novoId();
@@ -363,6 +368,8 @@ export default function FunilContrato() {
       obs: [ed.obs, fx.clausulas && `Cláusulas especiais: ${fx.clausulas}`, ed.drive && `Documentação: ${ed.drive}`].filter(Boolean).join("\n"),
     });
     varios("documentos", levarParaContrato(dados.documentos, ed.id, id));
+    // o dossiê de certidões vai junto: passa a ficar na aba Dossiê do contrato
+    if (doss) salvar("dossies", { ...doss, origemId: id });
     remover("contratacoes", ed.id);
     registrar("Locação", `ativou o contrato de ${ed.imovel}`);
     avisar("Contrato ativo em Contratos, com os documentos do card. O que faltou de vistoria, garantia e chaves está no checklist dele.");
@@ -385,34 +392,14 @@ export default function FunilContrato() {
     avisar("Ficha encaminhada ao jurídico");
   };
 
-  const dossie = () => {
-    if (!ed) return;
-    if (doss) return window.location.assign(`/certidoes?d=${doss.id}`);
-    const p: Parte = {
-      id: novoId(),
-      papel: "Inquilino",
-      tipo: ed.inquilino.doc.length > 11 ? "PJ" : "PF",
-      nome: ed.inquilino.nome,
-      doc: ed.inquilino.doc,
-      nascimento: "",
-      mae: "",
-      matricula: "",
-      inscricao: "",
-    };
-    const id = novoId();
-    salvar("contratacoes", ed);
-    salvar("dossies", {
-      id,
-      titulo: `Locação: ${ed.inquilino.nome}`,
-      origem: "locacao",
-      origemId: ed.id,
-      partes: [p],
-      parecer: "",
-      risco: "a_analisar",
-      criadoEm: hoje(),
-      certidoes: certidoesPadrao(p.tipo).map((tipo) => ({ id: novoId(), parteId: p.id, tipo, status: "pendente" })),
-    });
-    window.location.assign(`/certidoes?d=${id}`);
+  /** Abre o dossiê do card com o inquilino e o fiador, já com as certidões a emitir */
+  const abrirDossie = () => {
+    if (!ed || doss) return;
+    const partes = [parteDoNegocio("Inquilino", ed.inquilino, novoId())];
+    const fiador = ed.ficha?.fiador;
+    if (fiador?.nome) partes.push(parteDoNegocio("Fiador", fiador, novoId()));
+    salvar("dossies", montarDossie({ titulo: `Locação: ${ed.inquilino.nome}`, origem: "locacao", origemId: ed.id, partes }, novoId));
+    registrar("Jurídico", `abriu o dossiê de ${ed.inquilino.nome}`);
   };
 
   return (
@@ -425,7 +412,13 @@ export default function FunilContrato() {
         <Link className="inline-flex min-h-11 items-center underline underline-offset-4" href="/locacao/funil">
           Captação de locação
         </Link>
-        <Botao tom="cheio" onClick={() => setEd(novo(colunas[0]?.id ?? ""))}>
+        <Botao
+          tom="cheio"
+          onClick={() => {
+            setAba("proposta");
+            setEd(novo(colunas[0]?.id ?? ""));
+          }}
+        >
           <Plus size={16} /> Nova proposta
         </Botao>
       </Cabecalho>
@@ -437,7 +430,10 @@ export default function FunilContrato() {
         coluna={(c) => c.coluna}
         rotulo={(c) => `${c.imovel}, ${nomeColuna(c.coluna)}`}
         onMover={mover}
-        onAbrir={setEd}
+        onAbrir={(c) => {
+          setAba("proposta");
+          setEd(c);
+        }}
       >
         {(c) => {
           const h = atraso(c, regras.prazoAnaliseHoras);
@@ -488,6 +484,28 @@ export default function FunilContrato() {
         }
       >
         {ed && (
+          <Abas
+            itens={[
+              { id: "proposta", nome: "Proposta" },
+              { id: "dossie", nome: "Dossiê" },
+            ]}
+            atual={aba}
+            onMuda={setAba}
+          />
+        )}
+        {ed && aba === "dossie" && (
+          <AbaDossie
+            ds={doss}
+            podeAbrir={existe && !!ed.inquilino.nome}
+            aviso={!existe ? "Salve o card antes de abrir o dossiê." : "Preencha o nome do inquilino para abrir o dossiê."}
+            onAbrir={abrirDossie}
+            onLigar={(d) => {
+              salvar("dossies", { ...d, origem: "locacao", origemId: ed.id });
+              avisar("Dossiê ligado a este card");
+            }}
+          />
+        )}
+        {ed && aba === "proposta" && (
           <div className="space-y-6">
             <SeletorColuna quadro="contratoLocacao" valor={ed.coluna} onMuda={(coluna) => (existe ? mover(ed, coluna) : setEd({ ...ed, coluna }))} />
             {atraso(ed, regras.prazoAnaliseHoras) !== null && (
@@ -550,8 +568,8 @@ export default function FunilContrato() {
                     ? "Contrato assinado. Ao ativar, garantia, vistoria e chaves que faltarem vão para o checklist do contrato."
                     : op === "renovacao"
                       ? "Termo assinado. Ao aplicar, o contrato ganha o novo prazo e o novo valor, e a taxa de renovação soma à de administração no 1º aluguel do período."
-                      : op === "distrato"
-                        ? "Distrato assinado. Ao aplicar, o contrato entra em saída."
+                      : encerraContrato(op)
+                        ? `${NOMES_OPERACAO[op]} assinado. Ao aplicar, o contrato entra em saída.`
                         : "Aditivo assinado. Ao aplicar, ele fica anotado no contrato com os documentos do card."
                 }
                 onFinalizar={ativar}
@@ -568,7 +586,7 @@ export default function FunilContrato() {
                         Copiar pedido ao inquilino
                       </Copiar>
                       <Copiar texto={pedidoDeDocumentos("proprietario", ed.proprietario.nome, ed.imovel)}>Copiar pedido ao proprietário</Copiar>
-                      <Botao pequeno disabled={!ed.inquilino.nome} onClick={dossie}>
+                      <Botao pequeno disabled={!existe} title={!existe ? "Salve o card antes" : undefined} onClick={() => setAba("dossie")}>
                         Consultas e certidões
                       </Botao>
                     </span>

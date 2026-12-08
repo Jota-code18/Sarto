@@ -6,10 +6,11 @@ import { FotoAnuncio } from "@/componentes/anuncio";
 import { BotoesCaptar } from "@/componentes/captar";
 import { CAMPOS_PESSOA, Formulario, type GrupoDef } from "@/componentes/formulario";
 import { Finalizar, Kanban, SeletorColuna, useColunas } from "@/componentes/quadro";
+import { AbaDossie } from "@/componentes/dossie";
 import { Abas, autoCertidoes, Botao, Busca, Cabecalho, Confirmar, Copiar, cx, estiloBotao, Fita, Gaveta, Itens, Nota, Selo, Tabela, Vazio } from "@/componentes/ui";
 import { useFotos, useParam } from "@/componentes/uso";
 import { apagar, apagarAnexos, guardar, reduzirFoto, conferir } from "@/lib/arquivos";
-import { certidoesPadrao, cobrarCertidoes, comCertidoes } from "@/lib/certidoes";
+import { cobrarCertidoes, comCertidoes, montarDossie, parteDoNegocio } from "@/lib/certidoes";
 import { ETAPAS_CAPTACAO, faltando, TIPOS_IMOVEL } from "@/lib/comercial";
 import { br, hoje, prazo } from "@/lib/datas";
 import { brl, novoId, num, semAcento } from "@/lib/formato";
@@ -17,7 +18,7 @@ import { linkSeguro } from "@/lib/protecao";
 import { abertos, COLUNAS_PADRAO, colunaDoCard, colunasDe } from "@/lib/quadro";
 import { pode, quemPode } from "@/lib/regras";
 import { acao, useSarto } from "@/lib/store";
-import type { Captacao, Parte, Venda } from "@/lib/tipos";
+import type { Captacao, Venda } from "@/lib/tipos";
 
 const nova = (etapa: string): Captacao => ({
   id: novoId(),
@@ -145,7 +146,8 @@ export default function Pagina() {
   const { salvar, remover, avisar, registrar } = acao();
   const p = useParam("c");
   const [ed, setEd] = useState<Captacao | null>(() => dados.captacoes.find((c) => c.id === p) ?? null);
-  const [aba, setAba] = useState<"andamento" | "dados" | "fotos">("andamento");
+  const pAba = useParam("aba");
+  const [aba, setAba] = useState<"andamento" | "dados" | "fotos" | "dossie">(pAba === "dossie" ? "dossie" : "andamento");
   const [apaga, setApaga] = useState(false);
   const [cep, setCep] = useState("");
   const [puxar, setPuxar] = useState(false);
@@ -294,28 +296,13 @@ export default function Pagina() {
     }
   };
 
+  /** Abre o dossiê da captação com o proprietário e o imóvel, já com as certidões a emitir */
   const abrirDossie = () => {
-    if (!ed) return;
-    const ja = dados.dossies.find((d) => d.origem === "captacao" && d.origemId === ed.id);
-    if (ja) return window.location.assign(`/certidoes?d=${ja.id}`);
-    const base: Parte = { id: "", papel: "", tipo: "PF", nome: "", doc: "", nascimento: "", mae: "", matricula: "", inscricao: "" };
-    const dono: Parte = { ...base, id: novoId(), papel: "Proprietário", tipo: ed.proprietario.doc.length > 11 ? "PJ" : "PF", nome: ed.proprietario.nome, doc: ed.proprietario.doc };
-    const im: Parte = { ...base, id: novoId(), papel: "Imóvel", tipo: "IMOVEL", nome: ed.titulo || ed.endereco, matricula: ed.matricula };
-    const id = novoId();
-    salvar("captacoes", ed);
-    salvar("dossies", {
-      id,
-      titulo: ed.titulo || ed.bairro,
-      origem: "captacao",
-      origemId: ed.id,
-      partes: [dono, im],
-      parecer: "",
-      risco: "a_analisar",
-      criadoEm: hoje(),
-      certidoes: [dono, im].flatMap((x) => certidoesPadrao(x.tipo, !!ed.condominioNome).map((tipo) => ({ id: novoId(), parteId: x.id, tipo, status: "pendente" as const }))),
-    });
+    if (!ed || doss) return;
+    const dono = parteDoNegocio("Proprietário", ed.proprietario, novoId());
+    const im = { ...parteDoNegocio("Imóvel", { nome: ed.titulo || ed.endereco }, novoId()), matricula: ed.matricula };
+    salvar("dossies", montarDossie({ titulo: ed.titulo || ed.bairro, origem: "captacao", origemId: ed.id, partes: [dono, im], comCondominio: !!ed.condominioNome }, novoId));
     registrar("Captação", `abriu dossiê de ${ed.titulo || ed.bairro}`);
-    window.location.assign(`/certidoes?d=${id}`);
   };
 
   return (
@@ -462,8 +449,21 @@ export default function Pagina() {
                 { id: "andamento", nome: "Andamento" },
                 { id: "dados", nome: "Dados do imóvel", n: falta.length || undefined },
                 { id: "fotos", nome: "Fotos", n: ed.fotos.length },
+                { id: "dossie", nome: "Dossiê" },
               ]}
             />
+            {aba === "dossie" && (
+              <AbaDossie
+                ds={doss}
+                podeAbrir={!!existe && !!ed.proprietario.nome}
+                aviso={!existe ? "Salve o card antes de abrir o dossiê." : "Preencha o nome do proprietário para abrir o dossiê."}
+                onAbrir={abrirDossie}
+                onLigar={(d) => {
+                  salvar("dossies", { ...d, origem: "captacao", origemId: ed.id });
+                  avisar("Dossiê ligado a esta captação");
+                }}
+              />
+            )}
             {aba === "andamento" && (
               <div className="space-y-6">
                 {ed.finalizada ? (
@@ -506,8 +506,8 @@ export default function Pagina() {
                         {i + 1}. {e.nome}
                       </h3>
                       {e.id === "juridico" && (
-                        <Botao pequeno onClick={abrirDossie} disabled={!ed.proprietario.nome}>
-                          Abrir dossiê de certidões
+                        <Botao pequeno onClick={() => setAba("dossie")} disabled={!existe} title={!existe ? "Salve o card antes" : undefined}>
+                          Dossiê de certidões
                         </Botao>
                       )}
                       {e.id === "autorizacao" && (
@@ -524,7 +524,7 @@ export default function Pagina() {
                       pasta="captdoc"
                       anexos={ed.anexos}
                       onAnexos={(anexos, c) => setEd({ ...ed, anexos, checklist: c })}
-                      auto={{ certidoes: autoCertidoes(cert, doss?.id) }}
+                      auto={{ certidoes: autoCertidoes(cert) }}
                       onMuda={(c) => setEd({ ...ed, checklist: c })}
                     />
                   </div>

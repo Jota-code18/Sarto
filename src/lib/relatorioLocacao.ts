@@ -1,3 +1,4 @@
+import { aluguelVigente } from "./condicoes";
 import { competencia, type Dia, diasEntre, hoje, maisComp } from "./datas";
 import { arred, brl, num } from "./formato";
 import { alertasContrato, intermediacao, situacao, totalCobranca } from "./locacao";
@@ -105,7 +106,8 @@ export function relatorioLocacao(b: Base, r: Regras, comp: string = competencia(
   });
   const atrasadas = b.cobrancas.filter((c) => situacao(c, ref) === "atrasada" && porContrato.get(c.contratoId)?.status !== "encerrado");
   const emAtraso = atrasadas.reduce((a, c) => a + totalCobranca(c), 0);
-  const carteira = ativos.reduce((a, k) => a + k.aluguel, 0);
+  // escalonado: o valor da faixa que vale hoje
+  const carteira = ativos.reduce((a, k) => a + aluguelVigente(k, ref), 0);
   const contratosAtraso = new Set(atrasadas.map((c) => c.contratoId)).size;
   add({
     id: "inadimplencia",

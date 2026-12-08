@@ -1,5 +1,6 @@
 "use client";
 import { ChecklistDocumentos } from "@/componentes/documentos";
+import { AbaDossie } from "@/componentes/dossie";
 import { FinanceiroLigado } from "@/componentes/financeiroLigado";
 import { apagarAnexos } from "@/lib/arquivos";
 import { FileText, Plus, Upload } from "lucide-react";
@@ -29,6 +30,7 @@ import {
   Tabela,
 } from "@/componentes/ui";
 import { useParam } from "@/componentes/uso";
+import { montarDossie, parteDoNegocio } from "@/lib/certidoes";
 import { br, brComp, hoje, lerData, maisMeses, prazo } from "@/lib/datas";
 import { lerCsv } from "@/lib/extrato";
 import { baixarArquivo, brl, csv, lerValor, mascaraDoc, mascaraTel, novoId, num, semAcento } from "@/lib/formato";
@@ -52,10 +54,12 @@ import {
   tipoGarantia,
   valorTaxaAdm,
 } from "@/lib/locacao";
+import { aluguelVigente, comNovoAluguel } from "@/lib/condicoes";
 import { acumulado12, buscarIndice, novoAluguel } from "@/lib/reajuste";
 import { pode } from "@/lib/regras";
 import { acao, useSarto } from "@/lib/store";
 import type { ContaInquilino, ContaTipo, Contrato, Regras } from "@/lib/tipos";
+import { CondicoesEspeciais } from "./condicoes";
 
 const COR = { verde: "ok", amarelo: "alerta", vermelho: "erro" } as const;
 const NOME_COR = { verde: "Em dia", amarelo: "Atenção", vermelho: "Resolver" };
@@ -267,7 +271,8 @@ function Rescisoria({ k }: { k: Contrato }) {
   const { dados, regras } = useSarto();
   const { salvar, avisar, registrar } = acao();
   const [dia, setDia] = useState(hoje());
-  const m = multaRescisoria(k, dia, regras);
+  const [semAviso, setSemAviso] = useState(false);
+  const m = multaRescisoria(k, dia, regras, semAviso);
   const aberta = dados.cobrancas.filter((c) => c.contratoId === k.id && !c.pagoEm).sort((a, b) => b.comp.localeCompare(a.comp))[0];
   const livre = aberta && (!aberta.extra || /^multa rescis/i.test(aberta.extraMotivo));
   return (
@@ -277,9 +282,21 @@ function Rescisoria({ k }: { k: Contrato }) {
         Data da saída
         <input type="date" className="campo mt-1" value={dia} onChange={(e) => setDia(e.target.value)} />
       </label>
+      {!!k.multaSemAviso && (
+        <label className="flex min-h-11 cursor-pointer items-center gap-3 text-[14px]">
+          <input type="checkbox" className="size-[18px] accent-carvao" checked={semAviso} onChange={(e) => setSemAviso(e.target.checked)} />
+          Saiu sem os {k.avisoPrevioDias || 30} dias de aviso (mais {num(k.multaSemAviso)} {k.multaSemAviso === 1 ? "aluguel" : "aluguéis"})
+        </label>
+      )}
       <ListaInfo
         itens={[
           ["Faltam", `${m.faltam} dias (${num(m.mesesFaltam)} meses)`],
+          ...(m.aviso
+            ? ([
+                ["Rescisória", brl(m.rescisoria)],
+                ["Sem aviso prévio", brl(m.aviso)],
+              ] as [string, string][])
+            : []),
           ["Multa", brl(m.valor)],
           ["Fica com a Sarto", `${num(regras.parteSartoRescisoria)}% = ${brl(m.sarto)}`],
           ["Vai ao proprietário", brl(m.proprietario)],
@@ -319,7 +336,9 @@ function Reajuste({ k, onAplicar }: { k: Contrato; onAplicar: (valor: number, da
       setSt("erro");
     }
   };
-  const n = r && novoAluguel(k.aluguel, r.pct);
+  // escalonado: reajusta o valor da faixa que vale na data
+  const base = aluguelVigente(k, data);
+  const n = r && novoAluguel(base, r.pct);
   return (
     <div className="rounded-[var(--radius-cartao)] bg-linho p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -339,7 +358,7 @@ function Reajuste({ k, onAplicar }: { k: Contrato; onAplicar: (valor: number, da
           {!r.completo && <Nota tom="alerta">O índice do mês do reajuste ainda não saiu. Este valor é prévia.</Nota>}
           {r.pct < 0 && <Nota tom="alerta">Índice negativo. O cálculo mantém o aluguel: confirme com a Gabi o que o contrato diz.</Nota>}
           <p className="text-[20px] font-light tabular-nums">
-            {brl(k.aluguel)} → <strong className="font-medium">{brl(n.valor)}</strong>
+            {brl(base)} → <strong className="font-medium">{brl(n.valor)}</strong>
           </p>
           <div className="flex flex-wrap gap-2">
             <Botao
@@ -352,7 +371,7 @@ function Reajuste({ k, onAplicar }: { k: Contrato; onAplicar: (valor: number, da
               Aplicar reajuste
             </Botao>
             <Copiar
-              texto={`Olá, ${k.inquilino.nome.split(" ")[0]}. Conforme o contrato, o aluguel do imóvel ${k.imovel} será reajustado em ${br(data)} pelo ${k.indice} acumulado em 12 meses (${num(n.aplicado, 2)}%), passando de ${brl(k.aluguel)} para ${brl(n.valor)}.`}
+              texto={`Olá, ${k.inquilino.nome.split(" ")[0]}. Conforme o contrato, o aluguel do imóvel ${k.imovel} será reajustado em ${br(data)} pelo ${k.indice} acumulado em 12 meses (${num(n.aplicado, 2)}%), passando de ${brl(base)} para ${brl(n.valor)}.`}
             >
               Copiar aviso ao inquilino
             </Copiar>
@@ -486,7 +505,8 @@ export default function Locacao() {
   const pc = useParam("c");
   const [aberto, setAberto] = useState<string | null>(pc);
   const [ed, setEd] = useState<Contrato | null>(null);
-  const [aba, setAba] = useState<"visao" | "documentos" | "contas" | "dados" | "saida">("visao");
+  const pAba = useParam("aba");
+  const [aba, setAba] = useState<"visao" | "documentos" | "contas" | "dados" | "saida" | "dossie">(pAba === "dossie" ? "dossie" : "visao");
   const [q, setQ] = useState("");
   const [f, setF] = useState<"" | "vermelho" | "amarelo" | "verde">("");
   const [fd, setFd] = useState<"" | "faltando" | "completos">("");
@@ -557,6 +577,8 @@ export default function Locacao() {
     setAba(a);
   };
   const atual = ed ?? ver?.k ?? null;
+  /** O dossiê de certidões do contrato (o mais recente, se houver mais de um) */
+  const dossieDo = (id: string) => dados.dossies.filter((d) => d.origem === "locacao" && d.origemId === id).sort((a, b) => b.criadoEm.localeCompare(a.criadoEm))[0];
   const existe = !!atual && dados.contratos.some((c) => c.id === atual.id);
   const faltam = atual
     ? obrigatoriosVazios(
@@ -906,11 +928,13 @@ export default function Locacao() {
                   ? [
                       { id: "visao", nome: "Visão geral" },
                       { id: "documentos", nome: "Documentos" },
+                      { id: "dossie", nome: "Dossiê" },
                       { id: "dados", nome: "Dados do contrato" },
                     ]
                   : [
                       { id: "visao", nome: "Visão geral" },
                       { id: "documentos", nome: "Documentos" },
+                      { id: "dossie", nome: "Dossiê" },
                       { id: "contas", nome: "Contas do inquilino" },
                       { id: "dados", nome: "Dados do contrato" },
                       { id: "saida", nome: "Saída" },
@@ -965,8 +989,11 @@ export default function Locacao() {
                 <div className="grid gap-6 sm:grid-cols-2">
                   <ListaInfo
                     itens={[
-                      ["Aluguel", brl(atual.aluguel)],
-                      ["Taxa da Sarto", `${num(taxaAdm(atual, regras))}% = ${brl((atual.aluguel * taxaAdm(atual, regras)) / 100)}`],
+                      ["Aluguel", `${brl(aluguelVigente(atual, hoje()))}${atual.faixas?.length ? " (escalonado: veja Condições especiais)" : ""}`],
+                      [
+                        "Taxa da Sarto",
+                        `${num(taxaAdm({ ...atual, aluguel: aluguelVigente(atual, hoje()) }, regras))}% = ${brl((aluguelVigente(atual, hoje()) * taxaAdm({ ...atual, aluguel: aluguelVigente(atual, hoje()) }, regras)) / 100)}`,
+                      ],
                       ["Vencimento", `dia ${atual.diaVencimento}, ${atual.pagamento === "antecipado" ? "antecipado" : "vencido"}`],
                       [
                         "Repasse",
@@ -1046,10 +1073,10 @@ export default function Locacao() {
                   <Reajuste
                     k={atual}
                     onAplicar={(aluguel, ultimoReajuste) => {
-                      const n = { ...atual, aluguel, ultimoReajuste };
+                      const n = { ...comNovoAluguel(atual, aluguel, ultimoReajuste), ultimoReajuste };
                       salvar("contratos", n);
                       setEd(n);
-                      registrar("Locação", `reajustou ${atual.imovel} de ${brl(atual.aluguel)} para ${brl(aluguel)}`);
+                      registrar("Locação", `reajustou ${atual.imovel} de ${brl(aluguelVigente(atual, ultimoReajuste))} para ${brl(aluguel)}`);
                       avisar("Reajuste aplicado. Vale para as próximas cobranças.");
                     }}
                   />
@@ -1091,8 +1118,30 @@ export default function Locacao() {
               ) : (
                 <Nota>Salve o contrato antes de anexar os documentos.</Nota>
               ))}
+            {aba === "dossie" && (
+              <AbaDossie
+                ds={dossieDo(atual.id)}
+                podeAbrir={existe && !!atual.inquilino.nome}
+                aviso={!existe ? "Salve o contrato antes de abrir o dossiê." : "Preencha o nome do inquilino para abrir o dossiê."}
+                onAbrir={() => {
+                  const partes = [parteDoNegocio("Inquilino", atual.inquilino, novoId())];
+                  if (atual.fiador?.nome) partes.push(parteDoNegocio("Fiador", atual.fiador, novoId()));
+                  salvar("dossies", montarDossie({ titulo: `Locação ${atual.codigo}: ${atual.inquilino.nome}`, origem: "locacao", origemId: atual.id, partes }, novoId));
+                  registrar("Jurídico", `abriu o dossiê do contrato ${atual.codigo}`);
+                }}
+                onLigar={(d) => {
+                  salvar("dossies", { ...d, origem: "locacao", origemId: atual.id });
+                  avisar("Dossiê ligado a este contrato");
+                }}
+              />
+            )}
             {aba === "contas" && (existe ? <Contas k={atual} /> : <Nota>Salve o contrato antes de controlar as contas.</Nota>)}
-            {aba === "dados" && <Formulario grupos={GRUPOS} valor={atual} onMuda={setEd} />}
+            {aba === "dados" && (
+              <div className="space-y-6">
+                <Formulario grupos={GRUPOS} valor={atual} onMuda={setEd} />
+                {!intermediacao(atual) && <CondicoesEspeciais k={atual} onMuda={setEd} />}
+              </div>
+            )}
             {aba === "saida" && (
               <div className="space-y-4">
                 {atual.status === "ativo" && (
