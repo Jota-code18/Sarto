@@ -262,7 +262,7 @@ export default function FunilContrato() {
           regra: "O painel marca este item quando os documentos das partes e do imóvel estão completos aqui (ou o card tem o link de uma pasta do Drive).",
         },
         parecer: {
-          texto: parecer ? (parecer.aceita ? `Aceita por ${parecer.por}` : `Recusada por ${parecer.por}`) : "Esperando o parecer do jurídico",
+          texto: parecer ? (parecer.aceita ? `Aceita por ${parecer.por}` : `Recusada por ${parecer.por}`) : "Parecer do jurídico pendente",
           regra: `O jurídico (${quemPode("parecer")}) aceita ou recusa a documentação no card.`,
         },
         certidoes: autoCertidoes(cert),

@@ -401,7 +401,7 @@ function Conteudo({ p }: { p: URLSearchParams }) {
             <p className="mt-2 text-[11px] text-cinza">
               {ds.revisao
                 ? `${{ a_analisar: "A analisar", liberado: "Liberado", com_ressalva: "Com ressalva", travado: "Travado" }[ds.risco]} por ${ds.revisao.por} em ${brHora(ds.revisao.em)}`
-                : "Aguardando a Gabi"}
+                : "Parecer pendente com a Gabi"}
             </p>
           </section>
           <Pe />

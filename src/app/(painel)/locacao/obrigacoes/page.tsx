@@ -99,7 +99,7 @@ export default function Obrigacoes() {
           nome="Taxas da Sarto"
         />
         <Numero valor={donos.length} nome="Proprietários" />
-        <Numero valor={faltas.length} nome="Contratos com dado faltando" />
+        <Numero valor={faltas.length} nome="Contratos com dado pendente" />
       </Numeros>
       {faltas.length > 0 && (
         <div className="mb-5">

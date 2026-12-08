@@ -30,7 +30,7 @@ export default function Certidoes() {
         <Numero valor={sit("pendente").length + sit("solicitada").length} nome="A emitir" />
         <Numero valor={todas.filter((x) => x.c.status === "emitida" && !x.c.conferida).length} nome="Sem conferência" />
         <Numero valor={todas.filter((x) => x.c.resultado === "positiva").length} nome="Positivas" />
-        <Numero valor={renovar.length} nome="Vencidas ou vencendo" />
+        <Numero valor={renovar.length} nome="Vencidas ou a vencer" />
       </Numeros>
 
       <div className="grid gap-6 lg:grid-cols-[1.4fr_1fr]">

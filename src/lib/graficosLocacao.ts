@@ -121,7 +121,7 @@ export function graficosLocacao(b: Base, r: Regras, comp: string = competencia(h
     fatias: [
       { id: "no_prazo", nome: "Pagos no prazo", tom: "ok", linhas: reps.filter((x) => x.status === "pago" && x.pagoEm && x.pagoEm <= x.previsto).map(linhaRep) },
       { id: "atrasados", nome: "Pagos com atraso", tom: "atencao", linhas: reps.filter((x) => x.status === "pago" && (!x.pagoEm || x.pagoEm > x.previsto)).map(linhaRep) },
-      { id: "aprovar", nome: "Esperando aprovação", tom: "neutro", linhas: reps.filter((x) => x.status === "calculado").map(linhaRep) },
+      { id: "aprovar", nome: "Aprovação pendente", tom: "neutro", linhas: reps.filter((x) => x.status === "calculado").map(linhaRep) },
       { id: "enviar", nome: "Aprovados, a enviar", tom: "neutro", linhas: reps.filter((x) => x.status === "aprovado").map(linhaRep) },
       {
         id: "sem",
@@ -165,7 +165,7 @@ export function graficosLocacao(b: Base, r: Regras, comp: string = competencia(h
       { id: "fim", nome: "Terminam em até 90 dias", tom: "atencao", linhas: ativos.filter(fim90).map(linhaK) },
       { id: "reajuste", nome: "Reajuste atrasado", tom: "fora", linhas: ativos.filter((x) => tem(x, "reajuste", true)).map(linhaK) },
       { id: "seguro", nome: "Sem seguro em dia", tom: "fora", linhas: ativos.filter(semSeguro).map(linhaK) },
-      { id: "garantia", nome: "Garantia vencendo", tom: "atencao", linhas: ativos.filter((x) => tem(x, "garantia")).map(linhaK) },
+      { id: "garantia", nome: "Garantia a vencer", tom: "atencao", linhas: ativos.filter((x) => tem(x, "garantia")).map(linhaK) },
     ],
   };
   const faixa = (min: number, max: number) => ativos.filter((x) => aluguelVigente(x, ref) >= min && aluguelVigente(x, ref) < max).map(linhaK);

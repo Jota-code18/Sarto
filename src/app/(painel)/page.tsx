@@ -118,7 +118,7 @@ export default function Inicio() {
           </h2>
           <Costura className="my-3" />
           {pend.length === 0 ? (
-            <Vazio>Nada esperando você agora.</Vazio>
+            <Vazio>Nada pendente com você agora.</Vazio>
           ) : (
             <ul className="divide-y divide-linha">
               {pend.slice(0, 14).map((p) => (

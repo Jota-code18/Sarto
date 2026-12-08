@@ -656,7 +656,7 @@ export default function Locacao() {
           "Seguro",
           "Situação",
           "Alertas",
-          "Documentos faltando",
+          "Documentos pendentes",
         ],
         ...lista.map(({ k, al, cor, docs }) => [
           k.codigo,
@@ -713,7 +713,7 @@ export default function Locacao() {
             )}
             nome="Honorários"
           />
-          <Numero valor={vivos.filter((l) => l.docs.faltam > 0).length} nome="Com documento faltando" />
+          <Numero valor={vivos.filter((l) => l.docs.faltam > 0).length} nome="Com documento pendente" />
         </Numeros>
       ) : (
         <Numeros>
@@ -736,7 +736,7 @@ export default function Locacao() {
           <Numero valor={vivos.filter((l) => l.cor === "vermelho").length} nome="Para resolver" />
           <Numero valor={vivos.filter((l) => l.al.some((a) => a.tipo === "reajuste")).length} nome="Reajuste em 45 dias" />
           <Numero valor={vivos.filter((l) => l.al.some((a) => a.tipo === "seguro" || a.tipo === "garantia" || a.tipo === "fim")).length} nome="Seguro, garantia ou fim" />
-          <Numero valor={vivos.filter((l) => l.docs.faltam > 0).length} nome="Com documento faltando" />
+          <Numero valor={vivos.filter((l) => l.docs.faltam > 0).length} nome="Com documento pendente" />
           {caucoes > 0 && <Numero valor={brl(caucoes, false)} nome="Cauções a devolver" nota="dinheiro dos inquilinos, não é receita" />}
         </Numeros>
       )}
@@ -761,7 +761,7 @@ export default function Locacao() {
           onMuda={setFd}
           opcoes={[
             { id: "", nome: "Todos" },
-            { id: "faltando", nome: "Com documento faltando" },
+            { id: "faltando", nome: "Com documento pendente" },
             { id: "completos", nome: "Documentação completa" },
           ]}
         />

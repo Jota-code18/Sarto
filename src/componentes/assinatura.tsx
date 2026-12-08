@@ -19,7 +19,7 @@ const lerConfig = () => {
 };
 
 const SITUACAO: Record<Assinatura["status"], [string, "ok" | "alerta" | "erro"]> = {
-  enviado: ["Aguardando assinaturas", "alerta"],
+  enviado: ["Assinaturas pendentes", "alerta"],
   assinado: ["Assinado por todos", "ok"],
   cancelado: ["Cancelado ou recusado", "erro"],
 };

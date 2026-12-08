@@ -97,7 +97,7 @@ export function PainelVendas({ fase }: { fase: "pos" | "contrato" }) {
       regra: "O painel marca este item quando o card tem o link da pasta do Drive.",
     },
     parecer: {
-      texto: parecer ? (parecer.aceita ? `Aceita por ${parecer.por}` : `Recusada por ${parecer.por}`) : "Esperando o parecer do jurídico",
+      texto: parecer ? (parecer.aceita ? `Aceita por ${parecer.por}` : `Recusada por ${parecer.por}`) : "Parecer do jurídico pendente",
       regra: `O jurídico (${quemPode("parecer")}) aceita ou recusa a documentação no card.`,
     },
   };
@@ -271,7 +271,7 @@ export function PainelVendas({ fase }: { fase: "pos" | "contrato" }) {
           )}
           nome="Comissão a lançar"
         />
-        <Numero valor={dados.vendas.filter((v) => prazoPix(v, regras)).length} nome="Esperando Pix" nota={`prazo de ${regras.prazoPixHoras}h`} />
+        <Numero valor={dados.vendas.filter((v) => prazoPix(v, regras)).length} nome="Pix pendente" nota={`prazo de ${regras.prazoPixHoras}h`} />
       </Numeros>
 
       {abertas.length === 0 && (
