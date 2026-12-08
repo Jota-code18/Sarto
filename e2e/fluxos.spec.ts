@@ -225,10 +225,11 @@ test.describe("certidões no checklist", () => {
     await page.getByRole("button", { name: "Consultas e certidões" }).click();
     await expect(page.getByRole("tab", { name: "Dossiê" })).toHaveAttribute("aria-selected", "true");
     await page.getByRole("button", { name: "Abrir dossiê" }).click();
-    await expect(page.getByText(/: a emitir$/).first()).toBeVisible();
+    await expect(page.getByRole("button", { name: /A emitir$/ }).first()).toBeVisible();
     await expect(page).toHaveURL(/\/locacao\/contratacao/);
     await page.getByRole("tab", { name: "Proposta" }).click();
     await expect(page.getByText(/^0 de \d+ em dia$/)).toBeVisible();
+    await expect(page.getByText(/: a emitir$/).first()).toBeVisible();
     await expect(page.getByRole("link", { name: "Ver e anexar as certidões" })).toHaveCount(0);
   });
   test("a tela Certidões do jurídico é só consulta e leva ao card", async ({ page }) => {
@@ -270,7 +271,7 @@ test.describe("cadastro", () => {
     await page.getByRole("tab", { name: "Dossiê" }).click();
     await page.getByRole("button", { name: "Abrir dossiê" }).click();
     await page
-      .getByText(/: a emitir$/)
+      .getByRole("button", { name: /A emitir$/ })
       .first()
       .click();
     await page

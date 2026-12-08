@@ -569,7 +569,9 @@ export function GavetaDossie({ ds, onFecha, leitura, onde }: { ds: Dossie; onFec
  * partes do negócio. Um dossiê avulso antigo pode ser ligado aqui.
  */
 export function AbaDossie({ ds, podeAbrir, aviso, onAbrir, onLigar }: { ds?: Dossie; podeAbrir: boolean; aviso?: string; onAbrir: () => void; onLigar: (d: Dossie) => void }) {
-  const avulsos = useSarto((s) => s.dados.dossies.filter((d) => d.origem === "avulso"));
+  // o seletor devolve a lista do store (estável); filtrar dentro dele criaria uma lista nova a cada leitura
+  const dossies = useSarto((s) => s.dados.dossies);
+  const avulsos = dossies.filter((d) => d.origem === "avulso");
   const [ligar, setLigar] = useState("");
   if (ds) return <PainelDossie ds={ds} />;
   return (
