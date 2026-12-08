@@ -431,6 +431,13 @@ interface FichaLocacao {
   avisoPrevioDias?: number;
   rescisoriaModo?: "pct_restante" | "alugueis";
   rescisoriaValor?: number;
+  /** contrato atípico: as condições especiais vão para o contrato ao ativar */
+  indice?: "IGP-M" | "IPCA" | "INPC";
+  carencia?: number[];
+  faixas?: FaixaAluguel[];
+  primeiroReajuste?: Dia;
+  indiceSubstituto?: "IGP-M" | "IPCA" | "INPC";
+  multaSemAviso?: number;
   /** pintura e limpeza na devolução, como o contrato pedir */
   entrega?: string;
   clausulas?: string;

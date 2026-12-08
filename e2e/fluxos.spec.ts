@@ -912,6 +912,7 @@ test.describe("funil de contrato de locação", () => {
         drive: "https://drive.google.com/drive/folders/teste",
         driveEm: f,
         pareceres: [{ ...f, por: "Gabi", aceita: true, obs: "" }],
+        ficha: { inicio: "2026-11-01", meses: 36, pagamento: "antecipado", indice: "IGP-M" },
         obs: "",
         criadoEm: "2026-11-20",
       });
@@ -974,6 +975,16 @@ test.describe("funil de contrato de locação", () => {
     g = page.getByRole("dialog");
     await expect(g.getByRole("checkbox", { name: "Termo de entrega de chaves assinado na entrega" })).toBeDisabled();
     await expect(g.getByText(/^Travado: as chaves só saem/)).toBeVisible();
+    // contrato atípico: as condições especiais entram no card e vão para o contrato ao ativar
+    await g.getByText("Condições especiais").click();
+    await g.getByLabel("Carência (nº dos aluguéis sem cobrança)").fill("2");
+    await g.getByLabel("Carência (nº dos aluguéis sem cobrança)").blur();
+    await g.getByRole("button", { name: "Faixa" }).click();
+    await g.getByLabel("Faixa 1: a partir do aluguel nº").fill("13");
+    await g.locator("#faixa-valor-0").fill("3500");
+    await g.locator("#faixa-valor-0").blur();
+    await expect(g.getByRole("listitem").filter({ hasText: /^Aluguel nº 2de/ })).toContainText("carência");
+    await expect(g.getByRole("listitem").filter({ hasText: /^Aluguéis nº 13 a 36/ })).toContainText("3.500");
     await g.getByRole("button", { name: "Ativar contrato" }).click();
     await expect(page.getByRole("button", { name: /Casa assinada/ })).toHaveCount(0);
 
@@ -986,6 +997,11 @@ test.describe("funil de contrato de locação", () => {
     await expect(g.getByRole("checkbox", { name: "Chaves entregues" })).toBeDisabled();
     await g.getByRole("checkbox", { name: "Vistoria de entrada com laudo" }).check();
     await expect(g.getByRole("checkbox", { name: "Chaves entregues" })).toBeEnabled();
+    await g.getByRole("tab", { name: "Dados do contrato" }).click();
+    await expect(g.getByLabel("Carência (nº dos aluguéis sem cobrança)")).toHaveValue("2");
+    await expect(g.getByLabel("Faixa 1: a partir do aluguel nº")).toHaveValue("13");
+    await expect(g.getByRole("listitem").filter({ hasText: /^Aluguéis nº 13 a 36/ })).toContainText("3.500");
+    await expect(g.getByLabel("Índice de reajuste")).toHaveValue("IGP-M");
 
     // documentos no painel: o que está ok e o que falta; o RG do dono fica ligado a ele
     await g.getByRole("tab", { name: "Documentos" }).click();

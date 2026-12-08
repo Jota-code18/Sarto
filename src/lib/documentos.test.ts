@@ -1,3 +1,4 @@
+import { brl } from "./formato";
 import { describe, expect, it } from "vitest";
 import { checklistDoCard, encerraContrato, etapasDa, faltaParaContrato, NOMES_OPERACAO, textoFicha } from "./contratacao";
 import { maisDiasUteis } from "./datas";
@@ -273,5 +274,16 @@ describe("funil de contrato por operação e ficha-resumo", () => {
     expect(t).toContain("antecipado (1º aluguel na assinatura)");
     expect(t).toContain("Móveis: a combinar");
     expect(t).toContain("Ocupantes: a combinar");
+    expect(t).toContain("Reajuste anual pelo IPCA");
+    expect(t).not.toContain("Condições especiais");
+  });
+  it("a ficha leva as condições especiais do contrato atípico", () => {
+    const t = textoFicha(card({ ficha: { indice: "IGP-M", carencia: [2], faixas: [{ aPartirDoMes: 13, aluguel: 1200 }] } }));
+    expect(t).toContain("Reajuste anual pelo IGP-M");
+    expect(t).toContain(`Condições especiais:
+- Carência: aluguel nº 2
+- Aluguel escalonado: a partir do nº 13, ${brl(1200)}`);
+    // fora da locação nova (renovação, aditivo, distrato), as condições não entram
+    expect(textoFicha(card({ operacao: "aditivo", ficha: { carencia: [2] } }))).not.toContain("Condições especiais");
   });
 });

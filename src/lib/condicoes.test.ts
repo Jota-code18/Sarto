@@ -1,5 +1,17 @@
+import { brl } from "./formato";
 import { describe, expect, it } from "vitest";
-import { aluguelDaComp, aluguelVigente, alugueisRestantes, comNovoAluguel, cronograma, lerCarencia, numeroDoAluguel, primeiraCompPaga } from "./condicoes";
+import {
+  aluguelDaComp,
+  aluguelVigente,
+  alugueisRestantes,
+  comNovoAluguel,
+  condicoesDe,
+  cronograma,
+  lerCarencia,
+  numeroDoAluguel,
+  primeiraCompPaga,
+  textoCondicoes,
+} from "./condicoes";
 import { k } from "./locacao.fixture";
 import { alertasContrato, calcularRepasse, gerarCobrancas, multaRescisoria, proximoReajuste, renovar } from "./locacao";
 import { REGRAS } from "./regras";
@@ -112,5 +124,49 @@ describe("contrato atípico: multa, reajuste e avisos", () => {
     expect(lerCarencia("2")).toEqual([2]);
     expect(lerCarencia("2 a 4, 7")).toEqual([2, 3, 4, 7]);
     expect(lerCarencia("x, 0, -1")).toEqual([]);
+  });
+});
+
+describe("condições especiais na ficha do card", () => {
+  it("leva ao contrato só o que foi preenchido", () => {
+    expect(condicoesDe({})).toEqual({});
+    expect(condicoesDe({ carencia: [], faixas: [], avisoPrevioDias: 0, multaSemAviso: 0 })).toEqual({});
+    const fx = {
+      carencia: [2],
+      faixas: [{ aPartirDoMes: 13, aluguel: 1200 }],
+      primeiroReajuste: "2029-01-01",
+      indiceSubstituto: "IPCA" as const,
+      avisoPrevioDias: 30,
+      multaSemAviso: 1,
+    };
+    const c = condicoesDe(fx);
+    expect(c).toEqual(fx);
+    // cópia: mudar a ficha depois não mexe no contrato
+    fx.faixas[0].aluguel = 9;
+    fx.carencia.push(3);
+    expect(c.faixas?.[0].aluguel).toBe(1200);
+    expect(c.carencia).toEqual([2]);
+  });
+  it("vira frases na ficha do jurídico", () => {
+    expect(textoCondicoes({})).toEqual([]);
+    expect(
+      textoCondicoes({
+        carencia: [2, 3],
+        faixas: [
+          { aPartirDoMes: 25, aluguel: 1500 },
+          { aPartirDoMes: 13, aluguel: 1200 },
+        ],
+        primeiroReajuste: "2029-01-01",
+        indiceSubstituto: "IPCA",
+        multaSemAviso: 2,
+      }),
+    ).toEqual([
+      "Carência: aluguel nº 2, 3",
+      `Aluguel escalonado: a partir do nº 13, ${brl(1200)}; a partir do nº 25, ${brl(1500)}`,
+      "Primeiro reajuste em 01/01/2029",
+      "Índice substituto: IPCA",
+      "Sem aviso prévio: multa de 2 aluguéis",
+    ]);
+    expect(textoCondicoes({ multaSemAviso: 1 })).toEqual(["Sem aviso prévio: multa de 1 aluguel"]);
   });
 });

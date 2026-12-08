@@ -3,23 +3,28 @@ import { Plus, X } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { CampoNumero, Dinheiro } from "@/componentes/formulario";
 import { Botao, estiloBotao } from "@/componentes/ui";
-import { cronograma, lerCarencia, temCondicoes } from "@/lib/condicoes";
+import { type Condicoes, cronograma, lerCarencia, temCondicoes } from "@/lib/condicoes";
 import { br, maisMeses } from "@/lib/datas";
 import { brl } from "@/lib/formato";
 import type { Contrato, FaixaAluguel } from "@/lib/tipos";
 
 const INDICES = ["IGP-M", "IPCA", "INPC"] as const;
 
+/** O que o bloco lê: as condições e o que o cronograma precisa (início, pagamento, aluguel e fim) */
+type Base = Condicoes & Pick<Contrato, "inicio" | "fim" | "pagamento" | "aluguel" | "indice">;
+
 /**
  * Contrato atípico num bloco só: carência, aluguel escalonado, reajuste adiado, índice substituto e
  * multa de quem sai sem aviso. A cobrança, o repasse, a multa rescisória e os alertas leem daqui.
+ * Serve ao contrato e ao card do funil (que leva as condições ao contrato quando ele é ativado);
+ * semAviso tira o campo de aviso prévio quando a tela já tem o seu.
  */
-export function CondicoesEspeciais({ k, onMuda }: { k: Contrato; onMuda: (n: Contrato) => void }) {
+export function CondicoesEspeciais({ k, onMuda, semAviso }: { k: Base; onMuda: (m: Condicoes) => void; semAviso?: boolean }) {
   const ids = { carencia: useId(), reajuste: useId(), substituto: useId(), aviso: useId(), multa: useId() };
   const [carencia, setCarencia] = useState((k.carencia ?? []).join(", "));
   useEffect(() => setCarencia((k.carencia ?? []).join(", ")), [k.carencia]);
   const faixas = k.faixas ?? [];
-  const mudarFaixas = (fs: FaixaAluguel[]) => onMuda({ ...k, faixas: fs.length ? fs : undefined });
+  const mudarFaixas = (fs: FaixaAluguel[]) => onMuda({ faixas: fs.length ? fs : undefined });
   const linhas = cronograma(k);
   const aberto = temCondicoes(k) || !!k.indiceSubstituto || !!k.multaSemAviso;
 
@@ -42,7 +47,7 @@ export function CondicoesEspeciais({ k, onMuda }: { k: Contrato; onMuda: (n: Con
               onChange={(e) => setCarencia(e.target.value)}
               onBlur={() => {
                 const c = lerCarencia(carencia);
-                onMuda({ ...k, carencia: c.length ? c : undefined });
+                onMuda({ carencia: c.length ? c : undefined });
               }}
             />
             <p className="mt-1 text-[12px] text-cinza">Só o aluguel fica de fora. Condomínio, IPTU e contas continuam.</p>
@@ -51,13 +56,7 @@ export function CondicoesEspeciais({ k, onMuda }: { k: Contrato; onMuda: (n: Con
             <label htmlFor={ids.reajuste} className="mb-1 block text-[12px] font-medium">
               Primeiro reajuste em
             </label>
-            <input
-              id={ids.reajuste}
-              type="date"
-              className="campo"
-              value={k.primeiroReajuste ?? ""}
-              onChange={(e) => onMuda({ ...k, primeiroReajuste: e.target.value || undefined })}
-            />
+            <input id={ids.reajuste} type="date" className="campo" value={k.primeiroReajuste ?? ""} onChange={(e) => onMuda({ primeiroReajuste: e.target.value || undefined })} />
             <p className="mt-1 text-[12px] text-cinza">Antes dessa data o painel não pede reajuste. Depois, anual pelo {k.indice}.</p>
           </div>
         </div>
@@ -112,7 +111,7 @@ export function CondicoesEspeciais({ k, onMuda }: { k: Contrato; onMuda: (n: Con
               id={ids.substituto}
               className="campo"
               value={k.indiceSubstituto ?? ""}
-              onChange={(e) => onMuda({ ...k, indiceSubstituto: (e.target.value || undefined) as Contrato["indiceSubstituto"] })}
+              onChange={(e) => onMuda({ indiceSubstituto: (e.target.value || undefined) as Condicoes["indiceSubstituto"] })}
             >
               <option value="">Nenhum</option>
               {INDICES.filter((x) => x !== k.indice).map((x) => (
@@ -122,18 +121,15 @@ export function CondicoesEspeciais({ k, onMuda }: { k: Contrato; onMuda: (n: Con
               ))}
             </select>
           </div>
-          <div>
-            <span className="mb-1 block text-[12px] font-medium">Aviso prévio para sair (dias)</span>
-            <CampoNumero id={ids.aviso} rotulo="Aviso prévio para sair (dias)" valor={k.avisoPrevioDias ?? 0} onMuda={(v) => onMuda({ ...k, avisoPrevioDias: v || undefined })} />
-          </div>
+          {!semAviso && (
+            <div>
+              <span className="mb-1 block text-[12px] font-medium">Aviso prévio para sair (dias)</span>
+              <CampoNumero id={ids.aviso} rotulo="Aviso prévio para sair (dias)" valor={k.avisoPrevioDias ?? 0} onMuda={(v) => onMuda({ avisoPrevioDias: v || undefined })} />
+            </div>
+          )}
           <div>
             <span className="mb-1 block text-[12px] font-medium">Sem aviso: multa em aluguéis</span>
-            <CampoNumero
-              id={ids.multa}
-              rotulo="Multa de quem sai sem aviso, em aluguéis"
-              valor={k.multaSemAviso ?? 0}
-              onMuda={(v) => onMuda({ ...k, multaSemAviso: v || undefined })}
-            />
+            <CampoNumero id={ids.multa} rotulo="Multa de quem sai sem aviso, em aluguéis" valor={k.multaSemAviso ?? 0} onMuda={(v) => onMuda({ multaSemAviso: v || undefined })} />
           </div>
         </div>
 

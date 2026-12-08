@@ -59,7 +59,7 @@ import { acumulado12, buscarIndice, novoAluguel } from "@/lib/reajuste";
 import { pode } from "@/lib/regras";
 import { acao, useSarto } from "@/lib/store";
 import type { ContaInquilino, ContaTipo, Contrato, Regras } from "@/lib/tipos";
-import { CondicoesEspeciais } from "./condicoes";
+import { CondicoesEspeciais } from "@/componentes/condicoes";
 
 const COR = { verde: "ok", amarelo: "alerta", vermelho: "erro" } as const;
 const NOME_COR = { verde: "Em dia", amarelo: "Atenção", vermelho: "Resolver" };
@@ -1139,7 +1139,7 @@ export default function Locacao() {
             {aba === "dados" && (
               <div className="space-y-6">
                 <Formulario grupos={GRUPOS} valor={atual} onMuda={setEd} />
-                {!intermediacao(atual) && <CondicoesEspeciais k={atual} onMuda={setEd} />}
+                {!intermediacao(atual) && <CondicoesEspeciais k={atual} onMuda={(m) => setEd({ ...atual, ...m })} />}
               </div>
             )}
             {aba === "saida" && (

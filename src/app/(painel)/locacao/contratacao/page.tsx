@@ -4,12 +4,14 @@ import Link from "next/link";
 import { useState } from "react";
 import { EnvioClickSign } from "@/componentes/assinatura";
 import { AbaDossie } from "@/componentes/dossie";
+import { CondicoesEspeciais } from "@/componentes/condicoes";
 import { FimDoContrato, Pareceres, PastaDrive } from "@/componentes/contrato";
 import { ChecklistDocumentos } from "@/componentes/documentos";
 import { CAMPOS_PESSOA, Formulario, type GrupoDef } from "@/componentes/formulario";
 import { Kanban, SeletorColuna, useColunas } from "@/componentes/quadro";
 import { Abas, autoCertidoes, Botao, Cabecalho, Confirmar, Copiar, Fita, Gaveta, type ItemAuto, Itens, Nota, Selo, Vazio } from "@/componentes/ui";
 import { useParam } from "@/componentes/uso";
+import { condicoesDe } from "@/lib/condicoes";
 import { comAssinaturas } from "@/lib/assinaturas";
 import { cobrarCertidoes, comCertidoes, montarDossie, parteDoNegocio } from "@/lib/certidoes";
 import {
@@ -99,6 +101,7 @@ const FICHA: GrupoDef[] = [
         ],
         se: nova,
       },
+      { k: "ficha.indice", nome: "Índice de reajuste", tipo: "opcoes", col: 2, opcoes: ["IPCA", "IGP-M", "INPC"], se: nova },
       { k: "ficha.condominio", nome: "Condomínio", tipo: "dinheiro", col: 2, se: nova },
       { k: "ficha.iptuMensal", nome: "IPTU por mês", tipo: "dinheiro", col: 2, se: nova },
       {
@@ -344,7 +347,7 @@ export default function FunilContrato() {
       repasseModo: "dias_uteis",
       inicio,
       fim: maisMeses(inicio, fx.meses || 30),
-      indice: "IPCA",
+      indice: fx.indice ?? "IPCA",
       ultimoReajuste: inicio,
       garantia: ed.garantia,
       garantiaTipo: fx.garantiaTipo,
@@ -358,6 +361,8 @@ export default function FunilContrato() {
       jurosMes: regras.jurosPadrao,
       rescisoriaModo: fx.rescisoriaModo ?? "pct_restante",
       rescisoriaValor: fx.rescisoriaValor,
+      // contrato atípico: carência, faixas, reajuste adiado, aviso prévio e multa sem aviso vêm da ficha
+      ...condicoesDe(fx),
       mobiliado: fx.mobiliado,
       moveis: fx.moveis,
       adm: { renovaAuto: true },
@@ -617,6 +622,20 @@ export default function FunilContrato() {
                 )}
               </div>
               <Formulario grupos={FICHA} valor={ed} onMuda={setEd} />
+              {op === "nova" && (
+                <CondicoesEspeciais
+                  semAviso
+                  k={{
+                    ...ed.ficha,
+                    inicio: ed.ficha?.inicio ?? "",
+                    fim: ed.ficha?.inicio ? maisMeses(ed.ficha.inicio, ed.ficha.meses || 30) : "",
+                    pagamento: ed.ficha?.pagamento ?? "vencido",
+                    aluguel: ed.aluguel,
+                    indice: ed.ficha?.indice ?? "IPCA",
+                  }}
+                  onMuda={(m) => setEd({ ...ed, ficha: { ...ed.ficha, ...m } })}
+                />
+              )}
               <div className="flex flex-wrap gap-2">
                 <Botao pequeno tom="cheio" disabled={!existe || !ed.imovel} title={!existe ? "Salve o card antes" : undefined} onClick={encaminhar}>
                   Encaminhar ao jurídico
