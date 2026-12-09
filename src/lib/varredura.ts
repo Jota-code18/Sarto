@@ -30,6 +30,8 @@ export interface PedidoBusca {
   quartos?: number;
   areaMin?: number;
   areaMax?: number;
+  /** até quantos anúncios por portal; o servidor confere com o que o plano permite */
+  limite?: number;
 }
 
 const valor = (x: unknown, teto = 1e9) => (typeof x === "number" && Number.isFinite(x) && x > 0 ? Math.min(Math.round(x), teto) : undefined);
@@ -54,6 +56,7 @@ export function lerPedido(x: unknown): PedidoBusca | null {
   const quartos = valor(o.quartos, 4);
   const areaMin = valor(o.areaMin, 1e6);
   const areaMax = valor(o.areaMax, 1e6);
+  const limite = valor(o.limite, 1e5);
   return {
     negocio: o.negocio,
     ...(portais.length ? { portais } : {}),
@@ -65,6 +68,7 @@ export function lerPedido(x: unknown): PedidoBusca | null {
     ...(quartos ? { quartos } : {}),
     ...(areaMin ? { areaMin } : {}),
     ...(areaMax && (!areaMin || areaMax >= areaMin) ? { areaMax } : {}),
+    ...(limite ? { limite } : {}),
   };
 }
 
@@ -348,6 +352,8 @@ export function mesclar(atuais: Anuncio[], brutos: Bruto[], cidade: string, ref:
       primeiraVez: a.primeiraVez,
       rodada: a.rodada,
       vistoEm: ref,
+      // voltou ao ar
+      saiuEm: undefined,
       status: a.status,
       obs: a.obs,
     });
@@ -490,6 +496,8 @@ export function montarGrupos(anuncios: Anuncio[], carteira: ImovelSite[], r: Reg
       if (baixou) motivos.push(`baixou ${brl(baixou, false)}`);
       if (parado >= 90) motivos.push(`parado há ${parado} dias`);
       if (g.length > 1) motivos.push(`em ${g.length} anúncios`);
+      const saiu = g.every((a) => a.saiuEm) ? g.map((a) => a.saiuEm as Dia).sort()[g.length - 1] : "";
+      if (saiu) motivos.push(`saiu do ar em ${saiu.slice(8, 10)}/${saiu.slice(5, 7)}`);
       const peso = (particular ? 4 : 0) + (parado >= 90 ? 2 : 0) + (baixou ? 2 : 0) + (g.length > 1 ? 1 : 0);
       return {
         id: p.id,

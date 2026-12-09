@@ -168,6 +168,8 @@ export interface Anuncio {
   /** a varredura (rodada da Apify) que trouxe o anúncio pela primeira vez */
   rodada?: string;
   vistoEm: Dia;
+  /** não veio na última varredura que trouxe o portal inteiro */
+  saiuEm?: Dia;
   status: "abordar" | "contatado" | "captado" | "descartado";
   obs: string;
 }

@@ -10,7 +10,7 @@ export async function GET(req: Request) {
   if (segredo && req.headers.get("authorization") !== `Bearer ${segredo}`) return new Response(null, { status: 401 });
   if (!process.env.APIFY_TOKEN) return new Response(null, { status: 204 });
   try {
-    await iniciar(24 * 6);
+    await iniciar();
     return new Response(null, { status: 204 });
   } catch {
     return new Response(null, { status: 502 });

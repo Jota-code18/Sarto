@@ -38,6 +38,8 @@ export default defineConfig({
         APIFY_TOKEN: "simulado",
         PAINEL_SENHA: "senha-de-teste",
         CRON_SECRET: "segredo-de-teste",
+        // modo aberto: os três portais, toda semana
+        APIFY_TETO_MES: "199",
         CANALPRO_ROBO_TOKEN: "robo-de-teste-com-mais-de-24-letras", // gitleaks:allow
       },
     },

@@ -1,0 +1,144 @@
+import { centavos, custoDaBusca, PRECO_APIFY, precoAnuncio, reservaDaBusca } from "./custoVarredura";
+import type { Dia } from "./datas";
+import type { Anuncio } from "./tipos";
+import type { PortalBusca } from "./varredura";
+
+/**
+ * Varredura semanal: toda segunda, cada portal inteiro, para saber o que entrou e o que saiu do ar. O
+ * dinheiro do mês (APIFY_TETO_MES) é dividido pelas semanas que faltam, guardando uma parte para as buscas
+ * com filtro. As buscas entram em ordem de valor para a captação: o que não cabe inteiro entra pela metade,
+ * com os anúncios mais novos primeiro, e o que não cabe nada fica para quando houver crédito.
+ */
+export type IdSemanal = "donos" | "zap" | "olx" | "aluguel" | "zap-aluguel" | "vivareal";
+export interface BuscaSemanal {
+  id: IdSemanal;
+  nome: string;
+  portal: PortalBusca;
+  negocio: "venda" | "aluguel";
+  /** a OLX cobra à parte a descrição, de onde sai o telefone do dono */
+  detalhe: boolean;
+  /** tamanho que a conta usa até a primeira varredura inteira medir o portal */
+  inicial: number;
+  /** sem tamanho a cobrir: sempre os N mais novos (os que já vieram guardam o telefone) */
+  fixo?: number;
+}
+
+/**
+ * Na ordem de prioridade: mais anúncios por dólar primeiro. A OLX sai por US$ 1,20 o mil e é onde estão os
+ * donos; o ZAP, US$ 1,99. Os tamanhos iniciais são palpites pelo que os portais mostravam em dezembro de
+ * 2026 (a OLX dizia 11.189 imóveis em Anápolis, venda e aluguel); a primeira varredura inteira mede.
+ */
+export const SEMANAIS: BuscaSemanal[] = [
+  { id: "donos", nome: "OLX, do próprio dono, com telefone", portal: "olx", negocio: "venda", detalhe: true, inicial: 300, fixo: 300 },
+  { id: "olx", nome: "OLX, venda", portal: "olx", negocio: "venda", detalhe: false, inicial: 8500 },
+  { id: "zap", nome: "ZAP, venda", portal: "zap", negocio: "venda", detalhe: false, inicial: 8000 },
+  { id: "aluguel", nome: "OLX, aluguel", portal: "olx", negocio: "aluguel", detalhe: false, inicial: 2700 },
+  { id: "zap-aluguel", nome: "ZAP, aluguel", portal: "zap", negocio: "aluguel", detalhe: false, inicial: 2500 },
+  // o Viva Real repete quase tudo do ZAP (as imobiliárias publicam nos dois pelo Canal Pro): por último
+  { id: "vivareal", nome: "Viva Real, venda", portal: "vivareal", negocio: "venda", detalhe: false, inicial: 8000 },
+];
+
+/** Como o portal aparece no anúncio */
+const NOME_NO_ANUNCIO: Record<PortalBusca, string> = { olx: "OLX", zap: "ZAP Imóveis", vivareal: "Viva Real" };
+
+/**
+ * Depois de ler uma varredura que trouxe o portal inteiro: o anúncio daquele portal e negócio que não veio
+ * saiu do ar. O que volta a aparecer perde a marca na próxima leitura (`mesclar`).
+ */
+export function marcarSaidos(lista: Anuncio[], portal: PortalBusca, negocio: "venda" | "aluguel", dia: Dia): { lista: Anuncio[]; sairam: number } {
+  let sairam = 0;
+  const nova = lista.map((a) => {
+    if (a.saiuEm || a.portal !== NOME_NO_ANUNCIO[portal] || (a.negocio ?? "venda") !== negocio || a.vistoEm >= dia) return a;
+    sairam++;
+    return { ...a, saiuEm: dia };
+  });
+  return { lista: nova, sairam };
+}
+
+/** Parte do mês guardada para as buscas com filtro pedidas pela tela */
+export const PARTE_DAS_BUSCAS = 0.2;
+/** Menos que isso não vale a rodada */
+const MINIMO_ANUNCIOS = 50;
+/** O portal costuma crescer um pouco de uma semana para outra */
+const FOLGA = 1.15;
+
+/** A última rodada de cada busca: quantos anúncios vieram e se veio tudo (terminou antes do limite) */
+export interface Tamanho {
+  visto: number;
+  completo: boolean;
+}
+
+export interface ItemPlano {
+  id: IdSemanal;
+  nome: string;
+  portal: PortalBusca;
+  negocio: "venda" | "aluguel";
+  detalhe: boolean;
+  /** quantos anúncios o portal tem, medido ou estimado */
+  estimado: number;
+  medido: boolean;
+  /** até quantos a rodada pede */
+  limite: number;
+  /** o que a rodada deve custar */
+  custo: number;
+  /** o máximo que ela pode cobrar */
+  reserva: number;
+  /** parte do portal que a semana cobre, de 0 a 1 */
+  cobertura: number;
+}
+
+/** Segundas do dia seguinte até o fim do ciclo, mais esta semana */
+export function semanasRestantes(hoje: Dia, fim: Dia): number {
+  let n = 1;
+  const d = new Date(`${hoje}T12:00:00Z`);
+  const f = new Date(`${fim}T12:00:00Z`);
+  for (d.setUTCDate(d.getUTCDate() + 1); d <= f; d.setUTCDate(d.getUTCDate() + 1)) if (d.getUTCDay() === 1) n++;
+  return n;
+}
+
+/** O dinheiro desta semana: o que sobra do mês, tirada a parte das buscas, dividido pelas semanas que faltam */
+export const orcamentoDaSemana = (tetoMes: number, gastoMes: number, semanas: number) =>
+  Math.floor((Math.max(0, tetoMes * (1 - PARTE_DAS_BUSCAS) - gastoMes) / Math.max(1, semanas)) * 100) / 100;
+
+const estimar = (b: BuscaSemanal, t?: Tamanho) => (b.fixo ? b.fixo : t?.completo ? t.visto : Math.max(b.inicial, Math.ceil((t?.visto ?? 0) * 1.3)));
+
+/** Quanto a semana cobre com esse dinheiro, busca por busca, na ordem de prioridade */
+export function planejarSemana(orcamento: number, tamanhos: Partial<Record<IdSemanal, Tamanho>>, buscas: BuscaSemanal[] = SEMANAIS): ItemPlano[] {
+  let resta = orcamento;
+  const plano: ItemPlano[] = [];
+  for (const b of buscas) {
+    const t = tamanhos[b.id];
+    const estimado = estimar(b, t);
+    const inteiro = custoDaBusca(b.portal, estimado, b.detalhe);
+    let limite: number;
+    let custo: number;
+    if (resta >= inteiro) {
+      // pede um pouco mais que o tamanho: se vier menos que o limite, a semana viu o portal inteiro
+      limite = b.fixo ?? Math.ceil(estimado * FOLGA) + 20;
+      custo = inteiro;
+    } else {
+      limite = Math.floor((resta - PRECO_APIFY[b.portal].partida) / precoAnuncio(b.portal, b.detalhe));
+      if (limite < MINIMO_ANUNCIOS) continue;
+      custo = custoDaBusca(b.portal, limite, b.detalhe);
+    }
+    resta = centavos(resta - custo);
+    plano.push({
+      id: b.id,
+      nome: b.nome,
+      portal: b.portal,
+      negocio: b.negocio,
+      detalhe: b.detalhe,
+      estimado,
+      medido: !!t?.completo,
+      limite,
+      custo,
+      reserva: reservaDaBusca(b.portal, limite, b.detalhe),
+      cobertura: Math.min(1, limite / estimado),
+    });
+  }
+  return plano;
+}
+
+/** Quanto custa por semana cobrir tudo, com os tamanhos medidos ou estimados */
+export const custoSemanaInteira = (tamanhos: Partial<Record<IdSemanal, Tamanho>>, buscas: BuscaSemanal[] = SEMANAIS) =>
+  centavos(buscas.reduce((s, b) => s + custoDaBusca(b.portal, estimar(b, tamanhos[b.id]), b.detalhe), 0));

@@ -1,5 +1,6 @@
 import { mesmaOrigem } from "@/lib/protecao";
-import { entregou, gastoDoMes, iniciar, iniciarBusca, itens, planoPago, rodadas, rodando, tetoDoMes } from "@/lib/apify";
+import { entregou, iniciar, iniciarBusca, itens, planoDaSemana, planoPago, rodadas, rodando, tetoDoMes } from "@/lib/apify";
+import { SEMANAIS } from "@/lib/planoVarredura";
 import { lerPedido } from "@/lib/varredura";
 import { naoEntrou, pode, quemPede, semPermissao } from "../quem";
 
@@ -21,7 +22,7 @@ export async function GET(req: Request) {
   if (f.length) return Response.json({ ligada: false, falta: f });
   try {
     const q = new URL(req.url).searchParams;
-    const rs = await rodadas();
+    const [rs, semana] = await Promise.all([rodadas(), planoDaSemana()]);
     const pedida = q.get("rodada");
     if (pedida) {
       const r = rs.find((x) => x.id === pedida);
@@ -38,9 +39,20 @@ export async function GET(req: Request) {
       ligada: true,
       rodando: rs.some(rodando),
       // "pedida": busca feita pela tela; os imóveis novos dela aparecem primeiro
-      prontas: prontas.map((r) => ({ id: r.id, inicio: r.inicio, pedida: r.busca.startsWith("pedida") })),
+      prontas: prontas.map((r) => {
+        // rodada semanal que pediu o portal inteiro: o que não vier dela saiu do ar
+        const b = SEMANAIS.find((x) => x.id === r.busca && !x.fixo);
+        const limite = semana.limites[r.id];
+        const inteira = b && limite && r.status === "SUCCEEDED" ? { portal: b.portal, negocio: b.negocio, limite } : undefined;
+        return { id: r.id, inicio: r.inicio, pedida: r.busca.startsWith("pedida"), ...(inteira ? { inteira } : {}) };
+      }),
       falhou,
-      gasto: await gastoDoMes(),
+      gasto: semana.gasto,
+      semana: {
+        orcamento: semana.orcamento,
+        inteira: semana.semanaInteira,
+        itens: semana.itens.map((i) => ({ id: i.id, nome: i.nome, estimado: i.estimado, medido: i.medido, limite: i.limite, custo: i.custo, cobertura: i.cobertura })),
+      },
       teto: tetoDoMes(),
       pago: planoPago(),
     });
@@ -63,7 +75,7 @@ export async function POST(req: Request) {
       if (!p) return Response.json({ erro: "Filtros inválidos" }, { status: 400 });
       return Response.json(await iniciarBusca(p));
     }
-    return Response.json(await iniciar(12));
+    return Response.json(await iniciar());
   } catch (e) {
     return erro(e);
   }

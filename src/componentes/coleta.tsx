@@ -1,16 +1,20 @@
 "use client";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { brHora } from "@/lib/datas";
-import { num } from "@/lib/formato";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { estimarBusca, limitesPermitidos } from "@/lib/custoVarredura";
+import { brHora, hoje } from "@/lib/datas";
+import { brl, num } from "@/lib/formato";
+import { marcarSaidos } from "@/lib/planoVarredura";
 import { acao, CHAVE_COLETAS, useSarto } from "@/lib/store";
-import { type Bruto, mesclar, normalizar, type PedidoBusca } from "@/lib/varredura";
+import { type Bruto, mesclar, normalizar, type PedidoBusca, type PortalBusca } from "@/lib/varredura";
 import { Botao } from "./ui";
 
 interface Estado {
   ligada?: boolean;
   falta?: string[];
   rodando?: boolean;
-  prontas?: { id: string; inicio: string; pedida?: boolean }[];
+  prontas?: { id: string; inicio: string; pedida?: boolean; inteira?: { portal: PortalBusca; negocio: "venda" | "aluguel"; limite: number } }[];
+  /** o que a varredura desta semana cobre com o dinheiro da semana */
+  semana?: { orcamento: number; inteira: number; itens: { id: string; nome: string; estimado: number; medido: boolean; limite: number; custo: number; cobertura: number }[] };
   falhou?: boolean;
   gasto?: number;
   teto?: number;
@@ -30,10 +34,10 @@ async function ler(u: string, init?: RequestInit) {
 const temFiltro = (p: PedidoBusca) => !!(p.portais?.length || p.modelo || p.empreendimento || p.bairro || p.min || p.max || p.quartos || p.areaMin || p.areaMax);
 
 /**
- * Inicia, acompanha e traz a varredura, sem sair do painel. Com `pedido`, busca nos portais com os filtros
- * da tela. `onChegaram` recebe as rodadas que trouxeram imóveis novos, para a tela mostrar só eles.
+ * Inicia, acompanha e traz a varredura, sem sair do painel: a da cidade e a busca com os filtros da tela.
+ * `onChegaram` recebe as rodadas que trouxeram imóveis novos, para a tela mostrar só eles.
  */
-export function Coleta({ pedido, onChegaram }: { pedido?: PedidoBusca; onChegaram?: (rodadas: string[], novos: number) => void }) {
+export function useColeta(onChegaram?: (rodadas: string[], novos: number) => void) {
   const [s, setS] = useState<Estado | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const [lendo, setLendo] = useState(false);
@@ -54,11 +58,12 @@ export function Coleta({ pedido, onChegaram }: { pedido?: PedidoBusca; onChegara
         setLendo(true);
         let novos = 0;
         let baixaram = 0;
+        let sairam = 0;
         const trouxeram: string[] = [];
         try {
-          for (const { id } of novas) {
+          for (const { id, inteira } of novas) {
             const todos: unknown[] = [];
-            for (let o = 0; o < 4000; o += 400) {
+            for (let o = 0; o < 20000; o += 400) {
               const { itens } = await ler(`/api/coleta?rodada=${id}&offset=${o}`);
               todos.push(...itens);
               if (itens.length < 400) break;
@@ -71,15 +76,21 @@ export function Coleta({ pedido, onChegaram }: { pedido?: PedidoBusca; onChegara
               undefined,
               id,
             );
-            useSarto.setState({ dados: { ...st.dados, anuncios: r.lista } });
+            // veio menos que o limite: a rodada trouxe o portal inteiro, e o que faltou saiu do ar
+            const s = inteira && todos.length < inteira.limite ? marcarSaidos(r.lista, inteira.portal, inteira.negocio, hoje()) : { lista: r.lista, sairam: 0 };
+            sairam += s.sairam;
+            useSarto.setState({ dados: { ...st.dados, anuncios: s.lista } });
             novos += r.novos;
             if (r.novos) trouxeram.push(id);
             baixaram += r.baixaram;
             lidas.push(id);
             localStorage.setItem(CHAVE_COLETAS, JSON.stringify(lidas.slice(-60)));
           }
-          acao().registrar("Varredura", `${novos} novos, ${baixaram} baixaram de preço`);
-          acao().avisar(novos ? `Varredura: ${novos} imóveis novos, ${baixaram} baixaram de preço` : "Varredura: nenhum imóvel novo. Os que vieram já estavam na lista.");
+          const saidos = sairam ? `, ${sairam} saíram do ar` : "";
+          acao().registrar("Varredura", `${novos} novos, ${baixaram} baixaram de preço${saidos}`);
+          acao().avisar(
+            novos || sairam ? `Varredura: ${novos} imóveis novos, ${baixaram} baixaram de preço${saidos}` : "Varredura: nenhum imóvel novo. Os que vieram já estavam na lista.",
+          );
           if (trouxeram.length) chegaram.current?.(trouxeram, novos);
         } finally {
           trava.current = false;
@@ -112,6 +123,14 @@ export function Coleta({ pedido, onChegaram }: { pedido?: PedidoBusca; onChegara
     setOcupado(false);
   };
 
+  const livre = !!s?.ligada && !s.rodando && !lendo && !ocupado;
+  return { s, lendo, ocupado, livre, varrer };
+}
+export type ColetaViva = ReturnType<typeof useColeta>;
+
+/** Como a varredura está e o botão da varredura da cidade, sem filtro */
+export function Coleta({ c }: { c: ColetaViva }) {
+  const { s, lendo, livre, varrer } = c;
   const ultima = s?.prontas?.at(-1);
   return (
     <section className="rounded-[var(--radius-cartao)] mb-7 flex flex-wrap items-center justify-between gap-4 bg-linho px-5 py-4" aria-live="polite">
@@ -127,28 +146,126 @@ export function Coleta({ pedido, onChegaram }: { pedido?: PedidoBusca; onChegara
         ) : lendo ? (
           "Trazendo os anúncios…"
         ) : s.rodando ? (
-          "Varrendo ZAP e OLX. Pode sair desta tela: o resultado entra sozinho quando você voltar."
+          "Varrendo os portais. Pode sair desta tela: o resultado entra sozinho quando você voltar."
         ) : (
           <>
             <b className="font-semibold">{ultima ? `Última varredura: ${brHora(ultima.inicio)}` : "Nenhuma varredura ainda"}</b>
             <span className="block text-cinza">
-              Roda sozinha toda segunda às 5h: ZAP, Viva Real e OLX em Anápolis, sem filtro. Escolha os filtros abaixo e busque {s.pago ? "no ZAP, Viva Real e OLX" : "na OLX"}: só
-              entram os imóveis que ainda não vieram, e a mesma busca não roda duas vezes no dia. Uso do mês: US$ {num(s.gasto ?? 0, 2)} de {num(s.teto ?? 5, 0)}.
+              Roda sozinha toda segunda às 5h, em Anápolis e sem filtro, para ver o que entrou e o que saiu do ar. Para buscar agora com filtros, escolha-os abaixo. Uso do mês: US${" "}
+              {num(s.gasto ?? 0, 2)} de {num(s.teto ?? 5, 0)}.
             </span>
             {s.falhou && <span className="block text-erro">A tentativa mais recente falhou.</span>}
+            {s.semana && <PlanoDaSemana semana={s.semana} />}
           </>
         )}
       </div>
-      <div className="flex flex-wrap gap-2">
-        {pedido && temFiltro(pedido) && (
-          <Botao disabled={!s?.ligada || s.rodando || lendo || ocupado} onClick={() => varrer(pedido)}>
-            Buscar com esses filtros
-          </Botao>
-        )}
-        <Botao tom="cheio" disabled={!s?.ligada || s.rodando || lendo || ocupado} onClick={() => varrer()}>
-          {s?.rodando ? "Varrendo…" : "Varrer agora"}
+      <Botao tom="cheio" disabled={!livre} onClick={() => varrer()}>
+        {s?.rodando ? "Varrendo…" : "Varrer a cidade agora"}
+      </Botao>
+    </section>
+  );
+}
+
+const usd = (x: number) => `US$ ${num(x, 2)}`;
+
+/** O que a varredura de segunda cobre com o dinheiro da semana, portal por portal */
+function PlanoDaSemana({ semana }: { semana: NonNullable<Estado["semana"]> }) {
+  const falta = semana.itens.length < 6 || semana.itens.some((i) => i.cobertura < 1);
+  return (
+    <details className="mt-2">
+      <summary className="cursor-pointer min-h-11 flex items-center font-semibold">Cobertura da semana: {usd(semana.orcamento)}</summary>
+      <ul className="mt-1 grid gap-1">
+        {semana.itens.map((i) => (
+          <li key={i.id}>
+            {i.nome}: {i.cobertura >= 1 ? "inteiro" : `os ${mil(i.limite)} mais novos`}, cerca de {mil(i.estimado)} anúncios{i.medido ? "" : " (estimado)"}, {usd(i.custo)}
+          </li>
+        ))}
+        {!semana.itens.length && <li>O crédito do mês não cobre nenhum portal esta semana.</li>}
+      </ul>
+      {falta && <p className="mt-1">Para varrer tudo toda semana: cerca de {usd(semana.inteira)} por semana.</p>}
+    </details>
+  );
+}
+const mil = (x: number) => (x >= 1000 ? `${num(x / 1000, x % 1000 ? 1 : 0)} mil` : num(x));
+
+/** O que vai para os portais, em palavras: "Venda · Apartamento · Jundiaí · até R$ 500 mil" */
+function resumoDoPedido(p: PedidoBusca): string {
+  return [
+    p.negocio === "aluguel" ? "Aluguel" : "Venda",
+    p.modelo,
+    p.empreendimento,
+    p.bairro,
+    p.min && p.max ? `${brl(p.min, false)} a ${brl(p.max, false)}` : p.min ? `a partir de ${brl(p.min, false)}` : p.max ? `até ${brl(p.max, false)}` : "",
+    p.quartos ? `${p.quartos}+ quartos` : "",
+    p.areaMin && p.areaMax ? `${p.areaMin} a ${p.areaMax} m²` : p.areaMin ? `a partir de ${p.areaMin} m²` : p.areaMax ? `até ${p.areaMax} m²` : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+/**
+ * Busca nos portais com os filtros escolhidos, na hora. Antes de rodar mostra quantos anúncios cada portal
+ * deve trazer e quanto isso custa, pelo que as varreduras recentes acharam com os mesmos filtros; a reserva
+ * é o máximo que a Apify pode cobrar. O servidor refaz a conta e não passa do teto do mês.
+ */
+export function BuscaNosPortais({ c, pedido }: { c: ColetaViva; pedido: PedidoBusca }) {
+  const { s, livre, varrer } = c;
+  const anuncios = useSarto((x) => x.dados.anuncios);
+  const pago = !!s?.pago;
+  const [limite, setLimite] = useState<number | null>(null);
+  const idLimite = useId();
+  if (!s?.ligada || !temFiltro(pedido)) return null;
+  const opcoes = limitesPermitidos(pago);
+  const p = { ...pedido, limite: limite && opcoes.some((n) => n === limite) ? limite : undefined };
+  const e = estimarBusca(p, pago, anuncios, hoje());
+  const sobra = Math.max(0, (s.teto ?? 0) - (s.gasto ?? 0));
+  // o servidor roda os portais em ordem enquanto a reserva couber; a tela mostra o mesmo
+  let reservado = 0;
+  const cabe = e.portais.map((x) => {
+    const ok = reservado + x.reserva <= sobra;
+    if (ok) reservado += x.reserva;
+    return ok;
+  });
+  const nenhum = !cabe.some(Boolean);
+  return (
+    <section className="rounded-[var(--radius-cartao)] mb-6 space-y-3 border border-linha bg-giz px-5 py-4" aria-label="Buscar nos portais com esses filtros">
+      <div>
+        <h2 className="text-[15px] font-semibold">Buscar nos portais com esses filtros</h2>
+        <p className="text-[13px] text-cinza">{resumoDoPedido(pedido)}</p>
+      </div>
+      <div className="flex flex-wrap items-end gap-3">
+        <div>
+          <label htmlFor={idLimite} className="mb-1 block text-[12px] font-medium">
+            Até quantos anúncios por portal
+          </label>
+          <select id={idLimite} className="campo" value={e.limite} onChange={(x) => setLimite(Number(x.target.value))}>
+            {opcoes.map((n) => (
+              <option key={n} value={n}>
+                {num(n)}
+              </option>
+            ))}
+          </select>
+        </div>
+        <Botao tom="cheio" disabled={!livre || nenhum} onClick={() => varrer({ ...p, limite: e.limite })}>
+          Varrer com esses filtros
         </Botao>
       </div>
+      <ul className="space-y-1 text-[13px]">
+        {e.portais.map((x, i) => (
+          <li key={x.id} className={cabe[i] ? "" : "text-cinza line-through"}>
+            <b className="font-semibold">{x.nome}:</b>{" "}
+            {x.temHistorico
+              ? `cerca de ${mil(x.previstos)} anúncios (${num(x.parecidos)} na última varredura)`
+              : `sem varredura recente, conta com até ${mil(x.previstos)} anúncios`}
+            , gasto provável {usd(x.provavel)}, no máximo {usd(x.reserva)}
+            {!cabe[i] && " (não cabe no crédito do mês)"}
+          </li>
+        ))}
+      </ul>
+      <p className="text-[13px]">
+        <b className="font-semibold">Estimativa: {usd(e.provavel)}</b>, no máximo {usd(e.reserva)}. Sobra no mês: {usd(sobra)}.
+        {!pago && <span className="block text-cinza">No crédito gratuito a busca vai só na OLX. Com o plano pago, também no ZAP e no Viva Real.</span>}
+      </p>
     </section>
   );
 }
