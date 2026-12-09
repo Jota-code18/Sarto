@@ -355,6 +355,8 @@ http
           startedAt: new Date().toISOString(),
           defaultDatasetId: /olx/.test(ator) ? (aluguel ? "olx-aluguel" : "olx") : "zap",
           criada: Date.now(),
+          // a Apify mostra o que a rodada cobrou; aqui, o teto reservado
+          usageTotalUsd: Number(u.searchParams.get("maxTotalChargeUsd")) || 0,
         };
         rodadas.unshift(d);
         json({ data: { ...d, status: "READY" } });

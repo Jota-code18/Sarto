@@ -22,13 +22,14 @@ export async function GET(req: Request) {
   if (f.length) return Response.json({ ligada: false, falta: f });
   try {
     const q = new URL(req.url).searchParams;
-    const [rs, semana] = await Promise.all([rodadas(), planoDaSemana()]);
+    const rs = await rodadas();
     const pedida = q.get("rodada");
     if (pedida) {
       const r = rs.find((x) => x.id === pedida);
       if (!r) return Response.json({ erro: "Varredura não encontrada" }, { status: 404 });
       return Response.json({ itens: await itens(r, Math.min(20000, Math.max(0, Math.trunc(Number(q.get("offset")) || 0)))) });
     }
+    const semana = await planoDaSemana(rs);
     // últimos 35 dias, da mais antiga para a mais nova: o painel traz as que ainda não leu
     const prontas = rs.filter((r) => entregou(r) && Date.now() - Date.parse(r.inicio) < 35 * 864e5).reverse();
     const falhou = [...new Set(rs.map((r) => r.ator))].some((c) => {
@@ -48,6 +49,7 @@ export async function GET(req: Request) {
       }),
       falhou,
       gasto: semana.gasto,
+      paraBuscas: semana.paraBuscas,
       semana: {
         orcamento: semana.orcamento,
         inteira: semana.semanaInteira,

@@ -97,8 +97,16 @@ export function semanasRestantes(hoje: Dia, fim: Dia): number {
 }
 
 /** O dinheiro desta semana: o que sobra do mês, tirada a parte das buscas, dividido pelas semanas que faltam */
-export const orcamentoDaSemana = (tetoMes: number, gastoMes: number, semanas: number) =>
-  Math.floor((Math.max(0, tetoMes * (1 - PARTE_DAS_BUSCAS) - gastoMes) / Math.max(1, semanas)) * 100) / 100;
+const abaixo = (x: number) => Math.floor(Math.max(0, x) * 100) / 100;
+/** A parte de cada semana do ciclo: tirada a parte das buscas, o resto em partes iguais, para durar o ciclo todo */
+export const parteDaSemana = (tetoMes: number, inicio: Dia, fim: Dia) => abaixo((tetoMes * (1 - PARTE_DAS_BUSCAS)) / semanasRestantes(inicio, fim));
+/** O dinheiro desta semana: a parte dela, sem passar do que sobra no mês */
+export const orcamentoDaSemana = (tetoMes: number, gastoMes: number, parte: number) => abaixo(Math.min(parte, tetoMes - gastoMes));
+/**
+ * O que fica guardado para as varreduras que ainda vão rodar no ciclo. A busca com filtro só usa o que
+ * sobra disso: por mais que se busque, toda segunda ainda tem a parte dela.
+ */
+export const guardadoParaSemanas = (parte: number, hoje: Dia, fim: Dia, rodouEstaSemana: boolean) => parte * Math.max(0, semanasRestantes(hoje, fim) - (rodouEstaSemana ? 1 : 0));
 
 const estimar = (b: BuscaSemanal, t?: Tamanho) => (b.fixo ? b.fixo : t?.completo ? t.visto : Math.max(b.inicial, Math.ceil((t?.visto ?? 0) * 1.3)));
 
