@@ -30,7 +30,10 @@ const venda: PedidoBusca = { negocio: "venda" };
 
 describe("custo da busca nos portais", () => {
   it("reserva pelo preço do coletor; ZAP e Viva Real reservam pelo menos US$ 1", () => {
-    expect(reservaDaBusca("olx", 100)).toBe(Math.ceil((100 * PRECO_APIFY.olx.anuncio + PRECO_APIFY.olx.partida) * 100) / 100);
+    const olx = PRECO_APIFY.olx;
+    expect(reservaDaBusca("olx", 100)).toBe(Math.ceil((100 * (olx.anuncio + olx.detalhe) + olx.partida) * 100) / 100);
+    // sem a descrição, a OLX sai por menos da metade
+    expect(reservaDaBusca("olx", 1000, false)).toBe(1.21);
     expect(reservaDaBusca("olx", 100)).toBeCloseTo(0.35, 2);
     expect(reservaDaBusca("zap", 100)).toBe(1);
     expect(reservaDaBusca("zap", 3000)).toBe(5.97);

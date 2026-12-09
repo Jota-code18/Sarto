@@ -10,11 +10,13 @@ import { type PedidoBusca, PORTAIS_BUSCA, type PortalBusca } from "./varredura";
  * de onde sai o telefone do dono, e um centavo de partida; o ZAP e o Viva Real exigem reservar pelo menos
  * US$ 1 por rodada, mas só cobram o que entregam.
  */
-export const PRECO_APIFY: Record<PortalBusca, { anuncio: number; partida: number; reservaMinima: number }> = {
-  olx: { anuncio: 0.0012 + 0.00215, partida: 0.01, reservaMinima: 0 },
-  zap: { anuncio: 0.00199, partida: 0, reservaMinima: 1 },
-  vivareal: { anuncio: 0.002, partida: 0, reservaMinima: 1 },
+export const PRECO_APIFY: Record<PortalBusca, { anuncio: number; detalhe: number; partida: number; reservaMinima: number }> = {
+  olx: { anuncio: 0.0012, detalhe: 0.00215, partida: 0.01, reservaMinima: 0 },
+  zap: { anuncio: 0.00199, detalhe: 0, partida: 0, reservaMinima: 1 },
+  vivareal: { anuncio: 0.002, detalhe: 0, partida: 0, reservaMinima: 1 },
 };
+/** Preço de um anúncio; a busca pedida na OLX sempre leva a descrição, para achar o telefone do dono */
+export const precoAnuncio = (portal: PortalBusca, detalhe = portal === "olx") => PRECO_APIFY[portal].anuncio + (detalhe ? PRECO_APIFY[portal].detalhe : 0);
 
 /** Até quantos anúncios cada portal entrega numa busca pedida pela tela */
 const LIMITES_BUSCA = [100, 300, 500, 1000, 3000] as const;
@@ -28,13 +30,13 @@ export const limiteDaBusca = (p: PedidoBusca, pago: boolean): number => (p.limit
 /** Os portais que a busca alcança: no gratuito só a OLX, a mais barata */
 export const portaisDaBusca = (p: PedidoBusca, pago: boolean): PortalBusca[] => (pago ? (p.portais?.length ? p.portais : PORTAIS_BUSCA.map((x) => x.id)) : ["olx"]);
 
-const centavos = (x: number) => Math.ceil(x * 100) / 100;
+export const centavos = (x: number) => Math.ceil(x * 100) / 100;
 /** O que a rodada reserva na Apify: o teto que ela nunca passa */
-export const reservaDaBusca = (portal: PortalBusca, limite: number) => {
-  const c = PRECO_APIFY[portal];
-  return centavos(Math.max(limite * c.anuncio + c.partida, c.reservaMinima));
-};
-const custo = (portal: PortalBusca, anuncios: number) => centavos(anuncios * PRECO_APIFY[portal].anuncio + PRECO_APIFY[portal].partida);
+export const reservaDaBusca = (portal: PortalBusca, limite: number, detalhe = portal === "olx") =>
+  centavos(Math.max(limite * precoAnuncio(portal, detalhe) + PRECO_APIFY[portal].partida, PRECO_APIFY[portal].reservaMinima));
+/** O que a rodada cobra se entregar tantos anúncios */
+export const custoDaBusca = (portal: PortalBusca, anuncios: number, detalhe = portal === "olx") => centavos(anuncios * precoAnuncio(portal, detalhe) + PRECO_APIFY[portal].partida);
+const custo = (portal: PortalBusca, anuncios: number) => custoDaBusca(portal, anuncios);
 
 /** O anúncio bate com os filtros da busca (os mesmos que vão ao portal) */
 export function batePedido(a: Anuncio, p: PedidoBusca): boolean {

@@ -90,14 +90,23 @@ export default function Varredura() {
   useEffect(() => {
     try {
       const l: unknown = JSON.parse(localStorage.getItem(CHAVE_ULTIMA) ?? "[]");
-      if (Array.isArray(l)) setUltimas(l.filter((x): x is string => typeof x === "string"));
+      const ids: unknown = Array.isArray(l) ? l : (l as { ids?: unknown })?.ids;
+      if (Array.isArray(ids)) setUltimas(ids.filter((x): x is string => typeof x === "string"));
     } catch {
       // sem a lista, o filtro "chegaram na última busca" fica vazio
     }
   }, []);
-  // a busca trouxe imóveis novos: a tela mostra só eles, sem repetir o que já tinha vindo
-  const chegaram = useCallback((ids: string[]) => {
-    localStorage.setItem(CHAVE_ULTIMA, JSON.stringify(ids));
+  // a busca trouxe imóveis novos: a tela mostra só eles, sem repetir o que já tinha vindo.
+  // As rodadas da mesma varredura terminam em horas diferentes: o que chega em até 3 horas soma.
+  const chegaram = useCallback((novas: string[]) => {
+    let antes: { ids?: string[]; em?: number } = {};
+    try {
+      antes = JSON.parse(localStorage.getItem(CHAVE_ULTIMA) ?? "{}");
+    } catch {
+      // lista estragada: começa de novo
+    }
+    const ids = Array.isArray(antes.ids) && Date.now() - (antes.em ?? 0) < 3 * 36e5 ? [...new Set([...antes.ids, ...novas])] : novas;
+    localStorage.setItem(CHAVE_ULTIMA, JSON.stringify({ ids, em: Date.now() }));
     setUltimas(ids);
     setFiltro("ultima");
     setAba("varredura");

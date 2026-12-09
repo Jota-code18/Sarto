@@ -3,15 +3,18 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { estimarBusca, limitesPermitidos } from "@/lib/custoVarredura";
 import { brHora, hoje } from "@/lib/datas";
 import { brl, num } from "@/lib/formato";
+import { marcarSaidos } from "@/lib/planoVarredura";
 import { acao, CHAVE_COLETAS, useSarto } from "@/lib/store";
-import { type Bruto, mesclar, normalizar, type PedidoBusca } from "@/lib/varredura";
+import { type Bruto, mesclar, normalizar, type PedidoBusca, type PortalBusca } from "@/lib/varredura";
 import { Botao } from "./ui";
 
 interface Estado {
   ligada?: boolean;
   falta?: string[];
   rodando?: boolean;
-  prontas?: { id: string; inicio: string; pedida?: boolean }[];
+  prontas?: { id: string; inicio: string; pedida?: boolean; inteira?: { portal: PortalBusca; negocio: "venda" | "aluguel"; limite: number } }[];
+  /** o que a varredura desta semana cobre com o dinheiro da semana */
+  semana?: { orcamento: number; inteira: number; itens: { id: string; nome: string; estimado: number; medido: boolean; limite: number; custo: number; cobertura: number }[] };
   falhou?: boolean;
   gasto?: number;
   teto?: number;
@@ -55,11 +58,12 @@ export function useColeta(onChegaram?: (rodadas: string[], novos: number) => voi
         setLendo(true);
         let novos = 0;
         let baixaram = 0;
+        let sairam = 0;
         const trouxeram: string[] = [];
         try {
-          for (const { id } of novas) {
+          for (const { id, inteira } of novas) {
             const todos: unknown[] = [];
-            for (let o = 0; o < 4000; o += 400) {
+            for (let o = 0; o < 20000; o += 400) {
               const { itens } = await ler(`/api/coleta?rodada=${id}&offset=${o}`);
               todos.push(...itens);
               if (itens.length < 400) break;
@@ -72,15 +76,21 @@ export function useColeta(onChegaram?: (rodadas: string[], novos: number) => voi
               undefined,
               id,
             );
-            useSarto.setState({ dados: { ...st.dados, anuncios: r.lista } });
+            // veio menos que o limite: a rodada trouxe o portal inteiro, e o que faltou saiu do ar
+            const s = inteira && todos.length < inteira.limite ? marcarSaidos(r.lista, inteira.portal, inteira.negocio, hoje()) : { lista: r.lista, sairam: 0 };
+            sairam += s.sairam;
+            useSarto.setState({ dados: { ...st.dados, anuncios: s.lista } });
             novos += r.novos;
             if (r.novos) trouxeram.push(id);
             baixaram += r.baixaram;
             lidas.push(id);
             localStorage.setItem(CHAVE_COLETAS, JSON.stringify(lidas.slice(-60)));
           }
-          acao().registrar("Varredura", `${novos} novos, ${baixaram} baixaram de preço`);
-          acao().avisar(novos ? `Varredura: ${novos} imóveis novos, ${baixaram} baixaram de preço` : "Varredura: nenhum imóvel novo. Os que vieram já estavam na lista.");
+          const saidos = sairam ? `, ${sairam} saíram do ar` : "";
+          acao().registrar("Varredura", `${novos} novos, ${baixaram} baixaram de preço${saidos}`);
+          acao().avisar(
+            novos || sairam ? `Varredura: ${novos} imóveis novos, ${baixaram} baixaram de preço${saidos}` : "Varredura: nenhum imóvel novo. Os que vieram já estavam na lista.",
+          );
           if (trouxeram.length) chegaram.current?.(trouxeram, novos);
         } finally {
           trava.current = false;
@@ -141,10 +151,11 @@ export function Coleta({ c }: { c: ColetaViva }) {
           <>
             <b className="font-semibold">{ultima ? `Última varredura: ${brHora(ultima.inicio)}` : "Nenhuma varredura ainda"}</b>
             <span className="block text-cinza">
-              Roda sozinha toda segunda às 5h: ZAP, Viva Real e OLX em Anápolis, sem filtro. Para buscar agora com filtros, escolha-os abaixo. Uso do mês: US${" "}
+              Roda sozinha toda segunda às 5h, em Anápolis e sem filtro, para ver o que entrou e o que saiu do ar. Para buscar agora com filtros, escolha-os abaixo. Uso do mês: US${" "}
               {num(s.gasto ?? 0, 2)} de {num(s.teto ?? 5, 0)}.
             </span>
             {s.falhou && <span className="block text-erro">A tentativa mais recente falhou.</span>}
+            {s.semana && <PlanoDaSemana semana={s.semana} />}
           </>
         )}
       </div>
@@ -156,6 +167,25 @@ export function Coleta({ c }: { c: ColetaViva }) {
 }
 
 const usd = (x: number) => `US$ ${num(x, 2)}`;
+
+/** O que a varredura de segunda cobre com o dinheiro da semana, portal por portal */
+function PlanoDaSemana({ semana }: { semana: NonNullable<Estado["semana"]> }) {
+  const falta = semana.itens.length < 6 || semana.itens.some((i) => i.cobertura < 1);
+  return (
+    <details className="mt-2">
+      <summary className="cursor-pointer min-h-11 flex items-center font-semibold">Cobertura da semana: {usd(semana.orcamento)}</summary>
+      <ul className="mt-1 grid gap-1">
+        {semana.itens.map((i) => (
+          <li key={i.id}>
+            {i.nome}: {i.cobertura >= 1 ? "inteiro" : `os ${mil(i.limite)} mais novos`}, cerca de {mil(i.estimado)} anúncios{i.medido ? "" : " (estimado)"}, {usd(i.custo)}
+          </li>
+        ))}
+        {!semana.itens.length && <li>O crédito do mês não cobre nenhum portal esta semana.</li>}
+      </ul>
+      {falta && <p className="mt-1">Para varrer tudo toda semana: cerca de {usd(semana.inteira)} por semana.</p>}
+    </details>
+  );
+}
 const mil = (x: number) => (x >= 1000 ? `${num(x / 1000, x % 1000 ? 1 : 0)} mil` : num(x));
 
 /** O que vai para os portais, em palavras: "Venda · Apartamento · Jundiaí · até R$ 500 mil" */
