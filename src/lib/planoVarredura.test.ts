@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { custoDaBusca } from "./custoVarredura";
 import {
+  cicloDaVarredura,
   custoSemanaInteira,
   guardadoParaSemanas,
   marcarSaidos,
@@ -74,5 +75,39 @@ describe("plano da varredura semanal", () => {
     expect(r.lista.filter((x) => x.saiuEm)).toHaveLength(1);
     const volta = mesclar(r.lista, [{ ...lista[1], cidade: "" }], "", "2026-12-16");
     expect(volta.lista.find((x) => x.id === "2")?.saiuEm).toBeUndefined();
+  });
+
+  it("no Starter, a OLX venda inteira roda uma vez por ciclo e as outras semanas dividem o resto", () => {
+    const c = { teto: 19, inicio: "2026-12-01", fim: "2026-12-31", hoje: "2026-12-14", gasto: 0, gastoNaSemana: 0, rodouEstaSemana: false };
+    const r = cicloDaVarredura(c, {});
+    expect(r.rodizio).toBeGreaterThan(r.base);
+    expect(r.pendente).toBe(true);
+    expect(r.buscas[0].id).toBe("olx");
+    expect(r.orcamento).toBeCloseTo(r.base + r.rodizio, 2);
+    // rodízio mais 5 semanas de base cabem na parte da varredura
+    expect(r.rodizio + r.base * 5).toBeLessThanOrEqual(19 * (1 - PARTE_DAS_BUSCAS) + 0.01);
+    // a busca com filtro não usa o dinheiro do rodízio nem das segundas que faltam
+    expect(r.guardado).toBeCloseTo(r.base * 3 + r.rodizio, 2);
+    const p = planejarSemana(r.orcamento, {}, r.buscas, r.pendente);
+    expect(p[0]).toMatchObject({ id: "olx", cobertura: 1, rodizio: true });
+    expect(p.some((i) => i.id === "donos")).toBe(true);
+
+    // feito no ciclo: as outras semanas ficam com a base e trazem os mais novos
+    const depois = cicloDaVarredura({ ...c, hoje: "2026-12-21", rodizioEm: "2026-12-14" }, {});
+    expect(depois.pendente).toBe(false);
+    expect(depois.orcamento).toBe(depois.base);
+    expect(depois.buscas[0].id).toBe("donos");
+    expect(planejarSemana(depois.orcamento, {}, depois.buscas, depois.pendente).some((i) => i.rodizio)).toBe(false);
+    // o rodízio do ciclo passado não conta
+    expect(cicloDaVarredura({ ...c, inicio: "2027-01-01", fim: "2027-01-31", hoje: "2027-01-04", rodizioEm: "2026-12-14" }, {}).pendente).toBe(true);
+  });
+
+  it("com dinheiro para a OLX inteira toda semana, não há rodízio", () => {
+    const r = cicloDaVarredura({ teto: 199, inicio: "2026-12-01", fim: "2026-12-31", hoje: "2026-12-14", gasto: 0, gastoNaSemana: 0, rodouEstaSemana: false }, {});
+    expect(r.rodizio).toBe(0);
+    expect(r.pendente).toBe(false);
+    // o que a semana já gastou sai da parte dela
+    const meio = cicloDaVarredura({ teto: 199, inicio: "2026-12-01", fim: "2026-12-31", hoje: "2026-12-14", gasto: 20, gastoNaSemana: 20, rodouEstaSemana: true }, {});
+    expect(meio.orcamento).toBeCloseTo(r.orcamento - 20, 2);
   });
 });
