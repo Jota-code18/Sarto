@@ -18,6 +18,8 @@ interface Estado {
   falhou?: boolean;
   gasto?: number;
   teto?: number;
+  /** o que a busca com filtro pode gastar sem tirar das varreduras de segunda */
+  paraBuscas?: number;
   pago?: boolean;
   erro?: string;
 }
@@ -218,7 +220,7 @@ export function BuscaNosPortais({ c, pedido }: { c: ColetaViva; pedido: PedidoBu
   const opcoes = limitesPermitidos(pago);
   const p = { ...pedido, limite: limite && opcoes.some((n) => n === limite) ? limite : undefined };
   const e = estimarBusca(p, pago, anuncios, hoje());
-  const sobra = Math.max(0, (s.teto ?? 0) - (s.gasto ?? 0));
+  const sobra = s.paraBuscas ?? Math.max(0, (s.teto ?? 0) - (s.gasto ?? 0));
   // o servidor roda os portais em ordem enquanto a reserva couber; a tela mostra o mesmo
   let reservado = 0;
   const cabe = e.portais.map((x) => {
@@ -258,12 +260,12 @@ export function BuscaNosPortais({ c, pedido }: { c: ColetaViva; pedido: PedidoBu
               ? `cerca de ${mil(x.previstos)} anúncios (${num(x.parecidos)} na última varredura)`
               : `sem varredura recente, conta com até ${mil(x.previstos)} anúncios`}
             , gasto provável {usd(x.provavel)}, no máximo {usd(x.reserva)}
-            {!cabe[i] && " (não cabe no crédito do mês)"}
+            {!cabe[i] && " (não cabe: o resto do crédito é das varreduras de segunda)"}
           </li>
         ))}
       </ul>
       <p className="text-[13px]">
-        <b className="font-semibold">Estimativa: {usd(e.provavel)}</b>, no máximo {usd(e.reserva)}. Sobra no mês: {usd(sobra)}.
+        <b className="font-semibold">Estimativa: {usd(e.provavel)}</b>, no máximo {usd(e.reserva)}. Livre para buscas no mês: {usd(sobra)}.
         {!pago && <span className="block text-cinza">No crédito gratuito a busca vai só na OLX. Com o plano pago, também no ZAP e no Viva Real.</span>}
       </p>
     </section>

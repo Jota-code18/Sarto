@@ -2,7 +2,7 @@ import { fotoDoMolde, telefone, telefoneNoTexto } from "./contato";
 import { limiteDaBusca, portaisDaBusca, reservaDaBusca } from "./custoVarredura";
 import { type Dia, hoje } from "./datas";
 import { acharEmpreendimento, empreendimentoDaBusca } from "./empreendimentos";
-import { custoSemanaInteira, type IdSemanal, orcamentoDaSemana, planejarSemana, SEMANAIS, semanasRestantes, type Tamanho } from "./planoVarredura";
+import { custoSemanaInteira, guardadoParaSemanas, type IdSemanal, orcamentoDaSemana, parteDaSemana, planejarSemana, SEMANAIS, type Tamanho } from "./planoVarredura";
 import { chaveDoPedido, entradaZap, type PedidoBusca, type PortalBusca, urlOlx } from "./varredura";
 
 /** Só roda no servidor: a chave da Apify nunca chega ao navegador. */
@@ -13,7 +13,8 @@ const OLX = "solidcode~olx-brazil-scraper";
 const ATORES = [ZAP, VIVA_REAL, OLX];
 /** Crédito gratuito por padrão. Com plano pago, APIFY_TETO_MES sobe o teto e a varredura passa a cobrir a cidade inteira. */
 const TETO_MES = Math.max(1, Number(process.env.APIFY_TETO_MES) || 4.95);
-const PAGO = TETO_MES >= 25;
+/** Acima do crédito gratuito, há plano pago (o Starter, de US$ 19, já conta): os três portais na busca com filtro */
+const PAGO = TETO_MES > 5;
 const OLX_VENDA = "https://www.olx.com.br/imoveis/venda/estado-go/anapolis";
 const OLX_ALUGUEL = "https://www.olx.com.br/imoveis/aluguel/estado-go/anapolis";
 
@@ -131,9 +132,10 @@ export async function rodadas(): Promise<Rodada[]> {
     .sort((x, y) => y.inicio.localeCompare(x.inicio));
 }
 
-async function cicloDoMes(): Promise<{ gasto: number; fim: Dia }> {
+async function cicloDoMes(): Promise<{ gasto: number; inicio: Dia; fim: Dia }> {
   const j = await api("/users/me/limits");
-  return { gasto: Number(j.data?.current?.monthlyUsageUsd ?? 0), fim: fimDoCiclo(j.data?.monthlyUsageCycle?.endAt) };
+  const c = j.data?.monthlyUsageCycle;
+  return { gasto: Number(j.data?.current?.monthlyUsageUsd ?? 0), inicio: diaDoCiclo(c?.startAt, false), fim: diaDoCiclo(c?.endAt, true) };
 }
 
 const VIVA = new Set(["READY", "RUNNING", "TIMING-OUT", "ABORTING"]);
@@ -162,12 +164,14 @@ async function medir(s: Semana, rs: Rodada[]) {
   }
 }
 
-/** Fim do ciclo de cobrança da Apify; sem ele, o fim do mês */
-const fimDoCiclo = (iso?: string): Dia => {
-  if (iso && /^\d{4}-\d{2}-\d{2}/.test(iso)) return iso.slice(0, 10);
+/** Início e fim do ciclo de cobrança da Apify; sem eles, o mês do calendário */
+const diaDoCiclo = (iso: unknown, fim: boolean): Dia => {
+  if (typeof iso === "string" && /^\d{4}-\d{2}-\d{2}/.test(iso)) return iso.slice(0, 10);
   const d = new Date();
-  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).toISOString().slice(0, 10);
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + (fim ? 1 : 0), fim ? 0 : 1)).toISOString().slice(0, 10);
 };
+/** A varredura desta semana já rodou (ou está rodando) */
+const rodouEstaSemana = (rs: Rodada[]) => rs.some((r) => SEMANAIS.some((b) => b.id === r.busca) && Date.now() - Date.parse(r.inicio) < 24 * 6 * 36e5);
 
 /** A semana de cada busca: uma rodada a cada 6 dias. Nunca passa do teto do mês. */
 export async function iniciar(): Promise<{ ok: boolean; motivo?: string }> {
@@ -178,11 +182,20 @@ export async function iniciar(): Promise<{ ok: boolean; motivo?: string }> {
     const r = rs.find((x) => x.busca === id);
     return !r || Date.now() - Date.parse(r.inicio) >= (entregou(r) ? 24 * 6 : 1) * 36e5;
   };
-  if (!SEMANAIS.some((b) => livre(b.id))) return { ok: false, motivo: "A varredura da semana já rodou. Para buscar agora, use os filtros." };
+  const jaRodou = "A varredura da semana já rodou. Para buscar agora, use os filtros.";
+  if (!SEMANAIS.some((b) => livre(b.id))) return { ok: false, motivo: jaRodou };
   const semana = await lerSemana();
   await medir(semana, rs);
-  const { gasto, fim } = await cicloDoMes();
-  const plano = planejarSemana(orcamentoDaSemana(TETO_MES, gasto, semanasRestantes(hoje(), fim)), semana.tamanhos);
+  const { gasto, inicio, fim } = await cicloDoMes();
+  // o que já rodou nesta semana sai da parte dela; o resto vai para as buscas que ainda não rodaram
+  const gastoNaSemana = rs.filter((r) => SEMANAIS.some((b) => b.id === r.busca) && !livre(r.busca)).reduce((s, r) => s + r.custo, 0);
+  const orcamento = orcamentoDaSemana(TETO_MES, gasto, parteDaSemana(TETO_MES, inicio, fim) - gastoNaSemana);
+  const plano = planejarSemana(
+    orcamento,
+    semana.tamanhos,
+    SEMANAIS.filter((b) => livre(b.id)),
+  );
+  if (!plano.length && rodouEstaSemana(rs)) return { ok: false, motivo: jaRodou };
   let reservado = 0;
   let iniciadas = 0;
   let falha: unknown;
@@ -211,10 +224,13 @@ export async function iniciar(): Promise<{ ok: boolean; motivo?: string }> {
 }
 
 /** O plano desta semana, para a tela mostrar o que a varredura cobre */
-export async function planoDaSemana() {
-  const [semana, { gasto, fim }] = await Promise.all([lerSemana(), cicloDoMes()]);
-  const orcamento = orcamentoDaSemana(TETO_MES, gasto, semanasRestantes(hoje(), fim));
-  return { gasto, orcamento, itens: planejarSemana(orcamento, semana.tamanhos), semanaInteira: custoSemanaInteira(semana.tamanhos), limites: semana.limites };
+export async function planoDaSemana(rs: Rodada[]) {
+  const [semana, { gasto, inicio, fim }] = await Promise.all([lerSemana(), cicloDoMes()]);
+  const parte = parteDaSemana(TETO_MES, inicio, fim);
+  const orcamento = orcamentoDaSemana(TETO_MES, gasto, parte);
+  // o que a busca com filtro pode usar sem tirar das segundas que faltam
+  const paraBuscas = Math.max(0, TETO_MES - gasto - guardadoParaSemanas(parte, hoje(), fim, rodouEstaSemana(rs)));
+  return { gasto, orcamento, paraBuscas, itens: planejarSemana(orcamento, semana.tamanhos), semanaInteira: custoSemanaInteira(semana.tamanhos), limites: semana.limites };
 }
 
 /**
@@ -235,7 +251,9 @@ export async function iniciarBusca(p: PedidoBusca): Promise<{ ok: boolean; motiv
   const marca = `pedida-${p.negocio}|${chaveDoPedido({ ...p, limite })}`;
   const igual = rs.find((r) => r.busca === marca && entregou(r) && Date.now() - Date.parse(r.inicio) < REPETE_EM_HORAS * 36e5);
   if (igual) return { ok: false, motivo: `Essa mesma busca rodou às ${hora(igual.inicio)}. O que ela trouxe já está na lista; mude um filtro para buscar outros imóveis.` };
-  const { gasto } = await cicloDoMes();
+  const { gasto, inicio, fim } = await cicloDoMes();
+  // a busca não tira das varreduras que ainda vão rodar no ciclo
+  const limiteGasto = TETO_MES - guardadoParaSemanas(parteDaSemana(TETO_MES, inicio, fim), hoje(), fim, rodouEstaSemana(rs));
   let reservado = 0;
   const feitos: string[] = [];
   let falha: unknown;
@@ -244,7 +262,7 @@ export async function iniciarBusca(p: PedidoBusca): Promise<{ ok: boolean; motiv
     const ator = ATOR_DO_PORTAL[portal];
     const teto = reservaDaBusca(portal, limite);
     const nome = portal === "olx" ? "OLX" : portal === "zap" ? "ZAP" : "Viva Real";
-    if (gasto + reservado + teto > TETO_MES) {
+    if (gasto + reservado + teto > limiteGasto) {
       fora.push(nome);
       continue;
     }
@@ -258,10 +276,13 @@ export async function iniciarBusca(p: PedidoBusca): Promise<{ ok: boolean; motiv
       falha = e;
     }
   }
-  const semCredito = fora.length ? ` ${fora.join(" e ")} ficou de fora: não cabia no crédito do mês.` : "";
+  const semCredito = fora.length ? ` ${fora.join(" e ")} ficou de fora: o resto do crédito é das varreduras de segunda.` : "";
   if (feitos.length) return { ok: true, motivo: `Buscando no ${feitos.join(", ")} com esses filtros. Os imóveis novos entram sozinhos em alguns minutos.${semCredito}` };
   if (falha) throw falha;
-  return { ok: false, motivo: `Crédito do mês no fim (US$ ${gasto.toFixed(2)} de ${TETO_MES.toFixed(0)}). Volta no próximo ciclo.` };
+  return {
+    ok: false,
+    motivo: `Essa busca não cabe: o que sobra do crédito (US$ ${Math.max(0, limiteGasto - gasto).toFixed(2)}) fica para as varreduras de segunda. Peça menos anúncios ou um portal só.`,
+  };
 }
 
 /** Só os campos que o painel usa. Do texto do anúncio sai apenas o telefone; o texto fica no servidor. */

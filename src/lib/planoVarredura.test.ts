@@ -1,18 +1,36 @@
 import { describe, expect, it } from "vitest";
 import { custoDaBusca } from "./custoVarredura";
-import { custoSemanaInteira, marcarSaidos, orcamentoDaSemana, PARTE_DAS_BUSCAS, planejarSemana, SEMANAIS, semanasRestantes } from "./planoVarredura";
+import {
+  custoSemanaInteira,
+  guardadoParaSemanas,
+  marcarSaidos,
+  orcamentoDaSemana,
+  PARTE_DAS_BUSCAS,
+  parteDaSemana,
+  planejarSemana,
+  SEMANAIS,
+  semanasRestantes,
+} from "./planoVarredura";
 import type { Anuncio } from "./tipos";
 import { mesclar } from "./varredura";
 
 describe("plano da varredura semanal", () => {
-  it("divide o que sobra do mês pelas segundas que faltam, guardando a parte das buscas", () => {
+  it("divide o mês em partes iguais por semana e a busca com filtro não tira delas", () => {
     // 09/12/2026 é quarta: faltam as segundas 14, 21 e 28, mais esta semana
     expect(semanasRestantes("2026-12-09", "2026-12-31")).toBe(4);
     expect(semanasRestantes("2026-12-28", "2026-12-31")).toBe(1);
-    expect(orcamentoDaSemana(100, 0, 4)).toBe((100 * (1 - PARTE_DAS_BUSCAS)) / 4);
-    expect(orcamentoDaSemana(100, 30, 2)).toBe(25);
-    // gasto acima da parte da varredura: nada para a semana
-    expect(orcamentoDaSemana(100, 90, 2)).toBe(0);
+    // Starter: US$ 19 no ciclo de 01/12 a 31/12 (semanas de 01, 07, 14, 21 e 28)
+    const parte = parteDaSemana(19, "2026-12-01", "2026-12-31");
+    expect(parte).toBe(Math.floor(((19 * (1 - PARTE_DAS_BUSCAS)) / 5) * 100) / 100);
+    expect(orcamentoDaSemana(19, 0, parte)).toBe(parte);
+    // gastou tudo em buscas: a semana fica com o que sobra
+    expect(orcamentoDaSemana(19, 18, parte)).toBe(1);
+    expect(orcamentoDaSemana(19, 19, parte)).toBe(0);
+    // dia 09, com a varredura desta semana já feita: ficam guardadas as de 14, 21 e 28
+    expect(guardadoParaSemanas(parte, "2026-12-09", "2026-12-31", true)).toBeCloseTo(parte * 3);
+    expect(guardadoParaSemanas(parte, "2026-12-09", "2026-12-31", false)).toBeCloseTo(parte * 4);
+    // a soma das semanas nunca passa da parte da varredura
+    expect(parte * 5).toBeLessThanOrEqual(19 * (1 - PARTE_DAS_BUSCAS));
   });
 
   it("cobre inteiro o que cabe e, do que não cabe, os mais novos", () => {
