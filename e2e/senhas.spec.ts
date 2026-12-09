@@ -2,10 +2,15 @@ import { expect, type Page, test } from "@playwright/test";
 
 const A = "0f8fad5b-d9cb-469f-a165-70867728950e";
 const B = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
-const item = (id: string, nome: string, obs = "") => ({
+const item = (id: string, nome: string, obs = "", extra: Record<string, string> = {}) => ({
   id,
   nome,
   obs,
+  tipo: "outro",
+  donoTipo: "sarto",
+  dono: "",
+  login: "",
+  ...extra,
   criadoPor: "Pessoa de teste",
   criadoEm: "2026-12-01T10:00:00Z",
   atualizadoPor: "Pessoa de teste",
@@ -15,13 +20,16 @@ const item = (id: string, nome: string, obs = "") => ({
 /** A rota /api/senhas simulada: a tela só fala com ela, e aqui se vê o que ela pede */
 async function simular(page: Page, podeApagar: boolean) {
   const pedidos: { metodo: string; url: string; corpo: unknown }[] = [];
-  let lista = [item(A, "Wi-fi do escritório", "rede Sarto 5G"), item(B, "Conta do Google", "e-mail da recepção\npede código no celular da recepção")];
+  let lista = [
+    item(A, "Wi-fi do escritório", "rede Sarto 5G", { tipo: "wifi" }),
+    item(B, "Conta do Google", "pede código no celular da recepção", { tipo: "google", donoTipo: "setor", dono: "Financeiro", login: "financeiro@exemplo.com" }),
+  ];
   await page.route("**/api/senhas**", async (r) => {
     const req = r.request();
     const url = new URL(req.url());
     pedidos.push({ metodo: req.method(), url: url.search, corpo: req.postData() ? JSON.parse(req.postData() as string) : null });
     if (req.method() === "GET" && url.searchParams.get("id")) return r.fulfill({ json: { senha: url.searchParams.get("id") === A ? "senha-de-teste-wifi" : "outra" } });
-    if (req.method() === "GET") return r.fulfill({ json: { senhas: lista, podeApagar } });
+    if (req.method() === "GET") return r.fulfill({ json: { senhas: lista, podeApagar, pessoas: ["Pessoa A", "Pessoa B"] } });
     if (req.method() === "DELETE") {
       lista = lista.filter((s) => s.id !== url.searchParams.get("id"));
       return r.fulfill({ json: { ok: true } });
@@ -45,11 +53,22 @@ test.describe("banco de senhas", () => {
     expect(pedidos.some((p) => p.url === `?id=${A}`)).toBe(true);
     await page.getByRole("button", { name: "Ocultar a senha de Wi-fi do escritório" }).click();
     await expect(page.getByText("senha-de-teste-wifi")).toHaveCount(0);
+    // tipo, de quem e login aparecem na lista
+    await expect(page.getByText("Conta Google · de Financeiro")).toBeVisible();
+    await expect(page.getByText("financeiro@exemplo.com")).toBeVisible();
     // a busca acha pela observação, sem acento
     await page.getByRole("searchbox").fill("recepcao");
     await expect(page.getByText("Wi-fi do escritório")).toHaveCount(0);
     await expect(page.getByText("Conta do Google")).toBeVisible();
     await page.getByRole("searchbox").fill("");
+    // os filtros cortam por tipo e por dono
+    await page.getByLabel("Filtrar por tipo").selectOption("wifi");
+    await expect(page.getByText("Conta do Google")).toHaveCount(0);
+    await page.getByLabel("Filtrar por tipo").selectOption("");
+    await page.getByLabel("Filtrar por dono").selectOption("setor:Financeiro");
+    await expect(page.getByText("Wi-fi do escritório")).toHaveCount(0);
+    await expect(page.getByText("Conta do Google")).toBeVisible();
+    await page.getByLabel("Filtrar por dono").selectOption("");
     // sem permissão de apagar, o botão não aparece
     await page.getByRole("button", { name: "Editar Conta do Google" }).click();
     await expect(page.getByRole("dialog").getByRole("button", { name: "Apagar" })).toHaveCount(0);
@@ -58,13 +77,28 @@ test.describe("banco de senhas", () => {
     await page.getByRole("button", { name: "Nova senha" }).click();
     const g = page.getByRole("dialog");
     await expect(g.getByRole("button", { name: "Salvar" })).toBeDisabled();
-    await g.getByLabel("A que se refere").fill("Porta dos fundos");
+    await g.getByLabel("A que se refere").fill("Alarme da porta dos fundos");
     await g.getByLabel("Senha", { exact: true }).fill("1234#");
     await expect(g.getByLabel("Senha", { exact: true })).toHaveAttribute("type", "password");
+    // sem o tipo, e sem o nome quando é de uma pessoa, não salva
+    await expect(g.getByRole("button", { name: "Salvar" })).toBeDisabled();
+    await g.getByLabel("Tipo").selectOption("alarme");
+    await g.getByLabel("De quem é").selectOption("pessoa");
+    await expect(g.getByRole("button", { name: "Salvar" })).toBeDisabled();
+    await g.getByLabel("Pessoa").fill("Pessoa A");
+    await g.getByLabel("Login").fill("usuário 3");
     await g.getByLabel("Observações").fill("teclado ao lado do portão");
     await g.getByRole("button", { name: "Salvar" }).click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
-    expect(pedidos.find((p) => p.metodo === "POST")?.corpo).toEqual({ nome: "Porta dos fundos", senha: "1234#", obs: "teclado ao lado do portão" });
+    expect(pedidos.find((p) => p.metodo === "POST")?.corpo).toEqual({
+      nome: "Alarme da porta dos fundos",
+      tipo: "alarme",
+      donoTipo: "pessoa",
+      dono: "Pessoa A",
+      login: "usuário 3",
+      senha: "1234#",
+      obs: "teclado ao lado do portão",
+    });
   });
   test("quem tem permissão apaga, com confirmação", async ({ page }) => {
     const pedidos = await simular(page, true);
