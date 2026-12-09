@@ -1,4 +1,5 @@
 import { fotoDoMolde, telefone, telefoneNoTexto } from "./contato";
+import { limiteDaBusca, portaisDaBusca, reservaDaBusca } from "./custoVarredura";
 import { acharEmpreendimento, empreendimentoDaBusca } from "./empreendimentos";
 import { chaveDoPedido, entradaZap, type PedidoBusca, type PortalBusca, urlOlx } from "./varredura";
 
@@ -196,44 +197,48 @@ export async function iniciar(intervaloHoras: number): Promise<{ ok: boolean; mo
 }
 
 /**
- * Busca pedida pela tela, com os filtros de quem pede. No crédito gratuito só a OLX (a mais barata),
- * até 150 anúncios; com o plano pago (APIFY_TETO_MES de 25 para cima), também o ZAP e o Viva Real.
+ * Busca pedida pela tela, com os filtros de quem pede. No crédito gratuito só a OLX (a mais barata);
+ * com o plano pago (APIFY_TETO_MES de 25 para cima), também o ZAP e o Viva Real. Quem pede escolhe até
+ * quantos anúncios por portal, e a reserva de cada rodada sai do preço do coletor (`custoVarredura`).
  * A mesma busca não roda de novo em 24 horas: o que ela trouxe já está na lista.
  */
-const PEDIDA_GRATIS: Porte = { limite: 150, teto: 0.18 };
-const PEDIDA_PAGA: Record<PortalBusca, Porte> = { olx: { limite: 400, teto: 1.4 }, zap: { limite: 500, teto: 1.2 }, vivareal: { limite: 500, teto: 1.2 } };
 const ATOR_DO_PORTAL: Record<PortalBusca, string> = { olx: OLX, zap: ZAP, vivareal: VIVA_REAL };
 const REPETE_EM_HORAS = 24;
 export const planoPago = () => PAGO;
-const portaisDaBusca = (p: PedidoBusca): PortalBusca[] => (PAGO ? (p.portais ?? ["olx", "zap", "vivareal"]) : ["olx"]);
 const hora = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" });
 
 export async function iniciarBusca(p: PedidoBusca): Promise<{ ok: boolean; motivo?: string }> {
   const rs = await rodadas();
   if (rs.some(rodando)) return { ok: false, motivo: "Já há uma varredura em andamento. Tente quando ela terminar." };
-  const marca = `pedida-${p.negocio}|${chaveDoPedido(p)}`;
+  const limite = limiteDaBusca(p, PAGO);
+  const marca = `pedida-${p.negocio}|${chaveDoPedido({ ...p, limite })}`;
   const igual = rs.find((r) => r.busca === marca && entregou(r) && Date.now() - Date.parse(r.inicio) < REPETE_EM_HORAS * 36e5);
   if (igual) return { ok: false, motivo: `Essa mesma busca rodou às ${hora(igual.inicio)}. O que ela trouxe já está na lista; mude um filtro para buscar outros imóveis.` };
   const gasto = await gastoDoMes();
   let reservado = 0;
   const feitos: string[] = [];
   let falha: unknown;
-  for (const portal of portaisDaBusca(p)) {
+  const fora: string[] = [];
+  for (const portal of portaisDaBusca(p, PAGO)) {
     const ator = ATOR_DO_PORTAL[portal];
-    const porte = PAGO ? PEDIDA_PAGA[portal] : PEDIDA_GRATIS;
-    const teto = tetoDaRodada(ator, porte);
-    if (gasto + reservado + teto > TETO_MES) continue;
+    const teto = reservaDaBusca(portal, limite);
+    const nome = portal === "olx" ? "OLX" : portal === "zap" ? "ZAP" : "Viva Real";
+    if (gasto + reservado + teto > TETO_MES) {
+      fora.push(nome);
+      continue;
+    }
     reservado += teto;
     try {
-      const entrada = portal === "olx" ? olx([urlOlx(p)], true)(porte.limite) : entradaZap(p, porte.limite);
+      const entrada = portal === "olx" ? olx([urlOlx(p)], true)(limite) : entradaZap(p, limite);
       const r = await api(`/acts/${ator}/runs?maxTotalChargeUsd=${teto}&timeout=3600`, { method: "POST", body: JSON.stringify(entrada) });
       await anotar(r.data.id, marca).catch(() => undefined);
-      feitos.push(portal === "olx" ? "OLX" : portal === "zap" ? "ZAP" : "Viva Real");
+      feitos.push(nome);
     } catch (e) {
       falha = e;
     }
   }
-  if (feitos.length) return { ok: true, motivo: `Buscando no ${feitos.join(", ")} com esses filtros. Os imóveis novos entram sozinhos em alguns minutos.` };
+  const semCredito = fora.length ? ` ${fora.join(" e ")} ficou de fora: não cabia no crédito do mês.` : "";
+  if (feitos.length) return { ok: true, motivo: `Buscando no ${feitos.join(", ")} com esses filtros. Os imóveis novos entram sozinhos em alguns minutos.${semCredito}` };
   if (falha) throw falha;
   return { ok: false, motivo: `Crédito do mês no fim (US$ ${gasto.toFixed(2)} de ${TETO_MES.toFixed(0)}). Volta no próximo ciclo.` };
 }

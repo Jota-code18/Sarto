@@ -30,6 +30,8 @@ export interface PedidoBusca {
   quartos?: number;
   areaMin?: number;
   areaMax?: number;
+  /** até quantos anúncios por portal; o servidor confere com o que o plano permite */
+  limite?: number;
 }
 
 const valor = (x: unknown, teto = 1e9) => (typeof x === "number" && Number.isFinite(x) && x > 0 ? Math.min(Math.round(x), teto) : undefined);
@@ -54,6 +56,7 @@ export function lerPedido(x: unknown): PedidoBusca | null {
   const quartos = valor(o.quartos, 4);
   const areaMin = valor(o.areaMin, 1e6);
   const areaMax = valor(o.areaMax, 1e6);
+  const limite = valor(o.limite, 1e5);
   return {
     negocio: o.negocio,
     ...(portais.length ? { portais } : {}),
@@ -65,6 +68,7 @@ export function lerPedido(x: unknown): PedidoBusca | null {
     ...(quartos ? { quartos } : {}),
     ...(areaMin ? { areaMin } : {}),
     ...(areaMax && (!areaMin || areaMax >= areaMin) ? { areaMax } : {}),
+    ...(limite ? { limite } : {}),
   };
 }
 

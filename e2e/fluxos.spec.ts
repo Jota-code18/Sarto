@@ -51,7 +51,7 @@ test.describe("varredura completa", () => {
     await request.get("http://localhost:3991/zerar");
     await entrar(page);
     await page.goto(`${COM_SENHA}/varredura`);
-    await page.getByRole("button", { name: "Varrer agora" }).click();
+    await page.getByRole("button", { name: "Varrer a cidade agora" }).click();
     await expect(page.getByRole("button", { name: "Sobrado de teste no Anavile" })).toBeVisible({ timeout: 30000 });
     // coleta do ZAP interrompida por tempo também entra
     await expect(page.getByRole("button", { name: "Casa de teste em condomínio" })).toBeVisible({ timeout: 15000 });
@@ -87,7 +87,7 @@ test.describe("varredura completa", () => {
     await expect(page.getByText("Donos para abordar")).toBeVisible();
     await expect(page.getByRole("link", { name: /Abrir Sobrado de teste/ })).toBeVisible();
     await page.goto(`${COM_SENHA}/varredura`);
-    await page.getByRole("button", { name: "Varrer agora" }).click();
+    await page.getByRole("button", { name: "Varrer a cidade agora" }).click();
     await expect(page.getByText("A última varredura é recente")).toBeVisible();
     // da varredura para o checklist da captação
     await page.getByRole("button", { name: "Sobrado de teste no Anavile" }).click();
@@ -119,7 +119,15 @@ test.describe("varredura completa", () => {
     await expect(page.getByText(/Fora do padrão/)).toHaveCount(0);
     await page.getByLabel("Valor mínimo").fill("999999999");
     await expect(page.getByText("Nada com esse filtro.")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Buscar com esses filtros" })).toBeVisible();
+    // com filtro, a busca nos portais mostra o que vai buscar e quanto deve custar antes de rodar
+    const busca = page.getByRole("region", { name: "Buscar nos portais com esses filtros" });
+    await expect(busca.getByText("Venda · a partir de R$ 999.999.999")).toBeVisible();
+    await expect(busca.getByText(/^OLX:.*gasto provável US\$/)).toBeVisible();
+    await expect(busca.getByText(/Estimativa: US\$/)).toBeVisible();
+    // no crédito gratuito, até 300 anúncios e só a OLX
+    await expect(busca.getByLabel("Até quantos anúncios por portal").locator("option")).toHaveText(["100", "300"]);
+    await expect(busca.getByText(/^ZAP/)).toHaveCount(0);
+    await expect(busca.getByRole("button", { name: "Varrer com esses filtros" })).toBeEnabled();
     await page.getByLabel("Valor mínimo").fill("");
     await page.getByLabel("Valor máximo").fill("1.800.000");
     await expect(page.getByRole("button", { name: "Sobrado de teste no Anavile" })).toBeVisible();

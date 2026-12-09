@@ -3,7 +3,7 @@ import { MessageCircle } from "lucide-react";
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { Contato, FotoAnuncio, LinkPortal } from "@/componentes/anuncio";
 import { BotoesCaptar } from "@/componentes/captar";
-import { Coleta } from "@/componentes/coleta";
+import { BuscaNosPortais, Coleta, useColeta } from "@/componentes/coleta";
 import { Formulario, type GrupoDef } from "@/componentes/formulario";
 import {
   Abas,
@@ -102,6 +102,7 @@ export default function Varredura() {
     setFiltro("ultima");
     setAba("varredura");
   }, []);
+  const coleta = useColeta(chegaram);
   const grupos = useMemo(() => montarGrupos(dados.anuncios, carteira, regras), [dados.anuncios, carteira, regras]);
   const st = (g: Grupo) => [g.principal, ...g.outros].find((a) => a.status !== "abordar")?.status ?? "abordar";
   // varredura aberta: tudo o que veio, ordenado pela chance de captar; quem usa filtra. O que já é da Sarto fica à parte
@@ -188,7 +189,7 @@ export default function Varredura() {
       <Cabecalho
         area="COMERCIAL VARREDURA"
         titulo="Varredura dos portais"
-        texto="Tudo o que a varredura pegou na cidade, uma linha por imóvel, primeiro o que tem mais chance de captar. Use os filtros para achar o que procura ou para buscar nos portais. O que já é da Sarto fica à parte."
+        texto="Tudo o que a varredura pegou na cidade, uma linha por imóvel, primeiro o que tem mais chance de captar. Use os filtros para achar o que procura ou para varrer os portais na hora, com a estimativa de gasto antes. O que já é da Sarto fica à parte."
       >
         <Copiar texto={resumo} pequeno={false}>
           Copiar lista do Igor
@@ -206,7 +207,7 @@ export default function Varredura() {
         <Numero valor={lista.filter((x) => x.baixou > 0).length} nome="Baixaram de preço" />
       </Numeros>
 
-      <Coleta pedido={pedido} onChegaram={chegaram} />
+      <Coleta c={coleta} />
 
       <Abas
         atual={aba}
@@ -346,6 +347,8 @@ export default function Varredura() {
         )}
       </div>
 
+      <BuscaNosPortais c={coleta} pedido={pedido} />
+
       <div className={cx("grid gap-6", aba === "varredura" && bairros.length > 2 && "lg:grid-cols-[1fr_250px]")}>
         <div className="min-w-0">
           {lista.length === 0 ? (
@@ -353,8 +356,8 @@ export default function Varredura() {
               {filtro === "ultima"
                 ? "A última busca não trouxe imóvel novo com esses filtros."
                 : dados.anuncios.length
-                  ? "Nada com esse filtro. Use Buscar com esses filtros para trazer dos portais."
-                  : "Nenhuma varredura ainda. Use Varrer agora ou escolha filtros e busque."}
+                  ? "Nada com esse filtro. Use Varrer com esses filtros, logo acima, para trazer dos portais."
+                  : "Nenhuma varredura ainda. Use Varrer a cidade agora ou escolha filtros e varra com eles."}
             </Vazio>
           ) : (
             <Tabela className="md:min-w-[900px]">
