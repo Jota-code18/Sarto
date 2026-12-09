@@ -64,6 +64,7 @@ beforeAll(async () => {
     "0013_assinaturas.sql",
     "0014_centros_de_custo.sql",
     "0015_banco_de_senhas.sql",
+    "0016_senhas_tipo_dono_login.sql",
   ])
     await db.exec(readFileSync(`supabase/migrations/${m}`, "utf8"));
   for (const id of [SOCIO, LOCACAO, CORRETOR, INATIVO, SEM_CONVITE]) await db.exec(`insert into auth.users values ('${id}')`);
@@ -242,26 +243,36 @@ describe("banco de senhas", () => {
       await expect(como(q, "select * from public.senhas")).rejects.toThrow(/permission denied/);
       await expect(como(q, "select * from public.senhas_quem_apaga")).rejects.toThrow(/permission denied/);
       await expect(como(q, "select public.senha_ver(gen_random_uuid())")).rejects.toThrow(/permission denied/);
-      await expect(como(q, "select public.senha_criar('x', 'y', '', 'z')")).rejects.toThrow(/permission denied/);
+      await expect(como(q, "select public.senha_criar('x', 'y', '', 'z', 'outro', '', 'sarto', '')")).rejects.toThrow(/permission denied/);
     }
   });
   it("cadastra, mostra e muda pelo servidor; a senha fica fora da tabela", async () => {
-    const { id } = await um<{ id: string }>("select public.senha_criar('  Porta da frente ', 'segredo-1', 'tem alarme', 'S') as id");
+    const { id } = await um<{ id: string }>("select public.senha_criar('  Porta da frente ', 'segredo-1', 'tem alarme', 'S', 'porta', ' ', 'sarto', 'some') as id");
     const linha = await um<{ nome: string; obs: string; criado_por: string }>(`select * from public.senhas where id = '${id}'`);
-    expect(linha).toMatchObject({ nome: "Porta da frente", obs: "tem alarme", criado_por: "S" });
+    expect(linha).toMatchObject({ nome: "Porta da frente", obs: "tem alarme", criado_por: "S", tipo: "porta", login: "", dono_tipo: "sarto", dono: "" });
     expect(JSON.stringify(linha)).not.toContain("segredo-1");
     expect(await um(`select public.senha_ver('${id}') as s`)).toEqual({ s: "segredo-1" });
     // sem senha nova, muda só nome e observação
-    expect(await um(`select public.senha_mudar('${id}', 'Porta', null, '', 'L') as ok`)).toEqual({ ok: true });
+    expect(await um(`select public.senha_mudar('${id}', 'Alarme', null, '', 'L', 'alarme', ' cod-7 ', 'pessoa', ' Pessoa A ') as ok`)).toEqual({ ok: true });
     expect(await um(`select public.senha_ver('${id}') as s`)).toEqual({ s: "segredo-1" });
-    expect(await um(`select public.senha_mudar('${id}', 'Porta', 'segredo-2', '', 'L') as ok`)).toEqual({ ok: true });
+    expect(await um(`select tipo, login, dono_tipo, dono from public.senhas where id = '${id}'`)).toEqual({
+      tipo: "alarme",
+      login: "cod-7",
+      dono_tipo: "pessoa",
+      dono: "Pessoa A",
+    });
+    expect(await um(`select public.senha_mudar('${id}', 'Porta', 'segredo-2', '', 'L', 'porta', '', 'setor', 'Financeiro') as ok`)).toEqual({ ok: true });
     expect(await um(`select public.senha_ver('${id}') as s`)).toEqual({ s: "segredo-2" });
     expect(await um(`select atualizado_por from public.senhas where id = '${id}'`)).toEqual({ atualizado_por: "L" });
-    expect(await um("select public.senha_mudar(gen_random_uuid(), 'x', 'y', '', 'L') as ok")).toEqual({ ok: false });
-    await expect(servidor("select public.senha_criar('   ', 'x', '', 'S')")).rejects.toThrow(/check constraint/);
+    expect(await um("select public.senha_mudar(gen_random_uuid(), 'x', 'y', '', 'L', 'outro', '', 'sarto', '') as ok")).toEqual({ ok: false });
+    await expect(servidor("select public.senha_criar('   ', 'x', '', 'S', 'outro', '', 'sarto', '')")).rejects.toThrow(/check constraint/);
+    // tipo fora da lista e setor ou pessoa sem nome o banco recusa, mesmo que a rota deixe passar
+    await expect(servidor("select public.senha_criar('x', 'x', '', 'S', 'qualquer', '', 'sarto', '')")).rejects.toThrow(/check constraint/);
+    await expect(servidor("select public.senha_criar('x', 'x', '', 'S', 'outro', '', 'pessoa', '  ')")).rejects.toThrow(/check constraint/);
+    await expect(servidor("select public.senha_criar('x', 'x', '', 'S', 'outro', '', 'chefe', 'A')")).rejects.toThrow(/check constraint/);
   });
   it("só quem está na lista, com conta ativa, apaga; o segredo sai junto", async () => {
-    const { id } = await um<{ id: string }>("select public.senha_criar('Google', 'g-1', '', 'S') as id");
+    const { id } = await um<{ id: string }>("select public.senha_criar('Google', 'g-1', '', 'S', 'google', '', 'sarto', '') as id");
     const segredo = (await um<{ segredo: string }>(`select segredo from public.senhas where id = '${id}'`)).segredo;
     // sócio fora da lista não apaga
     expect(await um(`select public.pode_apagar_senhas('${SOCIO}') as ok`)).toEqual({ ok: false });

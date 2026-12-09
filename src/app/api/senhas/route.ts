@@ -1,5 +1,6 @@
 import { apagarSenha, bancoLigado, criarSenha, listarSenhas, mudarSenha, nomeDaSenha, podeApagarSenhas, registrarAtividades, verSenha } from "@/lib/banco";
 import { mesmaOrigem } from "@/lib/protecao";
+import { listarContas } from "@/lib/sessao";
 import { idValido, lerMudancaSenha, lerSenhaNova } from "@/lib/senhas";
 import { naoEntrou, type Pedido, quemPede, semPermissao } from "../quem";
 
@@ -36,6 +37,13 @@ async function corpo(req: Request): Promise<unknown> {
 }
 const registrar = (p: Logado, texto: string) => registrarAtividades([{ area: AREA, texto }], p.eu.nome).catch(() => undefined);
 
+/** Nomes de quem tem conta ativa, para sugerir em "de uma pessoa"; sem eles, a tela aceita qualquer nome */
+const pessoas = async () =>
+  (await listarContas().catch(() => []))
+    .filter((c) => c.ativo)
+    .map((c) => c.nome)
+    .filter(Boolean);
+
 /** Sem ?id: a lista, sem senha. Com ?id: a senha daquela linha, e o histórico anota quem viu. */
 export async function GET(req: Request) {
   const p = logado(await quemPede());
@@ -43,8 +51,8 @@ export async function GET(req: Request) {
   const id = new URL(req.url).searchParams.get("id");
   try {
     if (id === null) {
-      const [senhas, podeApagar] = await Promise.all([listarSenhas(), podeApagarSenhas(p.eu.id)]);
-      return ok({ senhas, podeApagar });
+      const [senhas, podeApagar, nomes] = await Promise.all([listarSenhas(), podeApagarSenhas(p.eu.id), pessoas()]);
+      return ok({ senhas, podeApagar, pessoas: nomes });
     }
     if (!idValido(id)) return recusa(400, "Pedido inválido");
     const [senha, nome] = await Promise.all([verSenha(id), nomeDaSenha(id)]);
@@ -63,7 +71,8 @@ export async function POST(req: Request) {
   const n = lerSenhaNova(await corpo(req));
   if ("erro" in n) return recusa(400, n.erro);
   try {
-    const id = await criarSenha(n.nome, n.senha, n.obs, p.eu.nome);
+    const { senha, ...d } = n;
+    const id = await criarSenha(d, senha, p.eu.nome);
     await registrar(p, `cadastrou a senha de ${n.nome}`);
     return ok({ id });
   } catch {
@@ -78,7 +87,8 @@ export async function PATCH(req: Request) {
   const m = lerMudancaSenha(await corpo(req));
   if ("erro" in m) return recusa(400, m.erro);
   try {
-    if (!(await mudarSenha(m.id, m.nome, m.senha, m.obs, p.eu.nome))) return recusa(404, "Senha não encontrada");
+    const { id, senha, ...d } = m;
+    if (!(await mudarSenha(id, d, senha, p.eu.nome))) return recusa(404, "Senha não encontrada");
     await registrar(p, m.senha === null ? `mudou os dados de ${m.nome}` : `trocou a senha de ${m.nome}`);
     return ok({ ok: true });
   } catch {

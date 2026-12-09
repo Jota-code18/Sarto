@@ -1,4 +1,5 @@
 import { type AtividadeNova, type Atividade, type Mudancas, type Op, type Registro, ultimaVersao } from "./sincronia";
+import type { DadosSenha, DonoSenha, SenhaItem, TipoSenha } from "./senhas";
 
 /**
  * O banco da Sarto (Supabase), só pelo servidor. A chave secreta vai no cabeçalho apikey e nunca
@@ -89,21 +90,47 @@ export async function apagarArquivo(caminho: string) {
 }
 
 /**
- * Banco de senhas (migração 0015): a senha fica no Vault do Supabase e só sai pela função senha_ver.
+ * Banco de senhas (migrações 0015 e 0016): a senha fica no Vault do Supabase e só sai pela função senha_ver.
  * A lista não leva senha. Apagar confere no banco se a pessoa está em senhas_quem_apaga.
  */
-type LinhaSenha = { id: string; nome: string; obs: string; criado_por: string; criado_em: string; atualizado_por: string; atualizado_em: string };
+type LinhaSenha = {
+  id: string;
+  nome: string;
+  tipo: TipoSenha;
+  dono_tipo: DonoSenha;
+  dono: string;
+  login: string;
+  obs: string;
+  criado_por: string;
+  criado_em: string;
+  atualizado_por: string;
+  atualizado_em: string;
+};
 const rpc = async <T>(f: string, args: Record<string, unknown>): Promise<T> =>
   (await pedir(`/rest/v1/rpc/${f}`, { method: "POST", headers: json, body: JSON.stringify(args) })).json() as Promise<T>;
+const argsSenha = (d: DadosSenha) => ({ p_nome: d.nome, p_obs: d.obs, p_tipo: d.tipo, p_login: d.login, p_dono_tipo: d.donoTipo, p_dono: d.dono });
 
-export async function listarSenhas() {
-  const l = (await (await pedir("/rest/v1/senhas?select=id,nome,obs,criado_por,criado_em,atualizado_por,atualizado_em&order=nome&limit=2000")).json()) as LinhaSenha[];
-  return l.map((s) => ({ id: s.id, nome: s.nome, obs: s.obs, criadoPor: s.criado_por, criadoEm: s.criado_em, atualizadoPor: s.atualizado_por, atualizadoEm: s.atualizado_em }));
+export async function listarSenhas(): Promise<SenhaItem[]> {
+  const campos = "id,nome,tipo,dono_tipo,dono,login,obs,criado_por,criado_em,atualizado_por,atualizado_em";
+  const l = (await (await pedir(`/rest/v1/senhas?select=${campos}&order=nome&limit=2000`)).json()) as LinhaSenha[];
+  return l.map((s) => ({
+    id: s.id,
+    nome: s.nome,
+    tipo: s.tipo,
+    donoTipo: s.dono_tipo,
+    dono: s.dono,
+    login: s.login,
+    obs: s.obs,
+    criadoPor: s.criado_por,
+    criadoEm: s.criado_em,
+    atualizadoPor: s.atualizado_por,
+    atualizadoEm: s.atualizado_em,
+  }));
 }
-export const criarSenha = (nome: string, senha: string, obs: string, quem: string) => rpc<string>("senha_criar", { p_nome: nome, p_senha: senha, p_obs: obs, p_quem: quem });
+export const criarSenha = (d: DadosSenha, senha: string, quem: string) => rpc<string>("senha_criar", { ...argsSenha(d), p_senha: senha, p_quem: quem });
 export const verSenha = (id: string) => rpc<string | null>("senha_ver", { p_id: id });
-export const mudarSenha = (id: string, nome: string, senha: string | null, obs: string, quem: string) =>
-  rpc<boolean>("senha_mudar", { p_id: id, p_nome: nome, p_senha: senha, p_obs: obs, p_quem: quem });
+export const mudarSenha = (id: string, d: DadosSenha, senha: string | null, quem: string) =>
+  rpc<boolean>("senha_mudar", { ...argsSenha(d), p_id: id, p_senha: senha, p_quem: quem });
 export const apagarSenha = (id: string, usuario: string) => rpc<boolean>("senha_apagar", { p_id: id, p_usuario: usuario });
 export const podeApagarSenhas = (usuario: string) => rpc<boolean>("pode_apagar_senhas", { p_usuario: usuario });
 export async function nomeDaSenha(id: string): Promise<string | null> {
