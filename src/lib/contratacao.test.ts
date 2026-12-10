@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  abreContrato,
   atraso,
   chavesLiberadas,
   checklistDoCard,
@@ -7,11 +8,14 @@ import {
   darParecer,
   driveValido,
   ETAPAS_CONTRATO,
+  etapasDa,
   faltaParaContrato,
   parecerAtual,
   pedidoDeDocumentos,
   podeFinalizar,
+  textoFicha,
 } from "./contratacao";
+import { documentosExigidos } from "./documentos";
 import { ETAPAS_VENDA, emContrato, faltaParaFechar } from "./juridico";
 import { chavesTravadasNoContrato } from "./locacao";
 import { COLUNAS_PADRAO } from "./quadro";
@@ -104,6 +108,27 @@ describe("funil de contrato de locação", () => {
     expect(faltaParaContrato(quase, { ...checklistDoCard(quase), certidoes: undefined } as unknown as Checklist)).toContain("Certidões e consultas em dia");
     const pronto = { ...quase, pareceres: [{ ...gabi, aceita: true, obs: "" }] };
     expect(faltaParaContrato(pronto)).toEqual([]);
+  });
+
+  it("intermediação abre um contrato como a locação nova, sem administração", () => {
+    expect(abreContrato("intermediacao")).toBe(true);
+    expect(abreContrato("nova")).toBe(true);
+    expect(abreContrato("renovacao")).toBe(false);
+    expect(etapasDa("intermediacao")).toEqual(etapasDa("nova"));
+    // pede as partes e o valor, não um contrato que já existe
+    const vazio = faltaParaContrato(card({ operacao: "intermediacao", inquilino: pessoa(""), aluguel: 0 }));
+    expect(vazio).toContain("Nome do inquilino");
+    expect(vazio).not.toContain("Contrato que vai mudar");
+    const ficha = textoFicha(card({ operacao: "intermediacao", ficha: { honorarios: 2000 } }));
+    expect(ficha).toContain("INTERMEDIAÇÃO");
+    expect(ficha).toMatch(/Honorários da intermediação: R\$\s2\.000/);
+    // documentos: sem contrato de administração, procuração nem Pix do repasse
+    const ids = documentosExigidos({ contratacaoId: "c1", imovel: "Casa teste", proprietario: pessoa("Dono"), inquilino: pessoa("Inquilino"), modalidade: "intermediacao" }).map(
+      (d) => d.id,
+    );
+    expect(ids).not.toContain("imovel:contrato_adm");
+    expect(ids).not.toContain("imovel:procuracao");
+    expect(ids).toContain("contrato:contrato_locacao");
   });
 
   it("ativar aparece da coluna de assinatura em diante, e só com nada faltando", () => {

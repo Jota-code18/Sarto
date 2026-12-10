@@ -377,7 +377,8 @@ export interface Parecer extends Feito {
 }
 /** Card do funil de contrato de locação: da proposta fechada à entrega das chaves */
 /** O que o card do funil de contrato faz: locação nova ou mudança num contrato que já existe */
-export type Operacao = "nova" | "renovacao" | "aditivo" | "distrato" | "cancelamento";
+/** "intermediacao": locação nova em que a Sarto só faz o contrato; o proprietário cuida da cobrança e do repasse */
+export type Operacao = "nova" | "intermediacao" | "renovacao" | "aditivo" | "distrato" | "cancelamento";
 
 export interface ContratacaoLocacao {
   id: string;
@@ -443,6 +444,8 @@ interface FichaLocacao {
   /** pintura e limpeza na devolução, como o contrato pedir */
   entrega?: string;
   clausulas?: string;
+  /** honorários da intermediação, pagos pelo proprietário */
+  honorarios?: number;
   /** renovação: novo fim e novo valor */
   novoFim?: Dia;
   novoAluguel?: number;

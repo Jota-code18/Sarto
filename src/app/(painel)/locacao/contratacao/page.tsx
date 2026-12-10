@@ -23,6 +23,7 @@ import {
   darParecer,
   driveValido,
   encerraContrato,
+  abreContrato,
   etapasDa,
   faltaParaContrato,
   ITENS_AUTOMATICOS,
@@ -44,7 +45,7 @@ import type { ContratacaoLocacao, Feito, Operacao } from "@/lib/tipos";
 import { completarComJetimob, type ImovelJetimob, imovelPorCodigo } from "@/lib/jetimob";
 
 const GARANTIAS = Object.entries(NOMES_GARANTIA).map(([id, nome]) => ({ id, nome }));
-const nova = (v: Record<string, unknown>) => !v.operacao || v.operacao === "nova";
+const nova = (v: Record<string, unknown>) => abreContrato(v.operacao as Operacao | undefined);
 const GRUPOS: GrupoDef[] = [
   {
     grupo: "Locação",
@@ -71,6 +72,7 @@ const FICHA: GrupoDef[] = [
       { k: "ficha.novoFim", nome: "Novo fim", tipo: "data", col: 3, se: (v) => v.operacao === "renovacao" },
       { k: "ficha.novoAluguel", nome: "Novo aluguel", tipo: "dinheiro", col: 3, se: (v) => v.operacao === "renovacao" },
       { k: "ficha.saidaEm", nome: "Data de saída", tipo: "data", col: 3, se: (v) => encerraContrato(v.operacao as Operacao) },
+      { k: "ficha.honorarios", nome: "Honorários da intermediação", tipo: "dinheiro", col: 3, se: (v) => v.operacao === "intermediacao" },
     ],
   },
   {
@@ -223,6 +225,8 @@ export default function FunilContrato() {
         garantia: ed.garantia,
         garantiaTipo: ed.ficha?.garantiaTipo,
         mobiliado: ed.ficha?.mobiliado,
+        // intermediação: sem contrato de administração, procuração nem Pix do repasse
+        ...(ed.operacao === "intermediacao" ? { modalidade: "intermediacao" as const } : {}),
         docsDispensados: ed.docsDispensados,
       }
     : null;
@@ -308,7 +312,7 @@ export default function FunilContrato() {
   const ativar = () => {
     if (!ed || !fim.pode) return;
     const quem = feito();
-    if (op !== "nova") {
+    if (!abreContrato(op)) {
       if (!alvo) return avisar("O contrato escolhido não existe mais", "erro");
       const n =
         op === "renovacao" && ed.ficha?.novoFim
@@ -365,7 +369,8 @@ export default function FunilContrato() {
       ...condicoesDe(fx),
       mobiliado: fx.mobiliado,
       moveis: fx.moveis,
-      adm: { renovaAuto: true },
+      // intermediação: a Sarto só fez a locação; sem administração, cobrança nem repasse
+      ...(op === "intermediacao" ? { modalidade: "intermediacao" as const, honorarios: fx.honorarios ?? 0 } : { adm: { renovaAuto: true } }),
       docsDispensados: ed.docsDispensados,
       status: "ativo",
       checklist: checklistDoContrato(ed, quem, check),
@@ -376,8 +381,12 @@ export default function FunilContrato() {
     // o dossiê de certidões vai junto: passa a ficar na aba Dossiê do contrato
     if (doss) salvar("dossies", { ...doss, origemId: id });
     remover("contratacoes", ed.id);
-    registrar("Locação", `ativou o contrato de ${ed.imovel}`);
-    avisar("Contrato ativo em Contratos, com os documentos do card. O que faltou de vistoria, garantia e chaves está no checklist dele.");
+    registrar("Locação", `ativou ${op === "intermediacao" ? "a intermediação" : "o contrato"} de ${ed.imovel}`);
+    avisar(
+      op === "intermediacao"
+        ? "Intermediação ativa em Contratos, na aba Intermediações, com os documentos do card."
+        : "Contrato ativo em Contratos, com os documentos do card. O que faltou de vistoria, garantia e chaves está no checklist dele.",
+    );
     setEd(null);
   };
 
@@ -385,7 +394,7 @@ export default function FunilContrato() {
   const encaminhar = () => {
     if (!ed) return;
     const n = { ...ed, ficha: { ...ed.ficha, enviada: feito() } };
-    const destino = colunas.find((c) => c.id === (op === "nova" ? "analise" : "confeccao"));
+    const destino = colunas.find((c) => c.id === (abreContrato(op) ? "analise" : "confeccao"));
     const posicao = (id: string) => colunas.findIndex((c) => c.id === colunaDoCard(colunas, id));
     if (destino && existe && posicao(ed.coluna) < posicao(destino.id)) {
       gravar({ ...n, coluna: destino.id, entrouEm: agora() });
@@ -524,7 +533,7 @@ export default function FunilContrato() {
                 <select
                   className="campo mt-1"
                   value={op}
-                  onChange={(e) => setEd({ ...ed, operacao: e.target.value as typeof op, contratoId: e.target.value === "nova" ? undefined : ed.contratoId })}
+                  onChange={(e) => setEd({ ...ed, operacao: e.target.value as typeof op, contratoId: abreContrato(e.target.value as Operacao) ? undefined : ed.contratoId })}
                 >
                   {Object.entries(NOMES_OPERACAO).map(([id, nome]) => (
                     <option key={id} value={id}>
@@ -533,7 +542,7 @@ export default function FunilContrato() {
                   ))}
                 </select>
               </label>
-              {op !== "nova" && (
+              {!abreContrato(op) && (
                 <label className="col-span-6 text-[12px] font-medium sm:col-span-3">
                   Contrato que muda
                   <select
@@ -565,11 +574,11 @@ export default function FunilContrato() {
               <FimDoContrato
                 {...fim}
                 falta={falta}
-                acao={op === "nova" ? "Ativar contrato" : `Aplicar ${NOMES_OPERACAO[op].toLowerCase()}`}
-                para={op === "nova" ? "ativar o contrato" : "aplicar ao contrato"}
+                acao={abreContrato(op) ? "Ativar contrato" : `Aplicar ${NOMES_OPERACAO[op].toLowerCase()}`}
+                para={abreContrato(op) ? "ativar o contrato" : "aplicar ao contrato"}
                 coluna={nomeColuna(COLUNA_ASSINATURA)}
                 pronto={
-                  op === "nova"
+                  abreContrato(op)
                     ? "Contrato assinado. Ao ativar, garantia, vistoria e chaves que faltarem vão para o checklist do contrato."
                     : op === "renovacao"
                       ? "Termo assinado. Ao aplicar, o contrato ganha o novo prazo e o novo valor, e a taxa de renovação soma à de administração no 1º aluguel do período."
@@ -622,7 +631,7 @@ export default function FunilContrato() {
                 )}
               </div>
               <Formulario grupos={FICHA} valor={ed} onMuda={setEd} />
-              {op === "nova" && (
+              {abreContrato(op) && (
                 <CondicoesEspeciais
                   semAviso
                   k={{
@@ -646,7 +655,7 @@ export default function FunilContrato() {
                 </Botao>
               </div>
             </section>
-            {partes && op === "nova" && (
+            {partes && abreContrato(op) && (
               <section>
                 <h3 className="mb-2 text-[13px] font-semibold uppercase tracking-wide">Documentos</h3>
                 {existe ? (
@@ -656,7 +665,7 @@ export default function FunilContrato() {
                 )}
               </section>
             )}
-            {op !== "nova" && alvo && (
+            {!abreContrato(op) && alvo && (
               <Nota>
                 Os documentos ficam no contrato {alvo.codigo}. Anexe lá o termo assinado, ou{" "}
                 <Link className="underline underline-offset-4" href={`/locacao?c=${alvo.id}`}>

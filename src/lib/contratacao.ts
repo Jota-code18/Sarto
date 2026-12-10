@@ -124,6 +124,7 @@ export const chavesLiberadas = (check: Checklist) => !!check.assinado && vistori
 
 export const NOMES_OPERACAO: Record<Operacao, string> = {
   nova: "Nova locação",
+  intermediacao: "Intermediação",
   renovacao: "Renovação",
   aditivo: "Aditivo",
   distrato: "Distrato",
@@ -132,6 +133,8 @@ export const NOMES_OPERACAO: Record<Operacao, string> = {
 
 /** Distrato e cancelamento encerram o contrato: pedem a data de saída e levam o contrato para a saída */
 export const encerraContrato = (op: Operacao = "nova") => op === "distrato" || op === "cancelamento";
+/** Locação nova e intermediação abrem um contrato; as outras mudam um que já existe */
+export const abreContrato = (op: Operacao = "nova") => op === "nova" || op === "intermediacao";
 
 /**
  * Renovação, aditivo e distrato passam pelo mesmo funil com menos etapas: o contrato já existe,
@@ -140,6 +143,7 @@ export const encerraContrato = (op: Operacao = "nova") => op === "distrato" || o
  */
 const ETAPAS_DA_OPERACAO: Record<Operacao, string[] | null> = {
   nova: null,
+  intermediacao: null,
   renovacao: ["proposta", "confeccao", "conferencia", "assinatura", "garantia"],
   aditivo: ["proposta", "confeccao", "conferencia", "assinatura"],
   distrato: ["proposta", "confeccao", "conferencia", "assinatura", "vistoria", "chaves"],
@@ -154,10 +158,10 @@ export const etapasDa = (op: Operacao = "nova") => {
 export function faltaParaContrato(c: ContratacaoLocacao, check: Checklist = checklistDoCard(c)): string[] {
   const f: string[] = [];
   const op = c.operacao ?? "nova";
-  if (op !== "nova" && !c.contratoId) f.push("Contrato que vai mudar");
+  if (!abreContrato(op) && !c.contratoId) f.push("Contrato que vai mudar");
   if (op === "renovacao" && !c.ficha?.novoFim) f.push("Novo fim do contrato");
   if (encerraContrato(op) && !c.ficha?.saidaEm) f.push("Data de saída");
-  if (op === "nova") {
+  if (abreContrato(op)) {
     if (!c.inquilino.nome.trim()) f.push("Nome do inquilino");
     if (!c.proprietario.nome.trim()) f.push("Nome do proprietário");
     if (!(c.aluguel > 0)) f.push("Valor do aluguel");
@@ -196,6 +200,11 @@ export function textoFicha(c: ContratacaoLocacao): string {
   ];
   if (op === "renovacao") linhas.push(`Novo fim: ${v(f.novoFim, br)}`, `Novo aluguel: ${v(f.novoAluguel || c.aluguel, brl)}`);
   if (encerraContrato(op)) linhas.push(`Saída combinada em: ${v(f.saidaEm, br)}`);
+  if (op === "intermediacao")
+    linhas.push(
+      "Intermediação: a Sarto só faz a locação; cobrança, repasse e manutenção ficam com o proprietário (sem contrato de administração nem procuração)",
+      `Honorários da intermediação: ${v(f.honorarios, brl)}`,
+    );
   linhas.push(
     "",
     `Aluguel: ${v(c.aluguel, brl)}`,
@@ -215,7 +224,7 @@ export function textoFicha(c: ContratacaoLocacao): string {
     `Pintura e limpeza na entrega: ${v(f.entrega)}`,
     `Cláusulas especiais: ${v(f.clausulas)}`,
   );
-  const cond = op === "nova" ? textoCondicoes(f) : [];
+  const cond = abreContrato(op) ? textoCondicoes(f) : [];
   if (cond.length) linhas.push("", "Condições especiais:", ...cond.map((x) => `- ${x}`));
   if (c.obs.trim()) linhas.push("", `Observações: ${c.obs.trim()}`);
   return linhas.join("\n");
