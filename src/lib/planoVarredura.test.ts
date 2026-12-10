@@ -1,16 +1,21 @@
 import { describe, expect, it } from "vitest";
 import { custoDaBusca } from "./custoVarredura";
 import {
+  buscaDaRodada,
   cicloDaVarredura,
   custoSemanaInteira,
   guardadoParaSemanas,
+  lerAvulso,
+  MARCA_AVULSA,
   marcarSaidos,
   orcamentoDaSemana,
   PARTE_DAS_BUSCAS,
   parteDaSemana,
   planejarSemana,
+  planoAvulso,
   SEMANAIS,
   semanasRestantes,
+  totalAvulso,
 } from "./planoVarredura";
 import type { Anuncio } from "./tipos";
 import { mesclar } from "./varredura";
@@ -109,5 +114,49 @@ describe("plano da varredura semanal", () => {
     // o que a semana já gastou sai da parte dela
     const meio = cicloDaVarredura({ teto: 199, inicio: "2026-12-01", fim: "2026-12-31", hoje: "2026-12-14", gasto: 20, gastoNaSemana: 20, rodouEstaSemana: true }, {});
     expect(meio.orcamento).toBeCloseTo(r.orcamento - 20, 2);
+  });
+});
+
+describe("varredura avulsa", () => {
+  it("lê só portais, negócios e tamanhos conhecidos", () => {
+    expect(lerAvulso({ portais: ["olx", "olx", "x"], negocios: ["venda"], tamanho: 0, telefone: true })).toEqual({
+      portais: ["olx"],
+      negocios: ["venda"],
+      tamanho: 0,
+      telefone: true,
+      usarSegundas: false,
+    });
+    expect(lerAvulso({ portais: [], negocios: ["venda"], tamanho: 0 })).toBeNull();
+    expect(lerAvulso({ portais: ["olx"], negocios: ["venda"], tamanho: 777 })).toBeNull();
+  });
+  it("OLX venda inteira: pede um pouco mais que o portal e mostra o custo", () => {
+    const [i] = planoAvulso({ portais: ["olx"], negocios: ["venda"], tamanho: 0, telefone: false }, {});
+    expect(i).toMatchObject({ id: "olx", inteiro: true, medido: false, estimado: 8500, limite: Math.ceil(8500 * 1.15) + 20, detalhe: false });
+    expect(i.custo).toBeCloseTo(8500 * 0.0012 + 0.01, 2);
+    expect(i.reserva).toBeGreaterThan(i.custo);
+    // com telefone, a OLX cobra a descrição de cada anúncio
+    const [t] = planoAvulso({ portais: ["olx"], negocios: ["venda"], tamanho: 0, telefone: true }, {});
+    expect(t.custo).toBeGreaterThan(i.custo * 2.5);
+  });
+  it("tamanho menor que o portal traz os mais novos; tamanho medido manda", () => {
+    const [i] = planoAvulso({ portais: ["olx"], negocios: ["venda"], tamanho: 1000, telefone: false }, {});
+    expect(i).toMatchObject({ limite: 1000, inteiro: false });
+    const [m] = planoAvulso({ portais: ["olx"], negocios: ["venda"], tamanho: 0, telefone: false }, { olx: { visto: 6000, completo: true } });
+    expect(m).toMatchObject({ estimado: 6000, medido: true, limite: Math.ceil(6000 * 1.15) + 20 });
+  });
+  it("três portais e dois negócios: seis buscas, com o Viva Real aluguel", () => {
+    const itens = planoAvulso({ portais: ["olx", "zap", "vivareal"], negocios: ["venda", "aluguel"], tamanho: 500, telefone: false }, {});
+    expect(itens.map((i) => i.id).sort()).toEqual(["aluguel", "olx", "vivareal", "vivareal-aluguel", "zap", "zap-aluguel"]);
+    const t = totalAvulso(itens);
+    expect(t.reserva).toBeCloseTo(
+      itens.reduce((s, i) => s + i.reserva, 0),
+      2,
+    );
+  });
+  it("a rodada avulsa conta como a busca do mesmo portal para medir e marcar quem saiu", () => {
+    expect(buscaDaRodada(`${MARCA_AVULSA}olx`)?.id).toBe("olx");
+    expect(buscaDaRodada("zap-aluguel")?.negocio).toBe("aluguel");
+    expect(buscaDaRodada(`${MARCA_AVULSA}vivareal-aluguel`)?.negocio).toBe("aluguel");
+    expect(buscaDaRodada("donos")).toBeUndefined();
   });
 });

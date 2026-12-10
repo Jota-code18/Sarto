@@ -3,7 +3,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { estimarBusca, limitesPermitidos } from "@/lib/custoVarredura";
 import { brCurto, brHora, hoje } from "@/lib/datas";
 import { brl, num } from "@/lib/formato";
-import { marcarSaidos } from "@/lib/planoVarredura";
+import { marcarSaidos, type PedidoAvulso, planoAvulso, TAMANHOS_AVULSA, type Tamanho, totalAvulso } from "@/lib/planoVarredura";
 import { acao, CHAVE_COLETAS, useSarto } from "@/lib/store";
 import { type Bruto, mesclar, normalizar, type PedidoBusca, type PortalBusca } from "@/lib/varredura";
 import { Botao } from "./ui";
@@ -26,6 +26,10 @@ interface Estado {
   teto?: number;
   /** o que a busca com filtro pode gastar sem tirar das varreduras de segunda */
   paraBuscas?: number;
+  /** o que sobra do crédito do mês, contando o das varreduras de segunda */
+  livreNoMes?: number;
+  /** o tamanho medido de cada busca, para a tela estimar a varredura avulsa */
+  tamanhos?: Record<string, Tamanho>;
   /** o limite da conta na Apify, quando é menor que o APIFY_TETO_MES */
   limiteConta?: number;
   tetoPedido?: number;
@@ -122,10 +126,10 @@ export function useColeta(onChegaram?: (rodadas: string[], novos: number) => voi
     return () => clearInterval(t);
   }, [s?.rodando, atualizar]);
 
-  const varrer = async (p?: PedidoBusca) => {
+  const enviar = async (corpo?: object) => {
     setOcupado(true);
     try {
-      const r = await ler("/api/coleta", { method: "POST", ...(p ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pedido: p }) } : {}) });
+      const r = await ler("/api/coleta", { method: "POST", ...(corpo ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) } : {}) });
       if (r.motivo) acao().avisar(r.motivo, r.ok ? "ok" : "erro");
       await atualizar();
     } catch (x) {
@@ -134,8 +138,11 @@ export function useColeta(onChegaram?: (rodadas: string[], novos: number) => voi
     setOcupado(false);
   };
 
+  const varrer = (p?: PedidoBusca) => enviar(p ? { pedido: p } : undefined);
+  const varrerAvulsa = (a: PedidoAvulso) => enviar({ avulsa: a });
+
   const livre = !!s?.ligada && !s.rodando && !lendo && !ocupado;
-  return { s, lendo, ocupado, livre, varrer };
+  return { s, lendo, ocupado, livre, varrer, varrerAvulsa };
 }
 export type ColetaViva = ReturnType<typeof useColeta>;
 
@@ -291,6 +298,115 @@ export function BuscaNosPortais({ c, pedido }: { c: ColetaViva; pedido: PedidoBu
         <b className="font-semibold">Estimativa: {usd(e.provavel)}</b>, no máximo {usd(e.reserva)}. Livre para buscas no mês: {usd(sobra)}.
         {!pago && <span className="block text-cinza">No crédito gratuito a busca vai só na OLX. Com o plano pago, também no ZAP e no Viva Real.</span>}
       </p>
+    </section>
+  );
+}
+
+const PORTAIS_AVULSA: { id: PortalBusca; nome: string }[] = [
+  { id: "olx", nome: "OLX" },
+  { id: "zap", nome: "ZAP" },
+  { id: "vivareal", nome: "Viva Real" },
+];
+const NEGOCIOS_AVULSA = [
+  { id: "venda", nome: "Venda" },
+  { id: "aluguel", nome: "Aluguel" },
+] as const;
+const alterna = <T,>(l: T[], x: T) => (l.includes(x) ? l.filter((y) => y !== x) : [...l, x]);
+
+/**
+ * Varredura sem filtro, onde quem pede escolhe: OLX, ZAP e Viva Real, venda e aluguel, o portal inteiro ou
+ * os N anúncios mais novos. Mostra o custo de cada um antes de rodar, com a mesma conta do servidor.
+ */
+export function VarrerPortais({ c }: { c: ColetaViva }) {
+  const { s, livre, varrerAvulsa } = c;
+  const id = useId();
+  const [portais, setPortais] = useState<PortalBusca[]>(["olx"]);
+  const [negocios, setNegocios] = useState<("venda" | "aluguel")[]>(["venda"]);
+  const [tamanho, setTamanho] = useState(0);
+  const [telefone, setTelefone] = useState(false);
+  const [usarSegundas, setUsarSegundas] = useState(false);
+  if (!s?.ligada) return null;
+  const pago = !!s.pago;
+  const escolhidos = pago ? portais : portais.filter((p) => p === "olx");
+  const itens = planoAvulso({ portais: escolhidos, negocios, tamanho, telefone }, s.tamanhos ?? {});
+  const t = totalAvulso(itens);
+  const paraBuscas = s.paraBuscas ?? 0;
+  const livreNoMes = s.livreNoMes ?? Math.max(0, (s.teto ?? 0) - (s.gasto ?? 0));
+  const passaDoMes = t.reserva > livreNoMes;
+  const tiraDasSegundas = !passaDoMes && t.reserva > paraBuscas;
+  const pode = livre && itens.length > 0 && !passaDoMes && (!tiraDasSegundas || usarSegundas);
+  const caixa = "flex min-h-11 cursor-pointer items-center gap-2 text-[13px]";
+  return (
+    <section className="rounded-[var(--radius-cartao)] mb-6 space-y-3 border border-linha bg-giz px-5 py-4" aria-label="Varrer os portais agora">
+      <div>
+        <h2 className="text-[15px] font-semibold">Varrer os portais agora</h2>
+        <p className="text-[13px] text-cinza">A cidade inteira, sem filtro, nos portais e negócios escolhidos. O que vier entra na lista sozinho.</p>
+      </div>
+      <div className="flex flex-wrap gap-x-6 gap-y-1">
+        <fieldset className="flex flex-wrap gap-x-4">
+          <legend className="text-[12px] font-medium">Portais</legend>
+          {PORTAIS_AVULSA.map((p) => (
+            <label key={p.id} className={caixa}>
+              <input type="checkbox" checked={escolhidos.includes(p.id)} disabled={!pago && p.id !== "olx"} onChange={() => setPortais(alterna(portais, p.id))} />
+              {p.nome}
+            </label>
+          ))}
+        </fieldset>
+        <fieldset className="flex flex-wrap gap-x-4">
+          <legend className="text-[12px] font-medium">Negócio</legend>
+          {NEGOCIOS_AVULSA.map((n) => (
+            <label key={n.id} className={caixa}>
+              <input type="checkbox" checked={negocios.includes(n.id)} onChange={() => setNegocios(alterna(negocios, n.id))} />
+              {n.nome}
+            </label>
+          ))}
+        </fieldset>
+        <div>
+          <label htmlFor={`${id}-t`} className="block text-[12px] font-medium">
+            Tamanho por portal
+          </label>
+          <select id={`${id}-t`} className="campo mt-1" value={tamanho} onChange={(e) => setTamanho(Number(e.target.value))}>
+            {TAMANHOS_AVULSA.map((n) => (
+              <option key={n} value={n}>
+                {n ? `Os ${num(n)} mais novos` : "Inteiro"}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+      {escolhidos.includes("olx") && (
+        <label className={caixa}>
+          <input type="checkbox" checked={telefone} onChange={() => setTelefone(!telefone)} />
+          OLX com telefone do dono (lê a descrição de cada anúncio, quase o triplo do preço)
+        </label>
+      )}
+      {itens.length ? (
+        <ul className="space-y-1 text-[13px]">
+          {itens.map((i) => (
+            <li key={i.id}>
+              <b className="font-semibold">{i.nome}:</b> {i.inteiro ? "inteiro" : `os ${num(i.limite)} mais novos`}, cerca de {num(Math.min(i.limite, i.estimado))} anúncios
+              {i.medido ? "" : " (estimado)"}, gasto provável {usd(i.custo)}, no máximo {usd(i.reserva)}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-[13px] text-cinza">Escolha pelo menos um portal e um negócio.</p>
+      )}
+      <p className="text-[13px]">
+        <b className="font-semibold">Total: {usd(t.custo)}</b>, no máximo {usd(t.reserva)}. Crédito livre no mês: {usd(livreNoMes)}, dos quais {usd(paraBuscas)} fora das varreduras
+        de segunda.
+      </p>
+      {passaDoMes && <p className="text-[13px] text-erro">Não cabe no crédito do mês. Diminua o tamanho ou tire um portal.</p>}
+      {tiraDasSegundas && (
+        <label className={caixa}>
+          <input type="checkbox" checked={usarSegundas} onChange={() => setUsarSegundas(!usarSegundas)} />
+          Pode usar {usd(t.reserva - paraBuscas)} do dinheiro das próximas varreduras de segunda
+        </label>
+      )}
+      <Botao tom="cheio" disabled={!pode} onClick={() => varrerAvulsa({ portais: escolhidos, negocios, tamanho, telefone, usarSegundas })}>
+        Varrer agora
+      </Botao>
+      {!pago && <p className="text-[13px] text-cinza">No crédito gratuito a varredura vai só na OLX.</p>}
     </section>
   );
 }
