@@ -358,7 +358,7 @@ export default function Varredura() {
 
       <BuscaNosPortais c={coleta} pedido={pedido} />
 
-      <div className={cx("grid gap-6", aba === "varredura" && bairros.length > 2 && "lg:grid-cols-[1fr_250px]")}>
+      <div className={cx("grid gap-6", aba === "varredura" && bairros.length > 2 && "2xl:grid-cols-[1fr_250px]")}>
         <div className="min-w-0">
           {lista.length === 0 ? (
             <Vazio>
@@ -369,12 +369,11 @@ export default function Varredura() {
                   : "Nenhuma varredura ainda. Use Varrer a cidade agora ou escolha filtros e varra com eles."}
             </Vazio>
           ) : (
-            <Tabela className="md:min-w-[900px]">
+            <Tabela>
               <thead>
                 <tr>
                   <th>Imóvel</th>
-                  <th className="n">Preço</th>
-                  <th className="n">Área e m²</th>
+                  <th className="n">Preço e área</th>
                   <th>Contato</th>
                   <th>{aba === "sarto" ? "Na Sarto" : "Sinais"}</th>
                   <th>Situação</th>
@@ -386,9 +385,9 @@ export default function Varredura() {
                   return (
                     <Fragment key={x.id}>
                       <tr className="clica">
-                        <td className="max-w-[380px]">
-                          <span className="flex gap-3">
-                            <FotoAnuncio foto={[a, ...x.outros].find((y) => y.foto)?.foto} className="h-16 w-20" />
+                        <td>
+                          <span className="flex gap-2 xl:gap-3">
+                            <FotoAnuncio foto={[a, ...x.outros].find((y) => y.foto)?.foto} className="h-12 w-16 shrink-0 xl:h-16 xl:w-20" />
                             <span className="min-w-0">
                               <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                                 <button type="button" className="text-left font-medium hover:underline" onClick={() => setVer(x.id)}>
@@ -403,10 +402,9 @@ export default function Varredura() {
                         <td className="n">
                           {brl(a.preco, false)}
                           {a.precoAnterior > a.preco && <span className="block text-[12px] text-cinza line-through">{brl(a.precoAnterior, false)}</span>}
-                        </td>
-                        <td className="n">
-                          {a.area ? `${num(a.area)} m²` : "—"}
-                          {precoM2(a) > 0 && <span className="block text-[12px] text-cinza">{brl(precoM2(a), false)}/m²</span>}
+                          <span className="block text-[12px] text-cinza">
+                            {[a.area ? `${num(a.area)} m²` : "", precoM2(a) > 0 ? `${brl(precoM2(a), false)}/m²` : ""].filter(Boolean).join(" · ") || "sem área"}
+                          </span>
                         </td>
                         <td>
                           <Contato a={melhorContato(x)} />
@@ -433,7 +431,7 @@ export default function Varredura() {
                           )}
                         </td>
                         <td>
-                          <select className="campo min-h-9 w-36 py-1" aria-label="Situação" value={st(x)} onChange={(e) => marcar(x, e.target.value as Anuncio["status"])}>
+                          <select className="campo min-h-9 w-28 py-1 xl:w-36" aria-label="Situação" value={st(x)} onChange={(e) => marcar(x, e.target.value as Anuncio["status"])}>
                             {Object.entries(STATUS).map(([id, nome]) => (
                               <option key={id} value={id}>
                                 {nome}

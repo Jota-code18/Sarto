@@ -87,8 +87,10 @@ export function Kanban<T>({
                   if (t) mover(t, col.id);
                 }}
               >
-                <h2 className="mb-2 border-b border-carvao pb-1.5 text-[13px] font-semibold">
-                  {col.nome} <span className="font-normal text-cinza">{cards.length || ""}</span>
+                {/* altura de duas linhas para o traço ficar na mesma altura em todas as colunas */}
+                <h2 className="mb-2 flex min-h-[calc(2lh+0.375rem+1px)] items-end gap-1.5 border-b border-carvao pb-1.5 text-[13px] font-semibold" title={col.nome}>
+                  <span className="line-clamp-2">{col.nome}</span>
+                  {cards.length > 0 && <span className="shrink-0 font-normal text-cinza">{cards.length}</span>}
                 </h2>
                 <div className="min-h-12 space-y-2">
                   {cards.map((t) => (
