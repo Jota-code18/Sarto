@@ -1,5 +1,6 @@
 "use client";
-import { useEffect, useId, useState } from "react";
+import { Info } from "lucide-react";
+import { type ReactNode, useEffect, useId, useState } from "react";
 import { brl, docValido, lerValor, mascaraDoc, mascaraTel, soDigitos } from "@/lib/formato";
 
 const mostrarNumero = (v: number) => (v ? v.toLocaleString("pt-BR", { maximumFractionDigits: 4 }) : "");
@@ -19,7 +20,12 @@ export interface CampoDef {
   /** texto livre com sugestões (datalist) */
   sugestoes?: string[];
 }
-export type GrupoDef = { grupo: string; campos: CampoDef[] };
+export type GrupoDef = {
+  grupo: string;
+  campos: CampoDef[];
+  /** uma frase dizendo o que a seção decide; aparece sob o título */
+  descricao?: string;
+};
 
 // biome-ignore lint: valores de formulário são dinâmicos
 type Qualquer = any;
@@ -170,23 +176,134 @@ function Campo({ def, valor, onMuda }: { def: CampoDef; valor: Qualquer; onMuda:
   );
 }
 
-export function Formulario<T>({ grupos, valor, onMuda }: { grupos: GrupoDef[]; valor: T; onMuda: (v: T) => void }) {
+/**
+ * Uma seção de formulário: título, uma frase sobre o que ela decide e os campos. Em espaço largo o título
+ * fica à esquerda e os campos à direita; no celular, um embaixo do outro. Serve também para os
+ * formulários montados à mão (financeiro).
+ */
+export function Secao({
+  titulo,
+  descricao,
+  id,
+  dica,
+  children,
+}: {
+  titulo: string;
+  descricao?: string;
+  id?: string;
+  /** a frase fica num ícone de informação ao lado do título, em vez de aparecer sempre */
+  dica?: boolean;
+  children: ReactNode;
+}) {
   return (
-    <div className="space-y-7">
-      {grupos.map((g) => {
-        const campos = g.campos.filter((c) => !c.se || c.se(valor as Record<string, unknown>));
-        if (!campos.length) return null;
-        return (
-          <fieldset key={g.grupo}>
-            {g.grupo && <legend className="mb-3 text-[13px] font-semibold uppercase tracking-wide">{g.grupo}</legend>}
+    <section id={id} className="scroll-mt-16 border-t border-linha pt-6 first:border-t-0 first:pt-0 @3xl:grid @3xl:grid-cols-[13rem_minmax(0,1fr)] @3xl:gap-x-8">
+      <header className="mb-4 @3xl:mb-0">
+        <div className="flex items-center gap-0.5">
+          <h3 className="text-[15px] font-semibold text-tinta">{titulo}</h3>
+          {descricao && dica && <Informacao sobre={titulo} texto={descricao} />}
+        </div>
+        {descricao && !dica && <p className="mt-1 max-w-prose text-[13px] leading-relaxed text-cinza">{descricao}</p>}
+      </header>
+      <div className="min-w-0 space-y-5">{children}</div>
+    </section>
+  );
+}
+
+/** Ícone "i" que mostra um texto curto ao passar o mouse, focar pelo teclado ou tocar */
+function Informacao({ sobre, texto }: { sobre: string; texto: string }) {
+  const id = useId();
+  const [aberta, setAberta] = useState(false);
+  return (
+    <span className="group relative inline-flex">
+      <button
+        type="button"
+        aria-label={`Sobre ${sobre}`}
+        aria-describedby={id}
+        aria-expanded={aberta}
+        className="toque -my-2 inline-flex items-center justify-center rounded-full text-cinza transition-colors hover:text-tinta focus-visible:text-tinta"
+        onClick={(e) => {
+          if (aberta) e.currentTarget.blur();
+          setAberta(!aberta);
+        }}
+        onBlur={() => setAberta(false)}
+        onKeyDown={(e) => {
+          if (e.key !== "Escape") return;
+          setAberta(false);
+          e.currentTarget.blur();
+        }}
+      >
+        <Info aria-hidden className="size-4" />
+      </button>
+      <span
+        id={id}
+        role="tooltip"
+        className={cx(
+          "absolute top-full left-0 z-20 w-72 max-w-[calc(100vw-3rem)] rounded-[var(--radius-campo)] bg-carvao px-3 py-2 text-[13px] leading-relaxed font-normal text-papel shadow-[var(--shadow-flutua)]",
+          aberta ? "block" : "hidden group-hover:block group-focus-within:block",
+        )}
+      >
+        {texto}
+      </span>
+    </span>
+  );
+}
+
+/**
+ * `dicas`: a frase de cada seção vai para o ícone de informação ao lado do título.
+ * `indice`: para o formulário que abre sozinho numa gaveta. Fixa no topo uma linha com as seções, que leva
+ * a cada uma e marca a que tem campo obrigatório vazio.
+ */
+export function Formulario<T>({ grupos, valor, onMuda, indice: comIndice, dicas }: { grupos: GrupoDef[]; valor: T; onMuda: (v: T) => void; indice?: boolean; dicas?: boolean }) {
+  const base = useId();
+  const v = valor as Record<string, unknown>;
+  const visiveis = grupos.map((g, i) => ({ g, i, campos: g.campos.filter((c) => !c.se || c.se(v)) })).filter((x) => x.campos.length);
+  const ancora = (i: number) => `${base}-s${i}`.replace(/:/g, "");
+  const indice = comIndice && visiveis.filter((x) => x.g.grupo).length > 2;
+  return (
+    <div className="@container">
+      {indice && (
+        <nav aria-label="Seções do formulário" className="sticky -top-6 z-10 -mx-5 mb-6 border-b border-linha bg-papel px-5 py-2 sm:-mx-7 sm:px-7">
+          <ul className="-mx-1 flex gap-1 overflow-x-auto">
+            {visiveis
+              .filter((x) => x.g.grupo)
+              .map((x) => {
+                const falta = obrigatoriosVazios(x.campos, valor).length > 0;
+                return (
+                  <li key={x.g.grupo} className="shrink-0">
+                    <button
+                      type="button"
+                      className="toque flex items-center gap-1.5 rounded-full px-3 text-[13px] text-cinza transition-colors hover:bg-linho hover:text-tinta"
+                      onClick={() => document.getElementById(ancora(x.i))?.scrollIntoView({ behavior: "smooth", block: "start" })}
+                    >
+                      {x.g.grupo}
+                      {falta && <span className="size-1.5 rounded-full bg-erro" role="img" aria-label="tem campo obrigatório vazio" />}
+                    </button>
+                  </li>
+                );
+              })}
+          </ul>
+        </nav>
+      )}
+      <div className="space-y-6">
+        {visiveis.map(({ g, i, campos }) => {
+          const grade = (
             <div className="grid grid-cols-6 gap-x-4 gap-y-4">
               {campos.map((c) => (
-                <Campo key={c.k} def={c} valor={lerCaminho(valor, c.k)} onMuda={(v) => onMuda(porCaminho(valor, c.k, v))} />
+                <Campo key={c.k} def={c} valor={lerCaminho(valor, c.k)} onMuda={(x) => onMuda(porCaminho(valor, c.k, x))} />
               ))}
             </div>
-          </fieldset>
-        );
-      })}
+          );
+          if (!g.grupo) return <div key={`sem-${i}`}>{grade}</div>;
+          return (
+            <Secao key={g.grupo} id={ancora(i)} titulo={g.grupo} descricao={g.descricao} dica={dicas}>
+              <fieldset>
+                <legend className="sr-only">{g.grupo}</legend>
+                {grade}
+              </fieldset>
+            </Secao>
+          );
+        })}
+      </div>
     </div>
   );
 }

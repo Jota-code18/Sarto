@@ -293,6 +293,13 @@ export interface Contrato {
   modalidade?: "administracao" | "intermediacao";
   /** honorários da intermediação, cobrados uma vez */
   honorarios?: number;
+  /** entra no relatório da DIMOB; ausente: sim na administração, não na intermediação */
+  dimob?: boolean;
+  /** endereço completo para a DIMOB */
+  cep?: string;
+  cidade?: string;
+  uf?: string;
+  rural?: boolean;
   checklist: Checklist;
   saida: Checklist;
   anexos?: Anexos;
@@ -446,6 +453,9 @@ interface FichaLocacao {
   clausulas?: string;
   /** honorários da intermediação, pagos pelo proprietário */
   honorarios?: number;
+  /** fora da DIMOB: só quando a Sarto não recebe os aluguéis (a intermediação já fica fora) */
+  semDimob?: boolean;
+  cep?: string;
   /** renovação: novo fim e novo valor */
   novoFim?: Dia;
   novoAluguel?: number;

@@ -1,8 +1,9 @@
 "use client";
 import { useMemo, useState } from "react";
-import { Botao, Cabecalho, Escolha, estiloBotao, Nota, Numero, Numeros, Vazio, Tabela } from "@/componentes/ui";
-import { br, hoje } from "@/lib/datas";
-import { arred, baixarArquivo, brl, csv, mascaraDoc, semAcento, soDigitos } from "@/lib/formato";
+import { Botao, Cabecalho, Escolha, estiloBotao, Numero, Numeros, Vazio, Tabela } from "@/componentes/ui";
+import { hoje } from "@/lib/datas";
+import { entraNaDimob, linhasDimob, planilhaDimob } from "@/lib/dimob";
+import { arred, baixarArquivo, brl, csv, mascaraDoc, semAcento } from "@/lib/formato";
 import { useSarto } from "@/lib/store";
 
 export default function Obrigacoes() {
@@ -10,74 +11,28 @@ export default function Obrigacoes() {
   const anos = [...new Set([...dados.repasses.map((r) => r.comp.slice(0, 4)), hoje().slice(0, 4)])].sort().reverse();
   const [ano, setAno] = useState(anos[0]);
 
-  const linhas = useMemo(
-    () =>
-      dados.contratos
-        .map((k) => {
-          const cobs = dados.cobrancas.filter((c) => c.contratoId === k.id && c.pagoEm?.startsWith(ano));
-          const reps = dados.repasses.filter((r) => r.contratoId === k.id && cobs.some((c) => c.comp === r.comp));
-          const mes = Array.from({ length: 12 }, (_, i) => {
-            const m = `${ano}-${String(i + 1).padStart(2, "0")}`;
-            return arred(cobs.filter((c) => c.pagoEm?.startsWith(m)).reduce((a, c) => a + c.aluguel, 0));
-          });
-          const bruto = arred(mes.reduce((a, b) => a + b, 0));
-          const taxa = arred(reps.reduce((a, r) => a + r.taxa, 0));
-          const faltas = [!soDigitos(k.proprietario.doc) && "CPF do proprietário", !soDigitos(k.inquilino.doc) && "CPF do inquilino", !k.endereco && "endereço"].filter(
-            Boolean,
-          ) as string[];
-          return { k, bruto, taxa, mes, faltas };
-        })
-        .filter((l) => l.bruto > 0),
-    [dados, ano],
-  );
+  const linhas = useMemo(() => linhasDimob(dados.contratos, dados.cobrancas, dados.repasses, ano), [dados, ano]);
+  const fora = dados.contratos.filter((k) => k.status !== "encerrado" && !entraNaDimob(k));
   const donos = useMemo(() => {
     const m = new Map<string, { nome: string; doc: string; bruto: number; taxa: number; n: number }>();
     for (const l of linhas) {
-      const c = semAcento(l.k.proprietario.nome);
-      const x = m.get(c) ?? { nome: l.k.proprietario.nome, doc: l.k.proprietario.doc, bruto: 0, taxa: 0, n: 0 };
-      m.set(c, { ...x, bruto: arred(x.bruto + l.bruto), taxa: arred(x.taxa + l.taxa), n: x.n + 1 });
+      const c = semAcento(l.contrato.proprietario.nome);
+      const x = m.get(c) ?? { nome: l.contrato.proprietario.nome, doc: l.contrato.proprietario.doc, bruto: 0, taxa: 0, n: 0 };
+      m.set(c, { ...x, bruto: arred(x.bruto + l.total.aluguel), taxa: arred(x.taxa + l.total.comissao), n: x.n + 1 });
     }
     return [...m.values()].sort((a, b) => a.nome.localeCompare(b.nome));
   }, [linhas]);
-  const faltas = linhas.filter((l) => l.faltas.length);
+  const faltas = linhas.filter((l) => l.pendencias.length);
 
-  const dimob = () =>
-    baixarArquivo(
-      `dimob-${ano}.csv`,
-      csv([
-        [
-          "Locador",
-          "CPF/CNPJ do locador",
-          "Locatário",
-          "CPF/CNPJ do locatário",
-          "Nº do contrato",
-          "Data do contrato",
-          "Endereço",
-          "Bairro",
-          ...["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"],
-          "Total de aluguéis",
-          "Comissão",
-        ],
-        ...linhas.map((l) => [
-          l.k.proprietario.nome,
-          mascaraDoc(l.k.proprietario.doc),
-          l.k.inquilino.nome,
-          mascaraDoc(l.k.inquilino.doc),
-          l.k.codigo,
-          br(l.k.inicio),
-          l.k.endereco,
-          l.k.bairro,
-          ...l.mes,
-          l.bruto,
-          l.taxa,
-        ]),
-      ]),
-      "text/csv;charset=utf-8",
-    );
+  const dimob = () => baixarArquivo(`dimob-${ano}.csv`, csv(planilhaDimob(linhas)), "text/csv;charset=utf-8");
 
   return (
     <>
-      <Cabecalho area="LOCAÇÃO OBRIGAÇÕES" titulo="Informe e DIMOB" texto="Sai do que foi recebido no ano. A planilha vai para o contador, que transmite.">
+      <Cabecalho
+        area="LOCAÇÃO OBRIGAÇÕES"
+        titulo="Informe e DIMOB"
+        texto="Sai do que os inquilinos pagaram no ano, mês a mês: aluguel do proprietário, comissão da Sarto e IR retido. Entra cada contrato marcado com Incluir na DIMOB. A planilha vai para o contador, que transmite."
+      >
         <Escolha rotulo="Ano" valor={ano} onMuda={setAno} opcoes={anos.map((a) => ({ id: a, nome: a }))} />
         <Botao tom="cheio" onClick={dimob} disabled={!linhas.length}>
           Baixar base da DIMOB
@@ -102,16 +57,26 @@ export default function Obrigacoes() {
         <Numero valor={faltas.length} nome="Contratos com dado pendente" />
       </Numeros>
       {faltas.length > 0 && (
-        <div className="mb-5">
-          <Nota tom="alerta">
-            Antes de enviar, complete:{" "}
-            {faltas
-              .slice(0, 5)
-              .map((l) => `${l.k.imovel} (${l.faltas.join(", ")})`)
-              .join("; ")}
-            {faltas.length > 5 && ` e mais ${faltas.length - 5}`}.
-          </Nota>
-        </div>
+        <section className="mb-6" aria-labelledby="dimob-faltas">
+          <h2 id="dimob-faltas" className="mb-2 text-[15px] font-semibold">
+            Antes de enviar, complete {faltas.length === 1 ? "1 contrato" : `${faltas.length} contratos`}
+          </h2>
+          <ul className="divide-y divide-linha rounded-[var(--radius-cartao)] border border-linha bg-giz">
+            {faltas.map((l) => (
+              <li key={l.contrato.id} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 px-4 py-3 text-[13px]">
+                <a className="font-medium underline-offset-4 hover:underline" href={`/locacao?c=${encodeURIComponent(l.contrato.id)}`}>
+                  {l.contrato.codigo} {l.contrato.imovel}
+                </a>
+                <span className="text-cinza">{l.pendencias.join(" · ")}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {fora.length > 0 && (
+        <p className="mb-5 text-[13px] text-cinza">
+          {fora.length === 1 ? "1 contrato ativo está" : `${fora.length} contratos ativos estão`} fora da DIMOB (intermediação ou desmarcado no contrato).
+        </p>
       )}
       {donos.length === 0 ? (
         <Vazio>Nenhum aluguel recebido em {ano}.</Vazio>
