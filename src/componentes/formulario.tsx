@@ -1,4 +1,5 @@
 "use client";
+import { Info } from "lucide-react";
 import { type ReactNode, useEffect, useId, useState } from "react";
 import { brl, docValido, lerValor, mascaraDoc, mascaraTel, soDigitos } from "@/lib/formato";
 
@@ -180,23 +181,79 @@ function Campo({ def, valor, onMuda }: { def: CampoDef; valor: Qualquer; onMuda:
  * fica à esquerda e os campos à direita; no celular, um embaixo do outro. Serve também para os
  * formulários montados à mão (financeiro).
  */
-export function Secao({ titulo, descricao, id, children }: { titulo: string; descricao?: string; id?: string; children: ReactNode }) {
+export function Secao({
+  titulo,
+  descricao,
+  id,
+  dica,
+  children,
+}: {
+  titulo: string;
+  descricao?: string;
+  id?: string;
+  /** a frase fica num ícone de informação ao lado do título, em vez de aparecer sempre */
+  dica?: boolean;
+  children: ReactNode;
+}) {
   return (
     <section id={id} className="scroll-mt-16 border-t border-linha pt-6 first:border-t-0 first:pt-0 @3xl:grid @3xl:grid-cols-[13rem_minmax(0,1fr)] @3xl:gap-x-8">
       <header className="mb-4 @3xl:mb-0">
-        <h3 className="text-[15px] font-semibold text-tinta">{titulo}</h3>
-        {descricao && <p className="mt-1 max-w-prose text-[13px] leading-relaxed text-cinza">{descricao}</p>}
+        <div className="flex items-center gap-0.5">
+          <h3 className="text-[15px] font-semibold text-tinta">{titulo}</h3>
+          {descricao && dica && <Informacao sobre={titulo} texto={descricao} />}
+        </div>
+        {descricao && !dica && <p className="mt-1 max-w-prose text-[13px] leading-relaxed text-cinza">{descricao}</p>}
       </header>
       <div className="min-w-0 space-y-5">{children}</div>
     </section>
   );
 }
 
+/** Ícone "i" que mostra um texto curto ao passar o mouse, focar pelo teclado ou tocar */
+function Informacao({ sobre, texto }: { sobre: string; texto: string }) {
+  const id = useId();
+  const [aberta, setAberta] = useState(false);
+  return (
+    <span className="group relative inline-flex">
+      <button
+        type="button"
+        aria-label={`Sobre ${sobre}`}
+        aria-describedby={id}
+        aria-expanded={aberta}
+        className="toque -my-2 inline-flex items-center justify-center rounded-full text-cinza transition-colors hover:text-tinta focus-visible:text-tinta"
+        onClick={(e) => {
+          if (aberta) e.currentTarget.blur();
+          setAberta(!aberta);
+        }}
+        onBlur={() => setAberta(false)}
+        onKeyDown={(e) => {
+          if (e.key !== "Escape") return;
+          setAberta(false);
+          e.currentTarget.blur();
+        }}
+      >
+        <Info aria-hidden className="size-4" />
+      </button>
+      <span
+        id={id}
+        role="tooltip"
+        className={cx(
+          "absolute top-full left-0 z-20 w-72 max-w-[calc(100vw-3rem)] rounded-[var(--radius-campo)] bg-carvao px-3 py-2 text-[13px] leading-relaxed font-normal text-papel shadow-[var(--shadow-flutua)]",
+          aberta ? "block" : "hidden group-hover:block group-focus-within:block",
+        )}
+      >
+        {texto}
+      </span>
+    </span>
+  );
+}
+
 /**
+ * `dicas`: a frase de cada seção vai para o ícone de informação ao lado do título.
  * `indice`: para o formulário que abre sozinho numa gaveta. Fixa no topo uma linha com as seções, que leva
  * a cada uma e marca a que tem campo obrigatório vazio.
  */
-export function Formulario<T>({ grupos, valor, onMuda, indice: comIndice }: { grupos: GrupoDef[]; valor: T; onMuda: (v: T) => void; indice?: boolean }) {
+export function Formulario<T>({ grupos, valor, onMuda, indice: comIndice, dicas }: { grupos: GrupoDef[]; valor: T; onMuda: (v: T) => void; indice?: boolean; dicas?: boolean }) {
   const base = useId();
   const v = valor as Record<string, unknown>;
   const visiveis = grupos.map((g, i) => ({ g, i, campos: g.campos.filter((c) => !c.se || c.se(v)) })).filter((x) => x.campos.length);
@@ -238,7 +295,7 @@ export function Formulario<T>({ grupos, valor, onMuda, indice: comIndice }: { gr
           );
           if (!g.grupo) return <div key={`sem-${i}`}>{grade}</div>;
           return (
-            <Secao key={g.grupo} id={ancora(i)} titulo={g.grupo} descricao={g.descricao}>
+            <Secao key={g.grupo} id={ancora(i)} titulo={g.grupo} descricao={g.descricao} dica={dicas}>
               <fieldset>
                 <legend className="sr-only">{g.grupo}</legend>
                 {grade}

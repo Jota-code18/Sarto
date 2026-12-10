@@ -638,7 +638,7 @@ export default function FunilContrato() {
                 {existe && e.id === "vistoria_assinatura" && <EnvioClickSign card={ed} doc="vistoria" />}
               </div>
             ))}
-            <Formulario grupos={GRUPOS} valor={ed} onMuda={setEd} />
+            <Formulario grupos={GRUPOS} valor={ed} onMuda={setEd} dicas />
             <section className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-[13px] font-semibold uppercase tracking-wide">Ficha-resumo para o jurídico</h3>
@@ -648,7 +648,7 @@ export default function FunilContrato() {
                   </span>
                 )}
               </div>
-              <Formulario grupos={FICHA} valor={ed} onMuda={setEd} />
+              <Formulario grupos={FICHA} valor={ed} onMuda={setEd} dicas />
               {abreContrato(op) && (
                 <CondicoesEspeciais
                   semAviso
