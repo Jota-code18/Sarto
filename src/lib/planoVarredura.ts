@@ -110,7 +110,7 @@ export const orcamentoDaSemana = (tetoMes: number, gastoMes: number, parte: numb
  */
 export const guardadoParaSemanas = (parte: number, hoje: Dia, fim: Dia, rodouEstaSemana: boolean) => parte * Math.max(0, semanasRestantes(hoje, fim) - (rodouEstaSemana ? 1 : 0));
 
-const estimar = (b: BuscaSemanal, t?: Tamanho) => (b.fixo ? b.fixo : t?.completo ? t.visto : Math.max(b.inicial, Math.ceil((t?.visto ?? 0) * 1.3)));
+const estimar = (b: Pick<BuscaSemanal, "fixo" | "inicial">, t?: Tamanho) => (b.fixo ? b.fixo : t?.completo ? t.visto : Math.max(b.inicial, Math.ceil((t?.visto ?? 0) * 1.3)));
 /** Pede um pouco mais que o tamanho: se vier menos que o limite, a rodada viu o portal inteiro */
 const limiteInteiro = (estimado: number) => Math.ceil(estimado * FOLGA) + 20;
 
@@ -198,5 +198,88 @@ export function planejarSemana(orcamento: number, tamanhos: Partial<Record<IdSem
 }
 
 /** Quanto custa por semana cobrir tudo, com os tamanhos medidos ou estimados */
+/**
+ * Varredura avulsa: quem pede escolhe os portais, o negócio e o tamanho, sem filtro (a cidade inteira ou os
+ * N anúncios mais novos). A rodada é marcada "avulsa-<id>" para não contar como a varredura da semana, mas
+ * mede o portal e, se vier menos que o limite, marca o que saiu do ar como a semanal.
+ */
+type IdAvulsa = Exclude<IdSemanal, "donos"> | "vivareal-aluguel";
+export type IdBusca = IdSemanal | IdAvulsa;
+export type BuscaAvulsa = Omit<BuscaSemanal, "id"> & { id: IdAvulsa };
+export const AVULSAS: BuscaAvulsa[] = [
+  ...SEMANAIS.filter((b) => !b.fixo).map((b) => ({ ...b, id: b.id as IdAvulsa })),
+  { id: "vivareal-aluguel", nome: "Viva Real, aluguel", portal: "vivareal", negocio: "aluguel", detalhe: false, inicial: 2500 },
+];
+export const MARCA_AVULSA = "avulsa-";
+/** A busca da rodada, semanal ou avulsa (a dos donos fica de fora: ela nunca vê o portal inteiro) */
+export const buscaDaRodada = (busca: string) => AVULSAS.find((b) => b.id === busca || `${MARCA_AVULSA}${b.id}` === busca);
+/** Tamanhos da varredura avulsa; 0 é o portal inteiro */
+export const TAMANHOS_AVULSA = [0, 5000, 3000, 1000, 500];
+
+type Negocio = "venda" | "aluguel";
+export interface PedidoAvulso {
+  portais: PortalBusca[];
+  negocios: Negocio[];
+  tamanho: number;
+  /** OLX com a descrição completa, de onde sai o telefone do dono */
+  telefone: boolean;
+  /** quem pede aceita tirar das próximas varreduras de segunda */
+  usarSegundas: boolean;
+}
+export interface ItemAvulso {
+  id: IdAvulsa;
+  nome: string;
+  portal: PortalBusca;
+  negocio: Negocio;
+  detalhe: boolean;
+  estimado: number;
+  medido: boolean;
+  limite: number;
+  /** o limite cobre o portal inteiro */
+  inteiro: boolean;
+  custo: number;
+  reserva: number;
+}
+
+/** O pedido da tela, só com valores conhecidos; null quando falta portal ou negócio */
+export function lerAvulso(x: unknown): PedidoAvulso | null {
+  if (!x || typeof x !== "object") return null;
+  const o = x as Record<string, unknown>;
+  const lista = <T extends string>(v: unknown, ok: readonly T[]) => [...new Set(Array.isArray(v) ? v.filter((i): i is T => ok.includes(i as T)) : [])];
+  const portais = lista<PortalBusca>(o.portais, ["olx", "zap", "vivareal"]);
+  const negocios = lista<Negocio>(o.negocios, ["venda", "aluguel"]);
+  const tamanho = TAMANHOS_AVULSA.find((n) => n === o.tamanho);
+  if (!portais.length || !negocios.length || tamanho === undefined) return null;
+  return { portais, negocios, tamanho, telefone: o.telefone === true, usarSegundas: o.usarSegundas === true };
+}
+
+/** O que cada portal e negócio escolhido vai pedir e custar */
+export function planoAvulso(p: Omit<PedidoAvulso, "usarSegundas">, tamanhos: Partial<Record<IdBusca, Tamanho>>): ItemAvulso[] {
+  return AVULSAS.filter((b) => p.portais.includes(b.portal) && p.negocios.includes(b.negocio)).map((b) => {
+    const t = tamanhos[b.id];
+    const estimado = estimar(b, t);
+    const cheio = limiteInteiro(estimado);
+    const limite = p.tamanho > 0 ? Math.min(p.tamanho, cheio) : cheio;
+    const detalhe = b.portal === "olx" && p.telefone;
+    return {
+      id: b.id,
+      nome: b.nome,
+      portal: b.portal,
+      negocio: b.negocio,
+      detalhe,
+      estimado,
+      medido: !!t?.completo,
+      limite,
+      inteiro: limite === cheio,
+      custo: custoDaBusca(b.portal, Math.min(limite, estimado), detalhe),
+      reserva: reservaDaBusca(b.portal, limite, detalhe),
+    };
+  });
+}
+export const totalAvulso = (itens: ItemAvulso[]) => ({
+  custo: centavos(itens.reduce((s, i) => s + i.custo, 0)),
+  reserva: centavos(itens.reduce((s, i) => s + i.reserva, 0)),
+});
+
 export const custoSemanaInteira = (tamanhos: Partial<Record<IdSemanal, Tamanho>>, buscas: BuscaSemanal[] = SEMANAIS) =>
   centavos(buscas.reduce((s, b) => s + custoDaBusca(b.portal, estimar(b, tamanhos[b.id]), b.detalhe), 0));

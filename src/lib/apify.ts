@@ -1,8 +1,22 @@
 import { fotoDoMolde, telefone, telefoneNoTexto } from "./contato";
-import { limiteDaBusca, portaisDaBusca, reservaDaBusca } from "./custoVarredura";
+import { centavos, limiteDaBusca, portaisDaBusca, reservaDaBusca } from "./custoVarredura";
 import { type Dia, hoje } from "./datas";
 import { acharEmpreendimento, empreendimentoDaBusca } from "./empreendimentos";
-import { cicloDaVarredura, custoSemanaInteira, type IdSemanal, orcamentoDaSemana, planejarSemana, SEMANAIS, type Tamanho } from "./planoVarredura";
+import {
+  AVULSAS,
+  buscaDaRodada,
+  cicloDaVarredura,
+  custoSemanaInteira,
+  type IdBusca,
+  MARCA_AVULSA,
+  orcamentoDaSemana,
+  type PedidoAvulso,
+  planejarSemana,
+  planoAvulso,
+  SEMANAIS,
+  type Tamanho,
+  totalAvulso,
+} from "./planoVarredura";
 import { chaveDoPedido, entradaZap, type PedidoBusca, type PortalBusca, urlOlx } from "./varredura";
 
 /** Só roda no servidor: a chave da Apify nunca chega ao navegador. */
@@ -32,13 +46,14 @@ const zap = (negocio: "sale" | "rent") => (limite: number, inteira: boolean) => 
  * o ágio também entram). Quem usa filtra na tela ou pede uma busca com os próprios filtros (`iniciarBusca`).
  * Toda semana, cada portal inteiro, até onde o dinheiro da semana alcança (`planoVarredura`).
  */
-const ENTRADA: Record<IdSemanal, { ator: string; entrada: (limite: number, inteira: boolean) => object }> = {
+const ENTRADA: Record<IdBusca, { ator: string; entrada: (limite: number, inteira: boolean) => object }> = {
   donos: { ator: OLX, entrada: olx([`${OLX_VENDA}?sf=1&f=p`], true) },
   olx: { ator: OLX, entrada: olx([`${OLX_VENDA}?sf=1`], false) },
   aluguel: { ator: OLX, entrada: olx([`${OLX_ALUGUEL}?sf=1`], false) },
   zap: { ator: ZAP, entrada: zap("sale") },
   "zap-aluguel": { ator: ZAP, entrada: zap("rent") },
   vivareal: { ator: VIVA_REAL, entrada: (limite, inteira) => ({ deal_type: "sale", location: "Anápolis", limit: limite, maximize_coverage: inteira }) },
+  "vivareal-aluguel": { ator: VIVA_REAL, entrada: (limite, inteira) => ({ deal_type: "rent", location: "Anápolis", limit: limite, maximize_coverage: inteira }) },
 };
 
 export interface Rodada {
@@ -159,7 +174,7 @@ export const entregou = (r: Rodada) => r.status === "SUCCEEDED" || r.status === 
 /** Até quantos anúncios cada rodada semanal pediu e o tamanho medido de cada busca */
 interface Semana {
   limites: Record<string, number>;
-  tamanhos: Partial<Record<IdSemanal, Tamanho & { rodada: string }>>;
+  tamanhos: Partial<Record<IdBusca, Tamanho & { rodada: string }>>;
   /** quando a varredura inteira do rodízio começou */
   rodizio?: Dia;
 }
@@ -170,8 +185,9 @@ const lerSemana = async (): Promise<Semana> => {
 
 /** Quantos anúncios a rodada entregou; o que veio abaixo do limite pedido é o portal inteiro */
 async function medir(s: Semana, rs: Rodada[]) {
-  for (const b of SEMANAIS) {
-    const r = rs.find((x) => x.busca === b.id && entregou(x));
+  // a avulsa também mede: a rodada mais nova da busca, semanal ou avulsa
+  for (const b of [...SEMANAIS, ...AVULSAS.filter((a) => !SEMANAIS.some((x) => x.id === a.id))]) {
+    const r = rs.find((x) => (x.busca === b.id || x.busca === `${MARCA_AVULSA}${b.id}`) && entregou(x));
     if (!r || s.tamanhos[b.id]?.rodada === r.id || !s.limites[r.id]) continue;
     const n = Number((await api(`/datasets/${encodeURIComponent(r.dataset)}`).catch(() => null))?.data?.itemCount);
     if (Number.isFinite(n)) s.tamanhos[b.id] = { visto: n, completo: r.status === "SUCCEEDED" && n < s.limites[r.id], rodada: r.id };
@@ -271,6 +287,8 @@ export async function planoDaSemana(rs: Rodada[]) {
     paraBuscas: e.paraBuscas,
     rodizio: { custo: e.rodizio, pendente: e.pendente, em: semana.rodizio ?? null },
     itens: planejarSemana(orcamento, semana.tamanhos, e.buscas, e.pendente),
+    tamanhos: Object.fromEntries(Object.entries(semana.tamanhos).map(([id, t]) => [id, { visto: t.visto, completo: t.completo }])),
+    livreNoMes: Math.max(0, centavos(e.teto - e.gasto)),
     semanaInteira: custoSemanaInteira(semana.tamanhos),
     limites: semana.limites,
   };
@@ -329,9 +347,52 @@ export async function iniciarBusca(p: PedidoBusca): Promise<{ ok: boolean; motiv
   };
 }
 
+/**
+ * Varredura avulsa, sem filtro, nos portais e negócios que quem pede escolhe. Nunca passa do crédito do
+ * mês; só tira das varreduras de segunda quando quem pede aceita (a tela mostra o custo antes).
+ */
+export async function iniciarAvulsa(p: PedidoAvulso): Promise<{ ok: boolean; motivo?: string }> {
+  if (!PAGO && p.portais.some((x) => x !== "olx")) return { ok: false, motivo: "No crédito gratuito a varredura vai só na OLX." };
+  const rs = await rodadas();
+  if (rs.some(rodando)) return { ok: false, motivo: "Já há uma varredura em andamento. Tente quando ela terminar." };
+  const semana = await lerSemana();
+  await medir(semana, rs);
+  const e = await estado(rs, semana);
+  const plano = planoAvulso(p, semana.tamanhos);
+  const { reserva } = totalAvulso(plano);
+  const livreNoMes = Math.max(0, centavos(e.teto - e.gasto));
+  const usd = (x: number) => `US$ ${x.toFixed(2).replace(".", ",")}`;
+  if (reserva > livreNoMes)
+    return { ok: false, motivo: `Não cabe: pode custar até ${usd(reserva)} e o crédito do mês tem ${usd(livreNoMes)}. Diminua o tamanho ou tire um portal.` };
+  if (reserva > e.paraBuscas && !p.usarSegundas)
+    return {
+      ok: false,
+      motivo: `Pode custar até ${usd(reserva)}, mais que os ${usd(e.paraBuscas)} livres para buscas. Marque que pode usar o dinheiro das varreduras de segunda.`,
+    };
+  const feitos: string[] = [];
+  let falha: unknown;
+  for (const item of plano) {
+    const entrada =
+      item.portal === "olx" ? olx([`${item.negocio === "venda" ? OLX_VENDA : OLX_ALUGUEL}?sf=1`], item.detalhe)(item.limite) : ENTRADA[item.id].entrada(item.limite, item.inteiro);
+    try {
+      const r = await api(`/acts/${ENTRADA[item.id].ator}/runs?maxTotalChargeUsd=${item.reserva}&timeout=7200`, { method: "POST", body: JSON.stringify(entrada) });
+      await anotar(r.data.id, `${MARCA_AVULSA}${item.id}`).catch(() => undefined);
+      semana.limites[r.data.id] = item.limite;
+      feitos.push(item.nome);
+    } catch (x) {
+      falha = x;
+    }
+  }
+  semana.limites = Object.fromEntries(Object.entries(semana.limites).slice(-60));
+  await guardarRegistro("semana", semana).catch(() => undefined);
+  if (feitos.length) return { ok: true, motivo: `Varrendo ${feitos.join("; ")}. Os imóveis entram sozinhos quando cada portal terminar.${falha ? " Parte não iniciou." : ""}` };
+  if (falha) throw falha;
+  return { ok: false, motivo: "Nada para varrer" };
+}
+
 /** Só os campos que o painel usa. Do texto do anúncio sai apenas o telefone; o texto fica no servidor. */
 export async function itens({ dataset, ator, busca }: Rodada, offset: number) {
-  const negocio = busca === "aluguel" || busca === "zap-aluguel" || busca.startsWith("pedida-aluguel") ? "aluguel" : undefined;
+  const negocio = buscaDaRodada(busca)?.negocio === "aluguel" || busca.startsWith("pedida-aluguel") ? "aluguel" : undefined;
   const campos =
     ator === OLX
       ? "listingId,url,title,description,categoryName,neighborhood,city,price,oldPrice,priceDisplay,properties,seller,isBusiness,postedAt,thumbnailUrl,photos,searchUrl"

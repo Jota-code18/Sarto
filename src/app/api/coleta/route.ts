@@ -1,6 +1,6 @@
 import { mesmaOrigem } from "@/lib/protecao";
-import { entregou, iniciar, iniciarBusca, itens, planoDaSemana, planoPago, rodadas, rodando, tetoDoMes } from "@/lib/apify";
-import { SEMANAIS } from "@/lib/planoVarredura";
+import { entregou, iniciar, iniciarAvulsa, iniciarBusca, itens, planoDaSemana, planoPago, rodadas, rodando, tetoDoMes } from "@/lib/apify";
+import { buscaDaRodada, lerAvulso } from "@/lib/planoVarredura";
 import { lerPedido } from "@/lib/varredura";
 import { naoEntrou, pode, quemPede, semPermissao } from "../quem";
 
@@ -42,7 +42,7 @@ export async function GET(req: Request) {
       // "pedida": busca feita pela tela; os imóveis novos dela aparecem primeiro
       prontas: prontas.map((r) => {
         // rodada semanal que pediu o portal inteiro: o que não vier dela saiu do ar
-        const b = SEMANAIS.find((x) => x.id === r.busca && !x.fixo);
+        const b = buscaDaRodada(r.busca);
         const limite = semana.limites[r.id];
         const inteira = b && limite && r.status === "SUCCEEDED" ? { portal: b.portal, negocio: b.negocio, limite } : undefined;
         return { id: r.id, inicio: r.inicio, pedida: r.busca.startsWith("pedida"), ...(inteira ? { inteira } : {}) };
@@ -50,6 +50,8 @@ export async function GET(req: Request) {
       falhou,
       gasto: semana.gasto,
       paraBuscas: semana.paraBuscas,
+      livreNoMes: semana.livreNoMes,
+      tamanhos: semana.tamanhos,
       // limite da conta na Apify abaixo do APIFY_TETO_MES: a tela avisa
       ...(semana.limiteConta && semana.limiteConta < tetoDoMes() ? { limiteConta: semana.limiteConta, tetoPedido: tetoDoMes() } : {}),
       semana: {
@@ -84,6 +86,12 @@ export async function POST(req: Request) {
   try {
     // corpo vazio: a varredura da cidade; com "pedido": a busca com os filtros da tela
     const corpo = await req.json().catch(() => null);
+    // "avulsa": a cidade inteira (ou os N mais novos) nos portais e negócios escolhidos
+    if (corpo && typeof corpo === "object" && "avulsa" in corpo) {
+      const a = lerAvulso((corpo as { avulsa: unknown }).avulsa);
+      if (!a) return Response.json({ erro: "Escolha pelo menos um portal e um negócio" }, { status: 400 });
+      return Response.json(await iniciarAvulsa(a));
+    }
     if (corpo && typeof corpo === "object" && "pedido" in corpo) {
       const p = lerPedido((corpo as { pedido: unknown }).pedido);
       if (!p) return Response.json({ erro: "Filtros inválidos" }, { status: 400 });

@@ -3,7 +3,7 @@ import { MessageCircle } from "lucide-react";
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { Contato, FotoAnuncio, LinkPortal } from "@/componentes/anuncio";
 import { BotoesCaptar } from "@/componentes/captar";
-import { BuscaNosPortais, Coleta, useColeta } from "@/componentes/coleta";
+import { BuscaNosPortais, Coleta, useColeta, VarrerPortais } from "@/componentes/coleta";
 import { Formulario, type GrupoDef } from "@/componentes/formulario";
 import {
   Abas,
@@ -217,6 +217,7 @@ export default function Varredura() {
       </Numeros>
 
       <Coleta c={coleta} />
+      <VarrerPortais c={coleta} />
 
       <Abas
         atual={aba}

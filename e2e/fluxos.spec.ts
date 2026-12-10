@@ -45,6 +45,24 @@ test.describe("acesso", () => {
 
 test.describe("varredura completa", () => {
   test.describe.configure({ mode: "serial" });
+  test("varre só o portal e o negócio escolhidos, com o custo antes", async ({ page, request }, info) => {
+    test.skip(info.project.name !== "computador", "uma rodada basta");
+    await request.get("http://localhost:3991/zerar");
+    await entrar(page);
+    await page.goto(`${COM_SENHA}/varredura`);
+    const v = page.getByRole("region", { name: "Varrer os portais agora" });
+    await expect(v.getByText(/^OLX, venda: inteiro, cerca de .* anúncios \(estimado\), gasto provável US\$/)).toBeVisible();
+    await v.getByRole("checkbox", { name: "Aluguel" }).check();
+    await v.getByLabel("Tamanho por portal").selectOption({ label: "Os 1.000 mais novos" });
+    await expect(v.getByText(/^OLX, aluguel: os 1\.000 mais novos/)).toBeVisible();
+    await expect(v.getByText(/^Total: US\$/)).toBeVisible();
+    // sem portal, não há o que varrer
+    await v.getByRole("checkbox", { name: "OLX", exact: true }).uncheck();
+    await expect(v.getByRole("button", { name: "Varrer agora" })).toBeDisabled();
+    await v.getByRole("checkbox", { name: "OLX", exact: true }).check();
+    await v.getByRole("button", { name: "Varrer agora" }).click();
+    await expect(page.getByText(/Varrendo OLX, venda; OLX, aluguel/)).toBeVisible();
+  });
   test("varre, traz, filtra a cidade e oferece contato", async ({ page, request }, info) => {
     test.skip(info.project.name !== "computador", "uma rodada basta");
     test.setTimeout(90_000);
@@ -53,7 +71,7 @@ test.describe("varredura completa", () => {
     await page.goto(`${COM_SENHA}/varredura`);
     // antes de varrer, a tela diz o que a semana cobre com o dinheiro do mês
     await page.getByText(/^Cobertura da semana: US\$/).click();
-    await expect(page.getByText(/^OLX, venda: inteiro, cerca de .* anúncios \(estimado\)/)).toBeVisible();
+    await expect(page.locator("details", { hasText: "Cobertura da semana" }).getByText(/^OLX, venda: inteiro, cerca de .* anúncios \(estimado\)/)).toBeVisible();
     await page.getByRole("button", { name: "Varrer a cidade agora" }).click();
     await expect(page.getByRole("button", { name: "Sobrado de teste no Anavile" })).toBeVisible({ timeout: 30000 });
     // coleta do ZAP interrompida por tempo também entra
