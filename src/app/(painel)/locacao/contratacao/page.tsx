@@ -49,6 +49,7 @@ const nova = (v: Record<string, unknown>) => abreContrato(v.operacao as Operacao
 const GRUPOS: GrupoDef[] = [
   {
     grupo: "Locação",
+    descricao: "O imóvel e o aluguel combinados na proposta.",
     campos: [
       { k: "imovel", nome: "Imóvel", col: 4, obrigatorio: true },
       { k: "codigo", nome: "Código no JetImob", col: 2 },
@@ -56,8 +57,8 @@ const GRUPOS: GrupoDef[] = [
       { k: "aluguel", nome: "Aluguel", tipo: "dinheiro", col: 2, obrigatorio: true },
     ],
   },
-  { grupo: "Inquilino", campos: CAMPOS_PESSOA("inquilino") },
-  { grupo: "Proprietário", campos: CAMPOS_PESSOA("proprietario") },
+  { grupo: "Inquilino", descricao: "Quem vai alugar. CPF ou CNPJ vai para o contrato e para a DIMOB.", campos: CAMPOS_PESSOA("inquilino") },
+  { grupo: "Proprietário", descricao: "Dono do imóvel, que recebe o aluguel.", campos: CAMPOS_PESSOA("proprietario") },
 ];
 
 /** Ficha-resumo: o que o jurídico precisa para redigir. Nada é obrigatório; o vazio sai como "a combinar". */
@@ -68,6 +69,7 @@ const comGarantia =
 const FICHA: GrupoDef[] = [
   {
     grupo: "Mudança no contrato",
+    descricao: "O que muda no contrato que já existe.",
     campos: [
       { k: "ficha.novoFim", nome: "Novo fim", tipo: "data", col: 3, se: (v) => v.operacao === "renovacao" },
       { k: "ficha.novoAluguel", nome: "Novo aluguel", tipo: "dinheiro", col: 3, se: (v) => v.operacao === "renovacao" },
@@ -77,6 +79,7 @@ const FICHA: GrupoDef[] = [
   },
   {
     grupo: "Valores e prazo",
+    descricao: "Condições que vão para o contrato. Campo vazio sai como “a combinar” na ficha do jurídico.",
     campos: [
       {
         k: "ficha.finalidade",
@@ -106,6 +109,15 @@ const FICHA: GrupoDef[] = [
       { k: "ficha.indice", nome: "Índice de reajuste", tipo: "opcoes", col: 2, opcoes: ["IPCA", "IGP-M", "INPC"], se: nova },
       { k: "ficha.condominio", nome: "Condomínio", tipo: "dinheiro", col: 2, se: nova },
       { k: "ficha.iptuMensal", nome: "IPTU por mês", tipo: "dinheiro", col: 2, se: nova },
+      { k: "ficha.cep", nome: "CEP do imóvel", col: 2, se: nova, dica: "Vai para a DIMOB" },
+      {
+        k: "ficha.semDimob",
+        nome: "Fora da DIMOB",
+        tipo: "sim",
+        col: 4,
+        se: (v) => v.operacao !== "intermediacao" && nova(v),
+        dica: "Marque só se a Sarto não vai receber os aluguéis",
+      },
       {
         k: "ficha.encargos",
         nome: "Condomínio e IPTU",
@@ -122,6 +134,7 @@ const FICHA: GrupoDef[] = [
   },
   {
     grupo: "Garantia",
+    descricao: "Como o aluguel fica garantido se o inquilino não pagar.",
     campos: [
       { k: "ficha.garantiaTipo", nome: "Tipo", tipo: "opcoes", col: 3, opcoes: GARANTIAS, se: (v) => !encerraContrato(v.operacao as Operacao) },
       { k: "ficha.garantiaValor", nome: "Valor", tipo: "dinheiro", col: 3, se: comGarantia("caucao", "titulo", "seguro_fianca", "fianca_empresa", "outra") },
@@ -131,6 +144,7 @@ const FICHA: GrupoDef[] = [
   },
   {
     grupo: "Uso do imóvel",
+    descricao: "Quem vai usar o imóvel e como.",
     campos: [
       { k: "ficha.ocupantes", nome: "Ocupantes", col: 3, dica: "Quem vai morar ou usar", se: nova },
       { k: "ficha.animais", nome: "Animais", col: 3, se: nova },
@@ -140,6 +154,7 @@ const FICHA: GrupoDef[] = [
   },
   {
     grupo: "Saída e cláusulas",
+    descricao: "Aviso prévio, multa por sair antes e o que mais o jurídico precisa saber.",
     campos: [
       { k: "ficha.avisoPrevioDias", nome: "Aviso prévio para sair (dias)", tipo: "numero", col: 2, se: nova },
       {
@@ -371,6 +386,9 @@ export default function FunilContrato() {
       moveis: fx.moveis,
       // intermediação: a Sarto só fez a locação; sem administração, cobrança nem repasse
       ...(op === "intermediacao" ? { modalidade: "intermediacao" as const, honorarios: fx.honorarios ?? 0 } : { adm: { renovaAuto: true } }),
+      // DIMOB: entra a locação que a Sarto administra, salvo se a ficha disse que não
+      dimob: op !== "intermediacao" && !fx.semDimob,
+      ...(fx.cep ? { cep: fx.cep } : {}),
       docsDispensados: ed.docsDispensados,
       status: "ativo",
       checklist: checklistDoContrato(ed, quem, check),

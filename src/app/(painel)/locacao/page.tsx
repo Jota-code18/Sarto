@@ -60,6 +60,7 @@ import { pode } from "@/lib/regras";
 import { acao, useSarto } from "@/lib/store";
 import type { ContaInquilino, ContaTipo, Contrato, Regras } from "@/lib/tipos";
 import { CondicoesEspeciais } from "@/componentes/condicoes";
+import { entraNaDimob } from "@/lib/dimob";
 
 const COR = { verde: "ok", amarelo: "alerta", vermelho: "erro" } as const;
 const NOME_COR = { verde: "Em dia", amarelo: "Atenção", vermelho: "Resolver" };
@@ -70,9 +71,14 @@ const comGarantia =
   (v: Record<string, unknown>) =>
     t.includes(String(v.garantiaTipo ?? ""));
 
+/**
+ * Na ordem em que o contrato acontece, como no JetImob: o imóvel e as partes, o prazo, o que o inquilino
+ * paga, as multas, o que fica com a Sarto, a DIMOB e a garantia. Cada seção diz em uma frase o que decide.
+ */
 const TODOS_GRUPOS: GrupoDef[] = [
   {
     grupo: "Imóvel",
+    descricao: "Qual imóvel e o que a Sarto faz nele. CEP, cidade e UF vão para a DIMOB.",
     campos: [
       {
         k: "modalidade",
@@ -86,34 +92,50 @@ const TODOS_GRUPOS: GrupoDef[] = [
       },
       { k: "honorarios", nome: "Honorários da intermediação", tipo: "dinheiro", col: 3, se: (v) => v.modalidade === "intermediacao" },
       { k: "codigo", nome: "Código", col: 2 },
-      { k: "imovel", nome: "Imóvel", col: 4, obrigatorio: true },
+      { k: "imovel", nome: "Imóvel", col: 4, obrigatorio: true, dica: "Como a equipe chama: prédio e unidade" },
       { k: "endereco", nome: "Endereço completo", col: 4 },
       { k: "bairro", nome: "Bairro", col: 2 },
+      { k: "cep", nome: "CEP", col: 2 },
+      { k: "cidade", nome: "Cidade", col: 3 },
+      { k: "uf", nome: "UF", col: 1 },
       { k: "mobiliado", nome: "Mobiliado", tipo: "sim", col: 2 },
       { k: "moveis", nome: "Relação de móveis", tipo: "area", col: 6, linhas: 3, se: (v) => !!v.mobiliado },
     ],
   },
   {
     grupo: "Proprietário",
+    descricao: "Quem recebe o aluguel. O Pix é para onde vai o repasse.",
     campos: [
       ...CAMPOS_PESSOA("proprietario", "Nome", true),
       { k: "proprietario.pix", nome: "Chave Pix do repasse", col: 4, se: (v) => v.modalidade !== "intermediacao" },
       { k: "imoveisDoDono", nome: "Imóveis na Sarto", tipo: "numero", col: 2, dica: "3 ou mais usa a taxa reduzida", se: (v) => v.modalidade !== "intermediacao" },
     ],
   },
+  { grupo: "Inquilino", descricao: "Quem paga o aluguel. CPF ou CNPJ é obrigatório na DIMOB.", campos: CAMPOS_PESSOA("inquilino", "Nome", true) },
   {
-    grupo: "Contrato de administração",
+    grupo: "Prazo e reajuste",
+    descricao: "Quando o contrato começa e termina, e como o aluguel é corrigido todo ano.",
     campos: [
-      { k: "adm.inicio", nome: "Assinado em", tipo: "data", col: 2 },
-      { k: "adm.meses", nome: "Vigência (meses)", tipo: "numero", col: 2, dica: "Vazio: o de Configurações" },
-      { k: "adm.avisoDias", nome: "Aviso para não renovar (dias)", tipo: "numero", col: 2, dica: "Vazio: o de Configurações" },
-      { k: "adm.renovaAuto", nome: "Renova sozinho no fim", tipo: "sim", col: 2 },
-      { k: "adm.anterior", nome: "Veio de outra administradora? Qual", col: 4, dica: "Preenchido, os documentos pedem o aditivo" },
+      { k: "inicio", nome: "Início", tipo: "data", col: 2, obrigatorio: true },
+      { k: "fim", nome: "Fim", tipo: "data", col: 2, obrigatorio: true },
+      {
+        k: "status",
+        nome: "Situação",
+        tipo: "opcoes",
+        col: 2,
+        opcoes: [
+          { id: "ativo", nome: "Ativo" },
+          { id: "encerrando", nome: "Em saída" },
+          { id: "encerrado", nome: "Encerrado" },
+        ],
+      },
+      { k: "indice", nome: "Índice de reajuste", tipo: "opcoes", col: 2, opcoes: ["IGP-M", "IPCA", "INPC"] },
+      { k: "ultimoReajuste", nome: "Último reajuste ou início", tipo: "data", col: 2 },
     ],
   },
-  { grupo: "Inquilino", campos: CAMPOS_PESSOA("inquilino", "Nome", true) },
   {
-    grupo: "Valores e pagamento",
+    grupo: "Aluguel e encargos",
+    descricao: "O que o inquilino paga todo mês, como paga e em que dia vence.",
     campos: [
       { k: "aluguel", nome: "Aluguel", tipo: "dinheiro", col: 2, obrigatorio: true },
       { k: "condominio", nome: "Condomínio", tipo: "dinheiro", col: 2 },
@@ -141,16 +163,34 @@ const TODOS_GRUPOS: GrupoDef[] = [
         ],
       },
       { k: "diaVencimento", nome: "Dia do vencimento", tipo: "numero", col: 2 },
-      { k: "multaPct", nome: "Multa por atraso (%)", tipo: "numero", col: 2 },
-      { k: "jurosMes", nome: "Juros ao mês (%)", tipo: "numero", col: 2 },
     ],
   },
   {
-    grupo: "Taxas da Sarto e repasse",
+    grupo: "Multas",
+    descricao: "O que se cobra de quem atrasa e de quem sai antes do fim.",
+    campos: [
+      { k: "multaPct", nome: "Multa por atraso (%)", tipo: "numero", col: 2 },
+      { k: "jurosMes", nome: "Juros ao mês (%)", tipo: "numero", col: 2 },
+      {
+        k: "rescisoriaModo",
+        nome: "Multa rescisória",
+        tipo: "opcoes",
+        col: 3,
+        opcoes: [
+          { id: "pct_restante", nome: "% dos aluguéis que faltam" },
+          { id: "alugueis", nome: "Aluguéis proporcionais ao que falta" },
+        ],
+      },
+      { k: "rescisoriaValor", nome: "% ou nº de aluguéis", tipo: "numero", col: 3, dica: "Vazio: o % de Configurações ou 3 aluguéis" },
+    ],
+  },
+  {
+    grupo: "Taxas e repasse",
+    descricao: "O que fica com a Sarto e quando o proprietário recebe. Vazio usa as regras de Configurações.",
     campos: [
       { k: "taxaAdmPct", nome: "Administração (%)", tipo: "numero", col: 2, dica: "Vazio: a regra (10% ou 8%)" },
-      { k: "taxaCaptacaoPct", nome: "1º aluguel (%)", tipo: "numero", col: 2, dica: "Vazio: o de Configurações" },
-      { k: "taxaRenovacaoPct", nome: "Renovação (% do aluguel)", tipo: "numero", col: 2, dica: "Vazio: o de Configurações" },
+      { k: "taxaCaptacaoPct", nome: "1º aluguel (%)", tipo: "numero", col: 2 },
+      { k: "taxaRenovacaoPct", nome: "Renovação (% do aluguel)", tipo: "numero", col: 2 },
       {
         k: "repasseModo",
         nome: "Repasse",
@@ -166,39 +206,27 @@ const TODOS_GRUPOS: GrupoDef[] = [
     ],
   },
   {
-    grupo: "Prazos",
+    grupo: "Contrato de administração",
+    descricao: "O contrato entre a Sarto e o proprietário, separado do de locação.",
     campos: [
-      { k: "inicio", nome: "Início", tipo: "data", col: 2, obrigatorio: true },
-      { k: "fim", nome: "Fim", tipo: "data", col: 2, obrigatorio: true },
-      {
-        k: "status",
-        nome: "Situação",
-        tipo: "opcoes",
-        col: 2,
-        opcoes: [
-          { id: "ativo", nome: "Ativo" },
-          { id: "encerrando", nome: "Em saída" },
-          { id: "encerrado", nome: "Encerrado" },
-        ],
-      },
-      { k: "indice", nome: "Índice de reajuste", tipo: "opcoes", col: 2, opcoes: ["IGP-M", "IPCA", "INPC"] },
-      { k: "ultimoReajuste", nome: "Último reajuste ou início", tipo: "data", col: 2 },
-      { k: "seguroVence", nome: "Seguro incêndio vence", tipo: "data", col: 2 },
-      {
-        k: "rescisoriaModo",
-        nome: "Multa rescisória",
-        tipo: "opcoes",
-        col: 3,
-        opcoes: [
-          { id: "pct_restante", nome: "% dos aluguéis que faltam" },
-          { id: "alugueis", nome: "Aluguéis proporcionais ao que falta" },
-        ],
-      },
-      { k: "rescisoriaValor", nome: "% ou nº de aluguéis", tipo: "numero", col: 3, dica: "Vazio: o % de Configurações ou 3 aluguéis" },
+      { k: "adm.inicio", nome: "Assinado em", tipo: "data", col: 2 },
+      { k: "adm.meses", nome: "Vigência (meses)", tipo: "numero", col: 2, dica: "Vazio: o de Configurações" },
+      { k: "adm.avisoDias", nome: "Aviso para não renovar (dias)", tipo: "numero", col: 2, dica: "Vazio: o de Configurações" },
+      { k: "adm.renovaAuto", nome: "Renova sozinho no fim", tipo: "sim", col: 2 },
+      { k: "adm.anterior", nome: "Veio de outra administradora? Qual", col: 4, dica: "Preenchido, os documentos pedem o aditivo" },
     ],
   },
   {
-    grupo: "Garantia",
+    grupo: "DIMOB",
+    descricao: "Declaração anual à Receita dos aluguéis que a Sarto recebe. Os valores saem das cobranças pagas e dos repasses.",
+    campos: [
+      { k: "dimob", nome: "Incluir no relatório da DIMOB", tipo: "sim", col: 3, dica: "Na intermediação, só se a Sarto também recebe os aluguéis" },
+      { k: "rural", nome: "Imóvel rural", tipo: "sim", col: 3 },
+    ],
+  },
+  {
+    grupo: "Garantia e seguro",
+    descricao: "O que protege o proprietário se o inquilino não pagar, e o seguro incêndio.",
     campos: [
       { k: "garantiaTipo", nome: "Tipo", tipo: "opcoes", col: 3, opcoes: GARANTIAS },
       {
@@ -215,13 +243,14 @@ const TODOS_GRUPOS: GrupoDef[] = [
       { k: "garantiaVence", nome: "Garantia vence", tipo: "data", col: 3, se: comGarantia("seguro_fianca", "fianca_empresa", "titulo", "outra") },
       ...CAMPOS_PESSOA("fiador", "Fiador").map((c) => ({ ...c, se: comGarantia("fiador") })),
       { k: "garantia", nome: "Detalhes da garantia", col: 6 },
-      { k: "obs", nome: "Observações", tipo: "area", col: 6, linhas: 3 },
+      { k: "seguroVence", nome: "Seguro incêndio vence", tipo: "data", col: 2 },
     ],
   },
+  { grupo: "Observações", campos: [{ k: "obs", nome: "Observações", tipo: "area", col: 6, linhas: 3 }] },
 ];
 
 /** Na intermediação o proprietário cuida da cobrança e do repasse: somem os campos da administração */
-const SO_ADMINISTRACAO = new Set(["Contrato de administração", "Taxas da Sarto e repasse"]);
+const SO_ADMINISTRACAO = new Set(["Contrato de administração", "Taxas e repasse"]);
 const GRUPOS: GrupoDef[] = TODOS_GRUPOS.map((g) =>
   SO_ADMINISTRACAO.has(g.grupo) ? { ...g, campos: g.campos.map((c) => ({ ...c, se: (v: Record<string, unknown>) => v.modalidade !== "intermediacao" && (!c.se || c.se(v)) })) } : g,
 );
@@ -235,6 +264,7 @@ const comPadroes = (k: Contrato): Contrato => ({
   garantiaTipo: tipoGarantia(k),
   rescisoriaModo: k.rescisoriaModo ?? "pct_restante",
   adm: { renovaAuto: true, ...k.adm },
+  dimob: entraNaDimob(k),
 });
 
 /** Renovação assinada: novo prazo e novo valor. A taxa de renovação sai do 1º aluguel do novo período. */
@@ -1138,7 +1168,7 @@ export default function Locacao() {
             {aba === "contas" && (existe ? <Contas k={atual} /> : <Nota>Salve o contrato antes de controlar as contas.</Nota>)}
             {aba === "dados" && (
               <div className="space-y-6">
-                <Formulario grupos={GRUPOS} valor={atual} onMuda={setEd} />
+                <Formulario grupos={GRUPOS} valor={atual} onMuda={setEd} indice />
                 {!intermediacao(atual) && <CondicoesEspeciais k={atual} onMuda={(m) => setEd({ ...atual, ...m })} />}
               </div>
             )}

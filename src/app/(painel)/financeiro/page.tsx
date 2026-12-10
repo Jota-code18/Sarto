@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useId, useState } from "react";
 import { usePosso } from "@/componentes/ficha";
 import { useParam } from "@/componentes/uso";
-import { Dinheiro, Formulario } from "@/componentes/formulario";
+import { Dinheiro, Formulario, Secao as SecaoForm } from "@/componentes/formulario";
 import { Abas, Anexar, Botao, Busca, Cabecalho, Confirmar, cx, Gaveta, Nota, Numero, Numeros, Selo, Tabela, type Tom, Vazio } from "@/componentes/ui";
 import { apagarAnexos } from "@/lib/arquivos";
 import { br, brComp, brCompLongo, brHora, competencia, diaNoMes, hoje, maisComp, maisDias, prazo } from "@/lib/datas";
@@ -430,329 +430,316 @@ export default function Financeiro() {
     const nParcelas = Math.max(1, Math.min(120, Math.floor(c.parcelas ?? 2) || 1));
     const valorParcela = c.porParcela ? Math.abs(c.valor) : Math.abs(c.valor) / nParcelas;
     return (
-      <div className="space-y-6">
-        {
-          <fieldset className="grid grid-cols-2 gap-1 rounded-full bg-linho p-1">
-            <legend className="sr-only">Tipo</legend>
-            {(["pagar", "receber"] as const).map((t) => (
-              <button
-                key={t}
-                type="button"
-                aria-pressed={tipoDe(c) === t}
-                onClick={() => muda(salva ? { tipo: t } : { tipo: t, categoria: "" })}
-                className={cx("min-h-11 rounded-full font-medium", tipoDe(c) === t ? (t === "pagar" ? "bg-erro text-papel" : "bg-ok text-papel") : "hover:bg-linha")}
-              >
-                {t === "pagar" ? "Despesa" : "Receita"}
-              </button>
-            ))}
-          </fieldset>
-        }
-        <div>
-          <label htmlFor={idValor} className="mb-1.5 block text-[13px] font-medium">
-            Valor <span className="text-erro">*</span>
-          </label>
-          <Dinheiro id={idValor} valor={c.valor} onMuda={(valor) => muda({ valor })} className={cx("min-h-14 text-[24px] font-semibold", pagar ? "text-erro" : "text-ok")} />
-          {c.estimado && (
-            <p className="mt-1 flex flex-wrap items-center gap-2 text-[12px] text-alerta">
-              Valor estimado pela última conta. Quando a conta chegar, corrija o valor ou
-              <Botao pequeno onClick={() => muda({ estimado: undefined })}>
-                Confirmar este valor
-              </Botao>
-            </p>
-          )}
-        </div>
-        <div>
-          <label htmlFor={idCentroConta} className="mb-1.5 block text-[13px] font-medium">
-            Centro de custo
-          </label>
-          <select id={idCentroConta} className="campo" value={centroDe(c)} onChange={(e) => muda(comCentro({ ...c, centroCusto: e.target.value }, centros))}>
-            {opcoesCentro(centroDe(c)).map((x) => (
-              <option key={x.id} value={x.id}>
-                {x.nome}
-              </option>
-            ))}
-          </select>
-          <p className="mt-1 text-[12px] text-cinza">A seção vem do centro de custo. Os centros e a seção de cada um ficam em Plano de contas.</p>
-        </div>
-        <div>
-          <Pilulas rotulo="Categoria" opcoes={sugeridas} valor={c.categoria} onMuda={(categoria) => muda({ categoria })} />
-          <label htmlFor={idCategoria} className="mt-2 block text-[12px] text-cinza">
-            Outra categoria
-          </label>
-          <input id={idCategoria} className="campo mt-1" value={c.categoria} placeholder="Escreva para criar uma nova" onChange={(e) => muda({ categoria: e.target.value })} />
-        </div>
-        {!travado && (
-          <div className="rounded-[var(--radius-cartao)] border border-linha p-4">
-            <label className="flex min-h-11 cursor-pointer items-center justify-between gap-3 font-medium">
-              {pagar ? "Já paguei" : "Já recebi"}
-              <input
-                type="checkbox"
-                className="size-5 accent-carvao"
-                checked={!!c.jaPago}
-                disabled={pagar && !aprova && !c.aprovada}
-                onChange={(e) => muda({ jaPago: e.target.checked })}
-              />
+      <div className="@container space-y-6">
+        <SecaoForm titulo="Valor e categoria" descricao="Quanto é, de qual centro de custo e em que categoria do plano de contas.">
+          {
+            <fieldset className="grid grid-cols-2 gap-1 rounded-full bg-linho p-1">
+              <legend className="sr-only">Tipo</legend>
+              {(["pagar", "receber"] as const).map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  aria-pressed={tipoDe(c) === t}
+                  onClick={() => muda(salva ? { tipo: t } : { tipo: t, categoria: "" })}
+                  className={cx("min-h-11 rounded-full font-medium", tipoDe(c) === t ? (t === "pagar" ? "bg-erro text-papel" : "bg-ok text-papel") : "hover:bg-linha")}
+                >
+                  {t === "pagar" ? "Despesa" : "Receita"}
+                </button>
+              ))}
+            </fieldset>
+          }
+          <div>
+            <label htmlFor={idValor} className="mb-1.5 block text-[13px] font-medium">
+              Valor <span className="text-erro">*</span>
             </label>
-            {pagar && !aprova && !c.aprovada && <p className="text-[12px] text-cinza">Despesa lançada por você espera a aprovação de Pedro, Cris ou Verônica antes de ser paga.</p>}
-            <div className="mt-3">
-              <Pilulas rotulo="Forma" opcoes={FORMAS} valor={c.forma ?? ""} onMuda={(forma) => muda({ forma })} />
-            </div>
-          </div>
-        )}
-        <fieldset>
-          <legend className="mb-1.5 text-[13px] font-medium">Vencimento</legend>
-          <div className="flex flex-wrap items-center gap-2">
-            <Botao pequeno tom={c.vencimento === h ? "cheio" : "linha"} onClick={() => muda({ vencimento: h })}>
-              Hoje
-            </Botao>
-            <Botao pequeno tom={c.vencimento === maisDias(h, -1) ? "cheio" : "linha"} onClick={() => muda({ vencimento: maisDias(h, -1) })}>
-              Ontem
-            </Botao>
-            <Botao pequeno tom="linha" onClick={() => muda({ vencimento: diaNoMes(competencia(maisDias(h, 1)), regras.diaFornecedores) })}>
-              Dia {regras.diaFornecedores}
-            </Botao>
-            <input
-              type="date"
-              aria-label="Data do vencimento"
-              className="campo w-auto"
-              value={c.vencimento}
-              onChange={(e) => e.target.value && muda({ vencimento: e.target.value })}
-            />
-          </div>
-        </fieldset>
-        {escolheRepeticao && (
-          <div className="space-y-3 rounded-[var(--radius-cartao)] border border-linha p-4">
-            <Pilulas
-              rotulo="Repetição"
-              opcoes={Object.values(REPETICAO)}
-              valor={REPETICAO[modo]}
-              onMuda={(v) =>
-                muda({
-                  repete: v === REPETICAO.parcelada ? "parcelada" : v === REPETICAO.recorrente ? (ehFrequencia(c.repete) ? c.repete : "mensal") : "unica",
-                  ...(v === REPETICAO.parcelada && !c.parcelas ? { parcelas: 2 } : {}),
-                })
-              }
-            />
-            {modo !== "unica" && (
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
-                  <label htmlFor={idFreq} className="mb-1.5 block text-[13px] font-medium">
-                    Frequência
-                  </label>
-                  <select
-                    id={idFreq}
-                    className="campo"
-                    value={modo === "parcelada" ? (c.freqParcela ?? "mensal") : repeteDe(c)}
-                    onChange={(e) => {
-                      const f = e.target.value as Frequencia;
-                      muda(modo === "parcelada" ? { freqParcela: f } : { repete: f });
-                    }}
-                  >
-                    {FREQUENCIAS.map((f) => (
-                      <option key={f.id} value={f.id}>
-                        {f.nome}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                {modo === "recorrente" ? (
-                  <div>
-                    <label htmlFor={idVezes} className="mb-1.5 block text-[13px] font-medium">
-                      Quantas vezes
-                    </label>
-                    <input
-                      id={idVezes}
-                      type="number"
-                      inputMode="numeric"
-                      min={2}
-                      max={120}
-                      className="campo"
-                      placeholder="Sem fim"
-                      value={c.vezes ?? ""}
-                      onChange={(e) => muda({ vezes: e.target.value ? Math.max(1, Math.min(120, Math.floor(Number(e.target.value)) || 1)) : undefined })}
-                    />
-                  </div>
-                ) : (
-                  <div>
-                    <label htmlFor={idParcelas} className="mb-1.5 block text-[13px] font-medium">
-                      Número de parcelas
-                    </label>
-                    <input
-                      id={idParcelas}
-                      type="number"
-                      inputMode="numeric"
-                      min={2}
-                      max={120}
-                      className="campo"
-                      value={c.parcelas ?? ""}
-                      onChange={(e) => muda({ parcelas: e.target.value ? Number(e.target.value) : undefined })}
-                    />
-                  </div>
-                )}
-              </div>
-            )}
-            {modo === "recorrente" && (
-              <>
-                <label className="flex min-h-11 cursor-pointer items-center gap-3 text-[14px]">
-                  <input type="checkbox" className="size-5 accent-carvao" checked={!!c.variavel} onChange={(e) => muda({ variavel: e.target.checked || undefined })} />O valor muda
-                  a cada vez (água, energia)
-                </label>
-                <p className="text-[12px] text-cinza">
-                  {c.vezes
-                    ? `${c.vezes} contas de ${brl(Math.abs(c.valor))}, a última em ${br(depois(c.vencimento, repeteDe(c) as Frequencia, c.vezes - 1))}. Todas já entram na lista.`
-                    : "Sem fim: as contas dos próximos três meses já entram na lista e no fluxo de caixa; as seguintes nascem sozinhas."}{" "}
-                  {c.variavel ? "As próximas ficam com o último valor, marcado como estimado, até a conta chegar." : ""}
-                </p>
-              </>
-            )}
-            {modo === "parcelada" && (
-              <>
-                <label className="flex min-h-11 cursor-pointer items-center gap-3 text-[14px]">
-                  <input type="checkbox" className="size-5 accent-carvao" checked={!!c.porParcela} onChange={(e) => muda({ porParcela: e.target.checked || undefined })} />O valor é
-                  de cada parcela
-                </label>
-                <p className="text-[12px] text-cinza">
-                  {nParcelas} × {brl(valorParcela)} = {brl(valorParcela * nParcelas)}. Cada parcela vira uma conta, com o vencimento na frequência escolhida.
-                </p>
-              </>
+            <Dinheiro id={idValor} valor={c.valor} onMuda={(valor) => muda({ valor })} className={cx("min-h-14 text-[24px] font-semibold", pagar ? "text-erro" : "text-ok")} />
+            {c.estimado && (
+              <p className="mt-1 flex flex-wrap items-center gap-2 text-[12px] text-alerta">
+                Valor estimado pela última conta. Quando a conta chegar, corrija o valor ou
+                <Botao pequeno onClick={() => muda({ estimado: undefined })}>
+                  Confirmar este valor
+                </Botao>
+              </p>
             )}
           </div>
-        )}
-        {(c.serie || c.parcela) && (
-          <div className="space-y-3 rounded-[var(--radius-cartao)] border border-linha p-4 text-[14px]">
-            <p className="font-medium">
-              {c.serie
-                ? `Conta ${nomeFrequencia(c.serie.freq).toLowerCase()}: ${c.serie.de ? `${c.serie.n}ª de ${c.serie.de}` : `${c.serie.n}ª, sem fim`}${c.serie.fim ? ", a última" : ""}`
-                : `Parcela ${c.parcela?.n} de ${c.parcela?.de}`}
-            </p>
-            {c.serie && !travado && (
-              <label className="flex min-h-11 cursor-pointer items-center gap-3">
+          <div>
+            <label htmlFor={idCentroConta} className="mb-1.5 block text-[13px] font-medium">
+              Centro de custo
+            </label>
+            <select id={idCentroConta} className="campo" value={centroDe(c)} onChange={(e) => muda(comCentro({ ...c, centroCusto: e.target.value }, centros))}>
+              {opcoesCentro(centroDe(c)).map((x) => (
+                <option key={x.id} value={x.id}>
+                  {x.nome}
+                </option>
+              ))}
+            </select>
+            <p className="mt-1 text-[12px] text-cinza">A seção vem do centro de custo. Os centros e a seção de cada um ficam em Plano de contas.</p>
+          </div>
+          <div>
+            <Pilulas rotulo="Categoria" opcoes={sugeridas} valor={c.categoria} onMuda={(categoria) => muda({ categoria })} />
+            <label htmlFor={idCategoria} className="mt-2 block text-[12px] text-cinza">
+              Outra categoria
+            </label>
+            <input id={idCategoria} className="campo mt-1" value={c.categoria} placeholder="Escreva para criar uma nova" onChange={(e) => muda({ categoria: e.target.value })} />
+          </div>
+        </SecaoForm>
+        <SecaoForm titulo="Pagamento e datas" descricao="Vencimento, se repete, se já foi pago e o mês a que a conta pertence.">
+          {!travado && (
+            <div className="rounded-[var(--radius-cartao)] border border-linha p-4">
+              <label className="flex min-h-11 cursor-pointer items-center justify-between gap-3 font-medium">
+                {pagar ? "Já paguei" : "Já recebi"}
                 <input
                   type="checkbox"
                   className="size-5 accent-carvao"
-                  checked={!!c.serie.variavel}
-                  onChange={(e) => c.serie && muda({ serie: { ...c.serie, variavel: e.target.checked || undefined }, ...(e.target.checked ? {} : { estimado: undefined }) })}
+                  checked={!!c.jaPago}
+                  disabled={pagar && !aprova && !c.aprovada}
+                  onChange={(e) => muda({ jaPago: e.target.checked })}
                 />
-                O valor muda a cada vez (água, energia)
               </label>
-            )}
-            {proximas.length > 0 && (
-              <Pilulas
-                rotulo="Salvar ou excluir vale para"
-                opcoes={["Só esta", `Esta e as próximas (${proximas.length})`]}
-                valor={c.escopo === "proximas" ? `Esta e as próximas (${proximas.length})` : "Só esta"}
-                onMuda={(v) => muda({ escopo: v.startsWith("Esta e") ? "proximas" : "esta" })}
+              {pagar && !aprova && !c.aprovada && (
+                <p className="text-[12px] text-cinza">Despesa lançada por você espera a aprovação de Pedro, Cris ou Verônica antes de ser paga.</p>
+              )}
+              <div className="mt-3">
+                <Pilulas rotulo="Forma" opcoes={FORMAS} valor={c.forma ?? ""} onMuda={(forma) => muda({ forma })} />
+              </div>
+            </div>
+          )}
+          <fieldset>
+            <legend className="mb-1.5 text-[13px] font-medium">Vencimento</legend>
+            <div className="flex flex-wrap items-center gap-2">
+              <Botao pequeno tom={c.vencimento === h ? "cheio" : "linha"} onClick={() => muda({ vencimento: h })}>
+                Hoje
+              </Botao>
+              <Botao pequeno tom={c.vencimento === maisDias(h, -1) ? "cheio" : "linha"} onClick={() => muda({ vencimento: maisDias(h, -1) })}>
+                Ontem
+              </Botao>
+              <Botao pequeno tom="linha" onClick={() => muda({ vencimento: diaNoMes(competencia(maisDias(h, 1)), regras.diaFornecedores) })}>
+                Dia {regras.diaFornecedores}
+              </Botao>
+              <input
+                type="date"
+                aria-label="Data do vencimento"
+                className="campo w-auto"
+                value={c.vencimento}
+                onChange={(e) => e.target.value && muda({ vencimento: e.target.value })}
               />
-            )}
-          </div>
-        )}
-        {travado && <Pilulas rotulo={pagar ? "Forma de pagamento" : "Forma de recebimento no banco"} opcoes={FORMAS} valor={c.forma ?? ""} onMuda={(forma) => muda({ forma })} />}
-        {(c.jaPago || travado) && (
+            </div>
+          </fieldset>
+          {escolheRepeticao && (
+            <div className="space-y-3 rounded-[var(--radius-cartao)] border border-linha p-4">
+              <Pilulas
+                rotulo="Repetição"
+                opcoes={Object.values(REPETICAO)}
+                valor={REPETICAO[modo]}
+                onMuda={(v) =>
+                  muda({
+                    repete: v === REPETICAO.parcelada ? "parcelada" : v === REPETICAO.recorrente ? (ehFrequencia(c.repete) ? c.repete : "mensal") : "unica",
+                    ...(v === REPETICAO.parcelada && !c.parcelas ? { parcelas: 2 } : {}),
+                  })
+                }
+              />
+              {modo !== "unica" && (
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label htmlFor={idFreq} className="mb-1.5 block text-[13px] font-medium">
+                      Frequência
+                    </label>
+                    <select
+                      id={idFreq}
+                      className="campo"
+                      value={modo === "parcelada" ? (c.freqParcela ?? "mensal") : repeteDe(c)}
+                      onChange={(e) => {
+                        const f = e.target.value as Frequencia;
+                        muda(modo === "parcelada" ? { freqParcela: f } : { repete: f });
+                      }}
+                    >
+                      {FREQUENCIAS.map((f) => (
+                        <option key={f.id} value={f.id}>
+                          {f.nome}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  {modo === "recorrente" ? (
+                    <div>
+                      <label htmlFor={idVezes} className="mb-1.5 block text-[13px] font-medium">
+                        Quantas vezes
+                      </label>
+                      <input
+                        id={idVezes}
+                        type="number"
+                        inputMode="numeric"
+                        min={2}
+                        max={120}
+                        className="campo"
+                        placeholder="Sem fim"
+                        value={c.vezes ?? ""}
+                        onChange={(e) => muda({ vezes: e.target.value ? Math.max(1, Math.min(120, Math.floor(Number(e.target.value)) || 1)) : undefined })}
+                      />
+                    </div>
+                  ) : (
+                    <div>
+                      <label htmlFor={idParcelas} className="mb-1.5 block text-[13px] font-medium">
+                        Número de parcelas
+                      </label>
+                      <input
+                        id={idParcelas}
+                        type="number"
+                        inputMode="numeric"
+                        min={2}
+                        max={120}
+                        className="campo"
+                        value={c.parcelas ?? ""}
+                        onChange={(e) => muda({ parcelas: e.target.value ? Number(e.target.value) : undefined })}
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
+              {modo === "recorrente" && (
+                <>
+                  <label className="flex min-h-11 cursor-pointer items-center gap-3 text-[14px]">
+                    <input type="checkbox" className="size-5 accent-carvao" checked={!!c.variavel} onChange={(e) => muda({ variavel: e.target.checked || undefined })} />O valor
+                    muda a cada vez (água, energia)
+                  </label>
+                  <p className="text-[12px] text-cinza">
+                    {c.vezes
+                      ? `${c.vezes} contas de ${brl(Math.abs(c.valor))}, a última em ${br(depois(c.vencimento, repeteDe(c) as Frequencia, c.vezes - 1))}. Todas já entram na lista.`
+                      : "Sem fim: as contas dos próximos três meses já entram na lista e no fluxo de caixa; as seguintes nascem sozinhas."}{" "}
+                    {c.variavel ? "As próximas ficam com o último valor, marcado como estimado, até a conta chegar." : ""}
+                  </p>
+                </>
+              )}
+              {modo === "parcelada" && (
+                <>
+                  <label className="flex min-h-11 cursor-pointer items-center gap-3 text-[14px]">
+                    <input type="checkbox" className="size-5 accent-carvao" checked={!!c.porParcela} onChange={(e) => muda({ porParcela: e.target.checked || undefined })} />O valor
+                    é de cada parcela
+                  </label>
+                  <p className="text-[12px] text-cinza">
+                    {nParcelas} × {brl(valorParcela)} = {brl(valorParcela * nParcelas)}. Cada parcela vira uma conta, com o vencimento na frequência escolhida.
+                  </p>
+                </>
+              )}
+            </div>
+          )}
+          {(c.serie || c.parcela) && (
+            <div className="space-y-3 rounded-[var(--radius-cartao)] border border-linha p-4 text-[14px]">
+              <p className="font-medium">
+                {c.serie
+                  ? `Conta ${nomeFrequencia(c.serie.freq).toLowerCase()}: ${c.serie.de ? `${c.serie.n}ª de ${c.serie.de}` : `${c.serie.n}ª, sem fim`}${c.serie.fim ? ", a última" : ""}`
+                  : `Parcela ${c.parcela?.n} de ${c.parcela?.de}`}
+              </p>
+              {c.serie && !travado && (
+                <label className="flex min-h-11 cursor-pointer items-center gap-3">
+                  <input
+                    type="checkbox"
+                    className="size-5 accent-carvao"
+                    checked={!!c.serie.variavel}
+                    onChange={(e) => c.serie && muda({ serie: { ...c.serie, variavel: e.target.checked || undefined }, ...(e.target.checked ? {} : { estimado: undefined }) })}
+                  />
+                  O valor muda a cada vez (água, energia)
+                </label>
+              )}
+              {proximas.length > 0 && (
+                <Pilulas
+                  rotulo="Salvar ou excluir vale para"
+                  opcoes={["Só esta", `Esta e as próximas (${proximas.length})`]}
+                  valor={c.escopo === "proximas" ? `Esta e as próximas (${proximas.length})` : "Só esta"}
+                  onMuda={(v) => muda({ escopo: v.startsWith("Esta e") ? "proximas" : "esta" })}
+                />
+              )}
+            </div>
+          )}
+          {travado && <Pilulas rotulo={pagar ? "Forma de pagamento" : "Forma de recebimento no banco"} opcoes={FORMAS} valor={c.forma ?? ""} onMuda={(forma) => muda({ forma })} />}
+          {(c.jaPago || travado) && (
+            <div>
+              <label htmlFor={idPago} className="mb-1.5 block text-[13px] font-medium">
+                {pagar ? "Pago em" : "Recebido em"}
+              </label>
+              <input
+                id={idPago}
+                type="date"
+                className="campo w-auto"
+                value={c.pagoNoDia ?? c.pagoEm ?? h}
+                disabled={!!c.conferidaCom}
+                onChange={(e) => e.target.value && muda({ pagoNoDia: e.target.value })}
+              />
+              <p className="mt-1 text-[12px] text-cinza">
+                {c.conferidaCom
+                  ? "Conferida no extrato: vale a data do banco."
+                  : "O caixa usa esta data. O vencimento e o mês de referência ficam como estão: a conta de novembro paga em dezembro sai do caixa de dezembro."}
+              </p>
+            </div>
+          )}
           <div>
-            <label htmlFor={idPago} className="mb-1.5 block text-[13px] font-medium">
-              {pagar ? "Pago em" : "Recebido em"}
+            <label htmlFor={idComp} className="mb-1.5 block text-[13px] font-medium">
+              Mês de referência
             </label>
             <input
-              id={idPago}
-              type="date"
+              id={idComp}
+              type="month"
               className="campo w-auto"
-              value={c.pagoNoDia ?? c.pagoEm ?? h}
-              disabled={!!c.conferidaCom}
-              onChange={(e) => e.target.value && muda({ pagoNoDia: e.target.value })}
+              value={competenciaDe(c)}
+              onChange={(e) => muda({ competencia: e.target.value && e.target.value !== c.vencimento.slice(0, 7) ? e.target.value : undefined })}
             />
+            <p className="mt-1 text-[12px] text-cinza">Mês a que a conta pertence, para a DRE por competência. Sem mudar, vale o do vencimento.</p>
+          </div>
+          {!pagar && (
+            <Pilulas
+              rotulo="Forma de recebimento"
+              opcoes={FORMAS_RECEBER}
+              valor={c.formaReceber ?? ""}
+              onMuda={(formaReceber) =>
+                muda(formaReceber === "Parcelamento em cheque" && !salva ? { formaReceber, forma: "Cheque", repete: "parcelada", parcelas: c.parcelas ?? 2 } : { formaReceber })
+              }
+            />
+          )}
+        </SecaoForm>
+        <SecaoForm titulo="Ligada a" descricao="Venda, contrato de locação e corretor: a conta aparece também lá.">
+          <div>
+            <label htmlFor={idVenda} className="mb-1.5 block text-[13px] font-medium">
+              Venda
+            </label>
+            <select
+              id={idVenda}
+              className="campo"
+              value={c.vendaId ?? ""}
+              onChange={(e) => {
+                const v = dados.vendas.find((x) => x.id === e.target.value);
+                muda({ vendaId: v?.id, ...(v && !c.corretorId ? { corretorId: v.corretorId } : {}) });
+              }}
+            >
+              <option value="">Sem venda ligada</option>
+              {vendas.map((v) => (
+                <option key={v.id} value={v.id}>
+                  {v.imovel || v.imovelCod || "Venda sem nome"}
+                </option>
+              ))}
+            </select>
             <p className="mt-1 text-[12px] text-cinza">
-              {c.conferidaCom
-                ? "Conferida no extrato: vale a data do banco."
-                : "O caixa usa esta data. O vencimento e o mês de referência ficam como estão: a conta de novembro paga em dezembro sai do caixa de dezembro."}
+              A comissão da venda entra sozinha pelo funil de contrato de venda; aqui ligue entradas, parcelas, cheques e o que for daquela venda.
             </p>
           </div>
-        )}
-        <div>
-          <label htmlFor={idComp} className="mb-1.5 block text-[13px] font-medium">
-            Mês de referência
-          </label>
-          <input
-            id={idComp}
-            type="month"
-            className="campo w-auto"
-            value={competenciaDe(c)}
-            onChange={(e) => muda({ competencia: e.target.value && e.target.value !== c.vencimento.slice(0, 7) ? e.target.value : undefined })}
-          />
-          <p className="mt-1 text-[12px] text-cinza">Mês a que a conta pertence, para a DRE por competência. Sem mudar, vale o do vencimento.</p>
-        </div>
-        {!pagar && (
-          <Pilulas
-            rotulo="Forma de recebimento"
-            opcoes={FORMAS_RECEBER}
-            valor={c.formaReceber ?? ""}
-            onMuda={(formaReceber) =>
-              muda(formaReceber === "Parcelamento em cheque" && !salva ? { formaReceber, forma: "Cheque", repete: "parcelada", parcelas: c.parcelas ?? 2 } : { formaReceber })
-            }
-          />
-        )}
-        <div>
-          <label htmlFor={idVenda} className="mb-1.5 block text-[13px] font-medium">
-            Venda
-          </label>
-          <select
-            id={idVenda}
-            className="campo"
-            value={c.vendaId ?? ""}
-            onChange={(e) => {
-              const v = dados.vendas.find((x) => x.id === e.target.value);
-              muda({ vendaId: v?.id, ...(v && !c.corretorId ? { corretorId: v.corretorId } : {}) });
-            }}
-          >
-            <option value="">Sem venda ligada</option>
-            {vendas.map((v) => (
-              <option key={v.id} value={v.id}>
-                {v.imovel || v.imovelCod || "Venda sem nome"}
-              </option>
-            ))}
-          </select>
-          <p className="mt-1 text-[12px] text-cinza">
-            A comissão da venda entra sozinha pelo funil de contrato de venda; aqui ligue entradas, parcelas, cheques e o que for daquela venda.
-          </p>
-        </div>
-        <div>
-          <label htmlFor={idContrato} className="mb-1.5 block text-[13px] font-medium">
-            Contrato de locação
-          </label>
-          <select id={idContrato} className="campo" value={c.contratoId ?? ""} onChange={(e) => muda({ contratoId: e.target.value || undefined })}>
-            <option value="">Sem contrato ligado</option>
-            {dados.contratos.map((k) => (
-              <option key={k.id} value={k.id}>
-                {k.codigo} {k.imovel}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
-            <label htmlFor={idCorretor} className="mb-1.5 block text-[13px] font-medium">
-              {primeiro ? "Corretor atendente" : "Corretor"}
+            <label htmlFor={idContrato} className="mb-1.5 block text-[13px] font-medium">
+              Contrato de locação
             </label>
-            <select id={idCorretor} className="campo" value={c.corretorId ?? ""} onChange={(e) => muda({ corretorId: e.target.value || undefined })}>
-              <option value="">Nenhum</option>
-              {dados.corretores.map((k) => (
+            <select id={idContrato} className="campo" value={c.contratoId ?? ""} onChange={(e) => muda({ contratoId: e.target.value || undefined })}>
+              <option value="">Sem contrato ligado</option>
+              {dados.contratos.map((k) => (
                 <option key={k.id} value={k.id}>
-                  {k.nome}
+                  {k.codigo} {k.imovel}
                 </option>
               ))}
             </select>
           </div>
-          {pagar && c.corretorId && (
-            <label className="flex min-h-11 cursor-pointer items-center gap-3 self-end text-[14px]">
-              <input type="checkbox" className="size-5 accent-carvao" checked={!!c.adiantamento} onChange={(e) => muda({ adiantamento: e.target.checked || undefined })} />
-              Adiantamento ao corretor
-            </label>
-          )}
-          {primeiro && (
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label htmlFor={idCaptador} className="mb-1.5 block text-[13px] font-medium">
-                Corretor captador
+              <label htmlFor={idCorretor} className="mb-1.5 block text-[13px] font-medium">
+                {primeiro ? "Corretor atendente" : "Corretor"}
               </label>
-              <select id={idCaptador} className="campo" value={c.captadorId ?? ""} onChange={(e) => muda({ captadorId: e.target.value || undefined })}>
+              <select id={idCorretor} className="campo" value={c.corretorId ?? ""} onChange={(e) => muda({ corretorId: e.target.value || undefined })}>
                 <option value="">Nenhum</option>
                 {dados.corretores.map((k) => (
                   <option key={k.id} value={k.id}>
@@ -761,133 +748,156 @@ export default function Financeiro() {
                 ))}
               </select>
             </div>
-          )}
-        </div>
-        {adiant.length > 0 && (
-          <Nota tom="alerta">
-            {nomeCorretor(c.corretorId)} tem {brl(adiant.reduce((a, x) => a + (x.baixa?.total ?? Math.abs(x.valor)), 0))} em{" "}
-            {adiant.length === 1 ? "1 adiantamento" : `${adiant.length} adiantamentos`} ainda não descontados. Na baixa desta conta dá para descontar.
-          </Nota>
-        )}
-        {pagar && (
-          <div className="rounded-[var(--radius-cartao)] border border-linha p-4">
-            <Pilulas
-              rotulo="Descontar depois de"
-              opcoes={DESCONTAR_DE.map((x) => x.nome)}
-              valor={DESCONTAR_DE.find((x) => x.id === c.descontar?.de)?.nome ?? ""}
-              onMuda={(nome) => {
-                const de = DESCONTAR_DE.find((x) => x.nome === nome)?.id;
-                const contrato = dados.contratos.find((k) => k.id === c.contratoId);
-                const venda = dados.vendas.find((v) => v.id === c.vendaId);
-                muda({ descontar: de ? { de, nome: c.descontar?.de === de ? c.descontar.nome : nomeParaDescontar(de, contrato, venda) } : undefined });
-              }}
-            />
-            {c.descontar ? (
-              <>
-                <label htmlFor={idDescontar} className="mt-3 mb-1.5 block text-[13px] font-medium">
-                  De quem descontar
+            {pagar && c.corretorId && (
+              <label className="flex min-h-11 cursor-pointer items-center gap-3 self-end text-[14px]">
+                <input type="checkbox" className="size-5 accent-carvao" checked={!!c.adiantamento} onChange={(e) => muda({ adiantamento: e.target.checked || undefined })} />
+                Adiantamento ao corretor
+              </label>
+            )}
+            {primeiro && (
+              <div>
+                <label htmlFor={idCaptador} className="mb-1.5 block text-[13px] font-medium">
+                  Corretor captador
                 </label>
-                <input
-                  id={idDescontar}
-                  className="campo"
-                  value={c.descontar.nome}
-                  placeholder="Nome"
-                  onChange={(e) => c.descontar && muda({ descontar: { ...c.descontar, nome: e.target.value } })}
-                />
-                <p className="mt-1 text-[12px] text-cinza">
-                  {c.descontar.feito
-                    ? `Descontado: marcado por ${c.descontar.feito.por} em ${brHora(c.descontar.feito.em)}.`
-                    : "Fica nas pendências do financeiro até ser marcado como descontado, no repasse, na venda ou em cobrança."}
-                </p>
-                <div className="mt-2">
-                  <Botao
-                    pequeno
-                    onClick={() => c.descontar && muda({ descontar: c.descontar.feito ? { de: c.descontar.de, nome: c.descontar.nome } : { ...c.descontar, feito: feito() } })}
-                  >
-                    {c.descontar.feito ? "Ainda não foi descontado" : "Marcar como descontado"}
-                  </Botao>
-                </div>
-              </>
-            ) : (
-              <p className="mt-1 text-[12px] text-cinza">Quando a Sarto paga algo que é de outra pessoa, como a matrícula do imóvel do proprietário.</p>
+                <select id={idCaptador} className="campo" value={c.captadorId ?? ""} onChange={(e) => muda({ captadorId: e.target.value || undefined })}>
+                  <option value="">Nenhum</option>
+                  {dados.corretores.map((k) => (
+                    <option key={k.id} value={k.id}>
+                      {k.nome}
+                    </option>
+                  ))}
+                </select>
+              </div>
             )}
           </div>
-        )}
-        {c.adiantamento && <p className="text-[12px] text-cinza">O adiantamento é lembrado no próximo pagamento a este corretor e pode ser descontado na baixa.</p>}
-        {c.descontadoEm && <p className="text-[12px] text-cinza">Adiantamento já descontado em outro pagamento.</p>}
-        {divisao && (
-          <div className="rounded-[var(--radius-cartao)] border border-linha p-4 text-[13px]">
-            <p className="mb-2 font-medium">Divisão do 1º aluguel, ao receber</p>
-            <ul className="space-y-1">
-              {divisao.partes.map((x) => (
-                <li key={x.papel} className="flex justify-between gap-3">
-                  <span>
-                    {x.papel} {x.nome && <span className="text-cinza">({x.nome})</span>} · {num(x.pct)}%
-                  </span>
-                  <b className="tabular-nums">{brl(x.valor)}</b>
-                </li>
-              ))}
-            </ul>
-            {!divisao.valido && <p className="mt-2 text-erro">Os percentuais em Configurações não somam 100%: os repasses não serão gerados.</p>}
-            <p className="mt-2 text-cinza">Ao marcar como recebida, a parte de cada um vira uma conta a pagar. A da Sarto fica no caixa.</p>
-          </div>
-        )}
-        <Formulario
-          grupos={[
-            {
-              grupo: "",
-              campos: [
-                { k: "descricao", nome: "Descrição (opcional)", col: 6 },
-                {
-                  k: "fornecedor",
-                  nome: pagar ? "Pagar a (opcional)" : "Receber de (opcional)",
-                  col: 6,
-                  sugestoes: (pagar ? fornecedores : dados.pessoas).map((p) => p.nome),
-                  dica: pagar ? "Imposto, tarifa e salário podem ficar sem. Quem for escrito entra no cadastro de pessoas." : undefined,
-                },
-              ],
-            },
-          ]}
-          valor={c}
-          onMuda={setCp}
-        />
-        {c.fornecedor.trim() && (
-          <div>
-            <Pilulas
-              rotulo={pagar ? "Quem recebe é" : "Quem paga é"}
-              opcoes={QUEM_E.map((q) => q.nome)}
-              valor={QUEM_E.find((q) => q.id === quemDe(c))?.nome ?? ""}
-              onMuda={(nome) => muda({ quem: QUEM_E.find((q) => q.nome === nome)?.id })}
-            />
-            <p className="mt-1 text-[12px] text-cinza">
-              {quemDe(c) === "corretor"
-                ? c.corretorId
-                  ? `Fica ligada a ${nomeCorretor(c.corretorId)}, sem virar fornecedor.`
-                  : "Escolha o corretor no campo Corretor acima: a conta fica ligada a ele, sem virar fornecedor."
-                : "Entra no cadastro de pessoas com este tipo. Só fornecedor aparece na aba Fornecedores."}
-            </p>
-          </div>
-        )}
-        <details className="rounded-[var(--radius-cartao)] border border-linha px-4 py-2">
-          <summary className="flex min-h-11 cursor-pointer items-center text-[14px] font-medium">Conta bancária, documento e observações</summary>
-          <div className="space-y-4 pb-3">
-            <Formulario
-              grupos={[
-                {
-                  grupo: "",
-                  campos: [
-                    { k: "contaBancaria", nome: pagar ? "Sai de" : "Entra em", col: 3, sugestoes: CONTAS_BANCARIAS },
-                    { k: "documento", nome: "Nº do documento (opcional)", col: 3, dica: "Nota, boleto ou cheque" },
-                    { k: "doc", nome: pagar ? "CPF ou CNPJ de quem recebe (opcional)" : "CPF ou CNPJ de quem paga (opcional)", tipo: "doc", col: 3 },
-                    { k: "obs", nome: "Observações", tipo: "area", col: 6, linhas: 2 },
-                  ],
-                },
-              ]}
-              valor={c}
-              onMuda={setCp}
-            />
-          </div>
-        </details>
+          {adiant.length > 0 && (
+            <Nota tom="alerta">
+              {nomeCorretor(c.corretorId)} tem {brl(adiant.reduce((a, x) => a + (x.baixa?.total ?? Math.abs(x.valor)), 0))} em{" "}
+              {adiant.length === 1 ? "1 adiantamento" : `${adiant.length} adiantamentos`} ainda não descontados. Na baixa desta conta dá para descontar.
+            </Nota>
+          )}
+        </SecaoForm>
+        <SecaoForm titulo={pagar ? "Quem recebe" : "Quem paga"} descricao="A pessoa da conta, se é para descontar de alguém depois, e os dados do banco.">
+          {pagar && (
+            <div className="rounded-[var(--radius-cartao)] border border-linha p-4">
+              <Pilulas
+                rotulo="Descontar depois de"
+                opcoes={DESCONTAR_DE.map((x) => x.nome)}
+                valor={DESCONTAR_DE.find((x) => x.id === c.descontar?.de)?.nome ?? ""}
+                onMuda={(nome) => {
+                  const de = DESCONTAR_DE.find((x) => x.nome === nome)?.id;
+                  const contrato = dados.contratos.find((k) => k.id === c.contratoId);
+                  const venda = dados.vendas.find((v) => v.id === c.vendaId);
+                  muda({ descontar: de ? { de, nome: c.descontar?.de === de ? c.descontar.nome : nomeParaDescontar(de, contrato, venda) } : undefined });
+                }}
+              />
+              {c.descontar ? (
+                <>
+                  <label htmlFor={idDescontar} className="mt-3 mb-1.5 block text-[13px] font-medium">
+                    De quem descontar
+                  </label>
+                  <input
+                    id={idDescontar}
+                    className="campo"
+                    value={c.descontar.nome}
+                    placeholder="Nome"
+                    onChange={(e) => c.descontar && muda({ descontar: { ...c.descontar, nome: e.target.value } })}
+                  />
+                  <p className="mt-1 text-[12px] text-cinza">
+                    {c.descontar.feito
+                      ? `Descontado: marcado por ${c.descontar.feito.por} em ${brHora(c.descontar.feito.em)}.`
+                      : "Fica nas pendências do financeiro até ser marcado como descontado, no repasse, na venda ou em cobrança."}
+                  </p>
+                  <div className="mt-2">
+                    <Botao
+                      pequeno
+                      onClick={() => c.descontar && muda({ descontar: c.descontar.feito ? { de: c.descontar.de, nome: c.descontar.nome } : { ...c.descontar, feito: feito() } })}
+                    >
+                      {c.descontar.feito ? "Ainda não foi descontado" : "Marcar como descontado"}
+                    </Botao>
+                  </div>
+                </>
+              ) : (
+                <p className="mt-1 text-[12px] text-cinza">Quando a Sarto paga algo que é de outra pessoa, como a matrícula do imóvel do proprietário.</p>
+              )}
+            </div>
+          )}
+          {c.adiantamento && <p className="text-[12px] text-cinza">O adiantamento é lembrado no próximo pagamento a este corretor e pode ser descontado na baixa.</p>}
+          {c.descontadoEm && <p className="text-[12px] text-cinza">Adiantamento já descontado em outro pagamento.</p>}
+          {divisao && (
+            <div className="rounded-[var(--radius-cartao)] border border-linha p-4 text-[13px]">
+              <p className="mb-2 font-medium">Divisão do 1º aluguel, ao receber</p>
+              <ul className="space-y-1">
+                {divisao.partes.map((x) => (
+                  <li key={x.papel} className="flex justify-between gap-3">
+                    <span>
+                      {x.papel} {x.nome && <span className="text-cinza">({x.nome})</span>} · {num(x.pct)}%
+                    </span>
+                    <b className="tabular-nums">{brl(x.valor)}</b>
+                  </li>
+                ))}
+              </ul>
+              {!divisao.valido && <p className="mt-2 text-erro">Os percentuais em Configurações não somam 100%: os repasses não serão gerados.</p>}
+              <p className="mt-2 text-cinza">Ao marcar como recebida, a parte de cada um vira uma conta a pagar. A da Sarto fica no caixa.</p>
+            </div>
+          )}
+          <Formulario
+            grupos={[
+              {
+                grupo: "",
+                campos: [
+                  { k: "descricao", nome: "Descrição (opcional)", col: 6 },
+                  {
+                    k: "fornecedor",
+                    nome: pagar ? "Pagar a (opcional)" : "Receber de (opcional)",
+                    col: 6,
+                    sugestoes: (pagar ? fornecedores : dados.pessoas).map((p) => p.nome),
+                    dica: pagar ? "Imposto, tarifa e salário podem ficar sem. Quem for escrito entra no cadastro de pessoas." : undefined,
+                  },
+                ],
+              },
+            ]}
+            valor={c}
+            onMuda={setCp}
+          />
+          {c.fornecedor.trim() && (
+            <div>
+              <Pilulas
+                rotulo={pagar ? "Quem recebe é" : "Quem paga é"}
+                opcoes={QUEM_E.map((q) => q.nome)}
+                valor={QUEM_E.find((q) => q.id === quemDe(c))?.nome ?? ""}
+                onMuda={(nome) => muda({ quem: QUEM_E.find((q) => q.nome === nome)?.id })}
+              />
+              <p className="mt-1 text-[12px] text-cinza">
+                {quemDe(c) === "corretor"
+                  ? c.corretorId
+                    ? `Fica ligada a ${nomeCorretor(c.corretorId)}, sem virar fornecedor.`
+                    : "Escolha o corretor no campo Corretor acima: a conta fica ligada a ele, sem virar fornecedor."
+                  : "Entra no cadastro de pessoas com este tipo. Só fornecedor aparece na aba Fornecedores."}
+              </p>
+            </div>
+          )}
+          <details className="rounded-[var(--radius-cartao)] border border-linha px-4 py-2">
+            <summary className="flex min-h-11 cursor-pointer items-center text-[14px] font-medium">Conta bancária, documento e observações</summary>
+            <div className="space-y-4 pb-3">
+              <Formulario
+                grupos={[
+                  {
+                    grupo: "",
+                    campos: [
+                      { k: "contaBancaria", nome: pagar ? "Sai de" : "Entra em", col: 3, sugestoes: CONTAS_BANCARIAS },
+                      { k: "documento", nome: "Nº do documento (opcional)", col: 3, dica: "Nota, boleto ou cheque" },
+                      { k: "doc", nome: pagar ? "CPF ou CNPJ de quem recebe (opcional)" : "CPF ou CNPJ de quem paga (opcional)", tipo: "doc", col: 3 },
+                      { k: "obs", nome: "Observações", tipo: "area", col: 6, linhas: 2 },
+                    ],
+                  },
+                ]}
+                valor={c}
+                onMuda={setCp}
+              />
+            </div>
+          </details>
+        </SecaoForm>
         {pagar && (
           <p className="text-[13px]">
             {c.aprovada ? (
