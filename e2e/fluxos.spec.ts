@@ -984,6 +984,11 @@ test.describe("funil de contrato de locação", () => {
     await page.getByLabel("Usando como").filter({ visible: true }).selectOption({ value: "p:locacao" });
     await page.goto("/locacao/contratacao?c=ctl_9");
     g = page.getByRole("dialog");
+    // intermediação é uma operação do funil: pede os honorários e não um contrato que já existe
+    await g.getByLabel("Operação").selectOption({ label: "Intermediação" });
+    await expect(g.getByRole("textbox", { name: "Honorários da intermediação" })).toBeVisible();
+    await expect(g.getByLabel("Contrato que muda")).toHaveCount(0);
+    await g.getByLabel("Operação").selectOption({ label: "Nova locação" });
     await expect(g.getByRole("checkbox", { name: "Termo de entrega de chaves assinado na entrega" })).toBeDisabled();
     await expect(g.getByText(/^Travado: as chaves só saem/)).toBeVisible();
     // contrato atípico: as condições especiais entram no card e vão para o contrato ao ativar
