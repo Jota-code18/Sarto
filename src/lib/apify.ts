@@ -2,7 +2,7 @@ import { fotoDoMolde, telefone, telefoneNoTexto } from "./contato";
 import { limiteDaBusca, portaisDaBusca, reservaDaBusca } from "./custoVarredura";
 import { type Dia, hoje } from "./datas";
 import { acharEmpreendimento, empreendimentoDaBusca } from "./empreendimentos";
-import { custoSemanaInteira, guardadoParaSemanas, type IdSemanal, orcamentoDaSemana, parteDaSemana, planejarSemana, SEMANAIS, type Tamanho } from "./planoVarredura";
+import { cicloDaVarredura, custoSemanaInteira, type IdSemanal, orcamentoDaSemana, planejarSemana, SEMANAIS, type Tamanho } from "./planoVarredura";
 import { chaveDoPedido, entradaZap, type PedidoBusca, type PortalBusca, urlOlx } from "./varredura";
 
 /** Só roda no servidor: a chave da Apify nunca chega ao navegador. */
@@ -132,10 +132,22 @@ export async function rodadas(): Promise<Rodada[]> {
     .sort((x, y) => y.inicio.localeCompare(x.inicio));
 }
 
-async function cicloDoMes(): Promise<{ gasto: number; inicio: Dia; fim: Dia }> {
+/**
+ * O ciclo de cobrança da Apify. O teto é o menor entre APIFY_TETO_MES e o limite da própria conta (Billing →
+ * Limits): rodada acima do limite da conta é recusada pela Apify.
+ */
+async function cicloDoMes(): Promise<{ gasto: number; inicio: Dia; fim: Dia; teto: number; limiteConta: number }> {
   const j = await api("/users/me/limits");
   const c = j.data?.monthlyUsageCycle;
-  return { gasto: Number(j.data?.current?.monthlyUsageUsd ?? 0), inicio: diaDoCiclo(c?.startAt, false), fim: diaDoCiclo(c?.endAt, true) };
+  const conta = Number(j.data?.limits?.maxMonthlyUsageUsd);
+  const limiteConta = Number.isFinite(conta) && conta > 0 ? conta : 0;
+  return {
+    gasto: Number(j.data?.current?.monthlyUsageUsd ?? 0),
+    inicio: diaDoCiclo(c?.startAt, false),
+    fim: diaDoCiclo(c?.endAt, true),
+    teto: limiteConta ? Math.min(TETO_MES, limiteConta) : TETO_MES,
+    limiteConta,
+  };
 }
 
 const VIVA = new Set(["READY", "RUNNING", "TIMING-OUT", "ABORTING"]);
@@ -148,10 +160,12 @@ export const entregou = (r: Rodada) => r.status === "SUCCEEDED" || r.status === 
 interface Semana {
   limites: Record<string, number>;
   tamanhos: Partial<Record<IdSemanal, Tamanho & { rodada: string }>>;
+  /** quando a varredura inteira do rodízio começou */
+  rodizio?: Dia;
 }
 const lerSemana = async (): Promise<Semana> => {
   const s = (await lerRegistro("semana").catch(() => null)) as Partial<Semana> | null;
-  return { limites: s?.limites ?? {}, tamanhos: s?.tamanhos ?? {} };
+  return { limites: s?.limites ?? {}, tamanhos: s?.tamanhos ?? {}, ...(typeof s?.rodizio === "string" ? { rodizio: s.rodizio } : {}) };
 };
 
 /** Quantos anúncios a rodada entregou; o que veio abaixo do limite pedido é o portal inteiro */
@@ -171,7 +185,27 @@ const diaDoCiclo = (iso: unknown, fim: boolean): Dia => {
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + (fim ? 1 : 0), fim ? 0 : 1)).toISOString().slice(0, 10);
 };
 /** A varredura desta semana já rodou (ou está rodando) */
-const rodouEstaSemana = (rs: Rodada[]) => rs.some((r) => SEMANAIS.some((b) => b.id === r.busca) && Date.now() - Date.parse(r.inicio) < 24 * 6 * 36e5);
+const daSemana = (r: Rodada) => SEMANAIS.some((b) => b.id === r.busca) && Date.now() - Date.parse(r.inicio) < 24 * 6 * 36e5;
+
+/** Onde o ciclo está: a parte desta semana, o rodízio e o que fica guardado para as segundas */
+async function estado(rs: Rodada[], semana: Semana) {
+  const c = await cicloDoMes();
+  const gastoNaSemana = rs.filter(daSemana).reduce((s, r) => s + r.custo, 0);
+  const v = cicloDaVarredura(
+    {
+      teto: c.teto,
+      inicio: c.inicio,
+      fim: c.fim,
+      hoje: hoje(),
+      gasto: c.gasto,
+      gastoNaSemana,
+      rodouEstaSemana: rs.some(daSemana),
+      ...(semana.rodizio ? { rodizioEm: semana.rodizio } : {}),
+    },
+    semana.tamanhos,
+  );
+  return { ...c, ...v, gastoNaSemana, paraBuscas: Math.max(0, c.teto - c.gasto - v.guardado) };
+}
 
 /** A semana de cada busca: uma rodada a cada 6 dias. Nunca passa do teto do mês. */
 export async function iniciar(): Promise<{ ok: boolean; motivo?: string }> {
@@ -186,21 +220,20 @@ export async function iniciar(): Promise<{ ok: boolean; motivo?: string }> {
   if (!SEMANAIS.some((b) => livre(b.id))) return { ok: false, motivo: jaRodou };
   const semana = await lerSemana();
   await medir(semana, rs);
-  const { gasto, inicio, fim } = await cicloDoMes();
-  // o que já rodou nesta semana sai da parte dela; o resto vai para as buscas que ainda não rodaram
-  const gastoNaSemana = rs.filter((r) => SEMANAIS.some((b) => b.id === r.busca) && !livre(r.busca)).reduce((s, r) => s + r.custo, 0);
-  const orcamento = orcamentoDaSemana(TETO_MES, gasto, parteDaSemana(TETO_MES, inicio, fim) - gastoNaSemana);
+  const e = await estado(rs, semana);
+  // o que já rodou nesta semana saiu da parte dela; o resto vai para as buscas que ainda não rodaram
   const plano = planejarSemana(
-    orcamento,
+    e.orcamento,
     semana.tamanhos,
-    SEMANAIS.filter((b) => livre(b.id)),
+    e.buscas.filter((b) => livre(b.id)),
+    e.pendente,
   );
-  if (!plano.length && rodouEstaSemana(rs)) return { ok: false, motivo: jaRodou };
+  if (!plano.length && rs.some(daSemana)) return { ok: false, motivo: jaRodou };
   let reservado = 0;
   let iniciadas = 0;
   let falha: unknown;
   for (const item of plano) {
-    if (!livre(item.id) || gasto + reservado + item.reserva > TETO_MES) continue;
+    if (e.gasto + reservado + item.reserva > e.teto) continue;
     const { ator, entrada } = ENTRADA[item.id];
     reservado += item.reserva; // mesmo se a resposta falhar, a rodada pode ter começado
     try {
@@ -210,9 +243,10 @@ export async function iniciar(): Promise<{ ok: boolean; motivo?: string }> {
       });
       await anotar(r.data.id, item.id).catch(() => undefined);
       semana.limites[r.data.id] = item.limite;
+      if (item.rodizio) semana.rodizio = hoje();
       iniciadas++;
-    } catch (e) {
-      falha = e;
+    } catch (x) {
+      falha = x;
     }
   }
   // guarda só as 60 mais novas
@@ -220,22 +254,31 @@ export async function iniciar(): Promise<{ ok: boolean; motivo?: string }> {
   await guardarRegistro("semana", semana).catch(() => undefined);
   if (iniciadas) return falha ? { ok: true, motivo: "Parte da varredura não iniciou" } : { ok: true };
   if (falha) throw falha;
-  return { ok: false, motivo: `Crédito do mês no fim (US$ ${gasto.toFixed(2)} de ${TETO_MES.toFixed(0)}). Volta no próximo ciclo.` };
+  return { ok: false, motivo: `Crédito do mês no fim (US$ ${e.gasto.toFixed(2)} de ${e.teto.toFixed(0)}). Volta no próximo ciclo.` };
 }
 
 /** O plano desta semana, para a tela mostrar o que a varredura cobre */
 export async function planoDaSemana(rs: Rodada[]) {
-  const [semana, { gasto, inicio, fim }] = await Promise.all([lerSemana(), cicloDoMes()]);
-  const parte = parteDaSemana(TETO_MES, inicio, fim);
-  const orcamento = orcamentoDaSemana(TETO_MES, gasto, parte);
-  // o que a busca com filtro pode usar sem tirar das segundas que faltam
-  const paraBuscas = Math.max(0, TETO_MES - gasto - guardadoParaSemanas(parte, hoje(), fim, rodouEstaSemana(rs)));
-  return { gasto, orcamento, paraBuscas, itens: planejarSemana(orcamento, semana.tamanhos), semanaInteira: custoSemanaInteira(semana.tamanhos), limites: semana.limites };
+  const semana = await lerSemana();
+  const e = await estado(rs, semana);
+  // a semana inteira, mesmo depois de rodar: a tela mostra o que ela cobre
+  const orcamento = orcamentoDaSemana(e.teto, e.gasto - e.gastoNaSemana, e.parte);
+  return {
+    gasto: e.gasto,
+    teto: e.teto,
+    limiteConta: e.limiteConta,
+    orcamento,
+    paraBuscas: e.paraBuscas,
+    rodizio: { custo: e.rodizio, pendente: e.pendente, em: semana.rodizio ?? null },
+    itens: planejarSemana(orcamento, semana.tamanhos, e.buscas, e.pendente),
+    semanaInteira: custoSemanaInteira(semana.tamanhos),
+    limites: semana.limites,
+  };
 }
 
 /**
  * Busca pedida pela tela, com os filtros de quem pede. No crédito gratuito só a OLX (a mais barata);
- * com o plano pago (APIFY_TETO_MES de 25 para cima), também o ZAP e o Viva Real. Quem pede escolhe até
+ * com o plano pago (APIFY_TETO_MES acima de 5), também o ZAP e o Viva Real. Quem pede escolhe até
  * quantos anúncios por portal, e a reserva de cada rodada sai do preço do coletor (`custoVarredura`).
  * A mesma busca não roda de novo em 24 horas: o que ela trouxe já está na lista.
  */
@@ -251,9 +294,10 @@ export async function iniciarBusca(p: PedidoBusca): Promise<{ ok: boolean; motiv
   const marca = `pedida-${p.negocio}|${chaveDoPedido({ ...p, limite })}`;
   const igual = rs.find((r) => r.busca === marca && entregou(r) && Date.now() - Date.parse(r.inicio) < REPETE_EM_HORAS * 36e5);
   if (igual) return { ok: false, motivo: `Essa mesma busca rodou às ${hora(igual.inicio)}. O que ela trouxe já está na lista; mude um filtro para buscar outros imóveis.` };
-  const { gasto, inicio, fim } = await cicloDoMes();
-  // a busca não tira das varreduras que ainda vão rodar no ciclo
-  const limiteGasto = TETO_MES - guardadoParaSemanas(parteDaSemana(TETO_MES, inicio, fim), hoje(), fim, rodouEstaSemana(rs));
+  // a busca não tira das varreduras que ainda vão rodar no ciclo, nem do rodízio
+  const e = await estado(rs, await lerSemana());
+  const gasto = e.gasto;
+  const limiteGasto = e.teto - e.guardado;
   let reservado = 0;
   const feitos: string[] = [];
   let falha: unknown;

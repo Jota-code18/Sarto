@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { estimarBusca, limitesPermitidos } from "@/lib/custoVarredura";
-import { brHora, hoje } from "@/lib/datas";
+import { brCurto, brHora, hoje } from "@/lib/datas";
 import { brl, num } from "@/lib/formato";
 import { marcarSaidos } from "@/lib/planoVarredura";
 import { acao, CHAVE_COLETAS, useSarto } from "@/lib/store";
@@ -14,12 +14,21 @@ interface Estado {
   rodando?: boolean;
   prontas?: { id: string; inicio: string; pedida?: boolean; inteira?: { portal: PortalBusca; negocio: "venda" | "aluguel"; limite: number } }[];
   /** o que a varredura desta semana cobre com o dinheiro da semana */
-  semana?: { orcamento: number; inteira: number; itens: { id: string; nome: string; estimado: number; medido: boolean; limite: number; custo: number; cobertura: number }[] };
+  semana?: {
+    orcamento: number;
+    inteira: number;
+    /** a OLX venda inteira uma vez por ciclo, quando a semana não paga */
+    rodizio: { custo: number; pendente: boolean; em: string | null };
+    itens: { id: string; nome: string; estimado: number; medido: boolean; limite: number; custo: number; cobertura: number; rodizio?: boolean }[];
+  };
   falhou?: boolean;
   gasto?: number;
   teto?: number;
   /** o que a busca com filtro pode gastar sem tirar das varreduras de segunda */
   paraBuscas?: number;
+  /** o limite da conta na Apify, quando é menor que o APIFY_TETO_MES */
+  limiteConta?: number;
+  tetoPedido?: number;
   pago?: boolean;
   erro?: string;
 }
@@ -157,6 +166,12 @@ export function Coleta({ c }: { c: ColetaViva }) {
               {num(s.gasto ?? 0, 2)} de {num(s.teto ?? 5, 0)}.
             </span>
             {s.falhou && <span className="block text-erro">A tentativa mais recente falhou.</span>}
+            {s.limiteConta !== undefined && (
+              <span className="block text-erro">
+                A conta da Apify está limitada a US$ {num(s.limiteConta, 2)} por mês, abaixo dos US$ {num(s.tetoPedido ?? 0, 0)} combinados. O painel usa esse limite até ele subir
+                na Apify, em Billing, Limits.
+              </span>
+            )}
             {s.semana && <PlanoDaSemana semana={s.semana} />}
           </>
         )}
@@ -179,11 +194,19 @@ function PlanoDaSemana({ semana }: { semana: NonNullable<Estado["semana"]> }) {
       <ul className="mt-1 grid gap-1">
         {semana.itens.map((i) => (
           <li key={i.id}>
-            {i.nome}: {i.cobertura >= 1 ? "inteiro" : `os ${mil(i.limite)} mais novos`}, cerca de {mil(i.estimado)} anúncios{i.medido ? "" : " (estimado)"}, {usd(i.custo)}
+            {i.nome}: {i.rodizio ? "inteiro, o rodízio do ciclo" : i.cobertura >= 1 ? "inteiro" : `os ${mil(i.limite)} mais novos`}, cerca de {mil(i.estimado)} anúncios
+            {i.medido ? "" : " (estimado)"}, {usd(i.custo)}
           </li>
         ))}
         {!semana.itens.length && <li>O crédito do mês não cobre nenhum portal esta semana.</li>}
       </ul>
+      {semana.rodizio.custo > 0 && (
+        <p className="mt-1">
+          {semana.rodizio.pendente
+            ? `Rodízio: a próxima varredura traz a OLX venda inteira (cerca de ${usd(semana.rodizio.custo)}) e marca o que saiu do ar. Uma vez por ciclo; nas outras semanas, só os mais novos.`
+            : `Rodízio do ciclo feito${semana.rodizio.em ? ` em ${brCurto(semana.rodizio.em)}` : ""}: a OLX venda inteira volta no próximo ciclo.`}
+        </p>
+      )}
       {falta && <p className="mt-1">Para varrer tudo toda semana: cerca de {usd(semana.inteira)} por semana.</p>}
     </details>
   );

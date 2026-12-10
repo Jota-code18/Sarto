@@ -85,6 +85,8 @@ export interface ItemPlano {
   reserva: number;
   /** parte do portal que a semana cobre, de 0 a 1 */
   cobertura: number;
+  /** a varredura inteira do rodízio, uma vez por ciclo */
+  rodizio?: boolean;
 }
 
 /** Segundas do dia seguinte até o fim do ciclo, mais esta semana */
@@ -109,9 +111,57 @@ export const orcamentoDaSemana = (tetoMes: number, gastoMes: number, parte: numb
 export const guardadoParaSemanas = (parte: number, hoje: Dia, fim: Dia, rodouEstaSemana: boolean) => parte * Math.max(0, semanasRestantes(hoje, fim) - (rodouEstaSemana ? 1 : 0));
 
 const estimar = (b: BuscaSemanal, t?: Tamanho) => (b.fixo ? b.fixo : t?.completo ? t.visto : Math.max(b.inicial, Math.ceil((t?.visto ?? 0) * 1.3)));
+/** Pede um pouco mais que o tamanho: se vier menos que o limite, a rodada viu o portal inteiro */
+const limiteInteiro = (estimado: number) => Math.ceil(estimado * FOLGA) + 20;
+
+/**
+ * Rodízio: quando a parte da semana não paga a OLX venda inteira, ela roda inteira uma vez por ciclo, na
+ * primeira varredura dele, e marca o que saiu do ar. As outras semanas ficam com o resto, em partes iguais,
+ * e trazem só os anúncios mais novos. A OLX venda é a mais barata por anúncio e a que tem os donos.
+ */
+const RODIZIO: IdSemanal = "olx";
+export interface Ciclo {
+  teto: number;
+  inicio: Dia;
+  fim: Dia;
+  hoje: Dia;
+  /** gasto do ciclo na Apify */
+  gasto: number;
+  /** o que as varreduras desta semana já gastaram */
+  gastoNaSemana: number;
+  rodouEstaSemana: boolean;
+  /** quando a última varredura do rodízio começou */
+  rodizioEm?: Dia;
+}
+export function cicloDaVarredura(c: Ciclo, tamanhos: Partial<Record<IdSemanal, Tamanho>>) {
+  const verba = c.teto * (1 - PARTE_DAS_BUSCAS);
+  const semanas = semanasRestantes(c.inicio, c.fim);
+  const b = SEMANAIS.find((x) => x.id === RODIZIO) as BuscaSemanal;
+  const inteira = custoDaBusca(b.portal, limiteInteiro(estimar(b, tamanhos[b.id])), b.detalhe);
+  const donos = SEMANAIS.filter((x) => x.fixo).reduce((s, x) => s + custoDaBusca(x.portal, x.fixo ?? 0, x.detalhe), 0);
+  const igual = abaixo(verba / semanas);
+  // a semana já paga a OLX inteira, ou o ciclo todo não paga: sem rodízio
+  const comRodizio = igual < inteira + donos && inteira < verba;
+  const base = comRodizio ? abaixo((verba - inteira) / semanas) : igual;
+  const rodizio = comRodizio ? centavos(inteira) : 0;
+  const pendente = comRodizio && !(c.rodizioEm && c.rodizioEm >= c.inicio);
+  const parte = base + (pendente ? rodizio : 0);
+  // no rodízio, a OLX venda vai primeiro e inteira
+  const buscas = pendente ? [b, ...SEMANAIS.filter((x) => x !== b)] : SEMANAIS;
+  return {
+    base,
+    parte,
+    rodizio,
+    pendente,
+    buscas,
+    orcamento: orcamentoDaSemana(c.teto, c.gasto, parte - c.gastoNaSemana),
+    // o que a busca com filtro não pode usar: as segundas que faltam e o rodízio, se ainda não rodou
+    guardado: guardadoParaSemanas(base, c.hoje, c.fim, c.rodouEstaSemana) + (pendente && !c.rodouEstaSemana ? rodizio : 0),
+  };
+}
 
 /** Quanto a semana cobre com esse dinheiro, busca por busca, na ordem de prioridade */
-export function planejarSemana(orcamento: number, tamanhos: Partial<Record<IdSemanal, Tamanho>>, buscas: BuscaSemanal[] = SEMANAIS): ItemPlano[] {
+export function planejarSemana(orcamento: number, tamanhos: Partial<Record<IdSemanal, Tamanho>>, buscas: BuscaSemanal[] = SEMANAIS, rodizio = false): ItemPlano[] {
   let resta = orcamento;
   const plano: ItemPlano[] = [];
   for (const b of buscas) {
@@ -121,8 +171,7 @@ export function planejarSemana(orcamento: number, tamanhos: Partial<Record<IdSem
     let limite: number;
     let custo: number;
     if (resta >= inteiro) {
-      // pede um pouco mais que o tamanho: se vier menos que o limite, a semana viu o portal inteiro
-      limite = b.fixo ?? Math.ceil(estimado * FOLGA) + 20;
+      limite = b.fixo ?? limiteInteiro(estimado);
       custo = inteiro;
     } else {
       limite = Math.floor((resta - PRECO_APIFY[b.portal].partida) / precoAnuncio(b.portal, b.detalhe));
@@ -142,6 +191,7 @@ export function planejarSemana(orcamento: number, tamanhos: Partial<Record<IdSem
       custo,
       reserva: reservaDaBusca(b.portal, limite, b.detalhe),
       cobertura: Math.min(1, limite / estimado),
+      ...(rodizio && b.id === RODIZIO && limite >= estimado ? { rodizio: true } : {}),
     });
   }
   return plano;

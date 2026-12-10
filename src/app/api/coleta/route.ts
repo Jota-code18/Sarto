@@ -50,12 +50,24 @@ export async function GET(req: Request) {
       falhou,
       gasto: semana.gasto,
       paraBuscas: semana.paraBuscas,
+      // limite da conta na Apify abaixo do APIFY_TETO_MES: a tela avisa
+      ...(semana.limiteConta && semana.limiteConta < tetoDoMes() ? { limiteConta: semana.limiteConta, tetoPedido: tetoDoMes() } : {}),
       semana: {
         orcamento: semana.orcamento,
+        rodizio: semana.rodizio,
         inteira: semana.semanaInteira,
-        itens: semana.itens.map((i) => ({ id: i.id, nome: i.nome, estimado: i.estimado, medido: i.medido, limite: i.limite, custo: i.custo, cobertura: i.cobertura })),
+        itens: semana.itens.map((i) => ({
+          id: i.id,
+          nome: i.nome,
+          estimado: i.estimado,
+          medido: i.medido,
+          limite: i.limite,
+          custo: i.custo,
+          cobertura: i.cobertura,
+          ...(i.rodizio ? { rodizio: true } : {}),
+        })),
       },
-      teto: tetoDoMes(),
+      teto: semana.teto,
       pago: planoPago(),
     });
   } catch (e) {
