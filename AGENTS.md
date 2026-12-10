@@ -24,7 +24,7 @@ Corrigiu um erro? Deixe um teste que falharia sem a correção. Não desligue re
 
 - Dado de cliente, contrato, valor real, proposta, PDF, planilha ou print no repositório, em issue, PR, log ou teste. **O repositório é público.**
 - Chave, senha ou token no código, no chat ou em variável `NEXT_PUBLIC_*`. Segredo só nas variáveis da Vercel.
-- Contornar captcha, bloqueio ou login de portal.
+- Contornar captcha, bloqueio ou login de portal. Exceção autorizada pelo dono do projeto em 10/12/2026: o teste da varredura da OLX pelo Bright Data Web Unlocker (`src/lib/brightdata.ts`), só em páginas públicas de busca, sem login, com teto de páginas no mês (`BRIGHTDATA_PAGINAS_MES`, padrão 4.500, dentro das 5 mil grátis).
 - Dado inventado na tela. Sem dado, mostre um estado vazio que diga o próximo passo. Dados de exemplo só em teste.
 - Critério próprio de nota de anúncio: a nota é a do Canal Pro.
 - Passo manual fora do painel (subir arquivo, colar link) quando der para fazer por dentro.

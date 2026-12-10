@@ -4,6 +4,7 @@ import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { Contato, FotoAnuncio, LinkPortal } from "@/componentes/anuncio";
 import { BotoesCaptar } from "@/componentes/captar";
 import { BuscaNosPortais, Coleta, useColeta } from "@/componentes/coleta";
+import { TesteUnlocker } from "@/componentes/testeUnlocker";
 import { Formulario, type GrupoDef } from "@/componentes/formulario";
 import {
   Abas,
@@ -217,6 +218,7 @@ export default function Varredura() {
       </Numeros>
 
       <Coleta c={coleta} />
+      <TesteUnlocker />
 
       <Abas
         atual={aba}

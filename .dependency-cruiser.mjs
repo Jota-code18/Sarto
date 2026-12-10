@@ -14,6 +14,12 @@ export default {
       { path: "^src/lib/apify[.]ts$" },
     ),
     proibido(
+      "brightdata-so-no-servidor",
+      "Só rota de servidor fala com a Bright Data (a chave fica na Vercel)",
+      { path: "^src", pathNot: "^src/(app/api|lib/brightdata|.*[.]test[.]ts$)" },
+      { path: "^src/lib/brightdata[.]ts$" },
+    ),
+    proibido(
       "clicksign-so-no-servidor",
       "Só rota de servidor fala com o ClickSign (a chave fica na Vercel)",
       { path: "^src", pathNot: "^src/(app/api|lib/clicksign|.*[.]test[.]ts$)" },
