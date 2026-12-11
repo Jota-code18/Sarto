@@ -1,7 +1,7 @@
 import { centavos, custoDaBusca, PRECO_APIFY, precoAnuncio, reservaDaBusca } from "./custoVarredura";
 import type { Dia } from "./datas";
 import type { Anuncio } from "./tipos";
-import type { PortalBusca } from "./varredura";
+import { type PortalBusca, portalCanonico } from "./varredura";
 
 /**
  * Varredura semanal: toda segunda, cada portal inteiro, para saber o que entrou e o que saiu do ar. O
@@ -48,7 +48,7 @@ const NOME_NO_ANUNCIO: Record<PortalBusca, string> = { olx: "OLX", zap: "ZAP ImÃ
 export function marcarSaidos(lista: Anuncio[], portal: PortalBusca, negocio: "venda" | "aluguel", dia: Dia): { lista: Anuncio[]; sairam: number } {
   let sairam = 0;
   const nova = lista.map((a) => {
-    if (a.saiuEm || a.portal !== NOME_NO_ANUNCIO[portal] || (a.negocio ?? "venda") !== negocio || a.vistoEm >= dia) return a;
+    if (a.saiuEm || portalCanonico(a.portal) !== NOME_NO_ANUNCIO[portal] || (a.negocio ?? "venda") !== negocio || a.vistoEm >= dia) return a;
     sairam++;
     return { ...a, saiuEm: dia };
   });

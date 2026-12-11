@@ -20,6 +20,24 @@ test.describe("banco da Sarto", () => {
   // o banco simulado é um só: uma rodada basta
   test.beforeEach(() => test.skip(test.info().project.name !== "computador", "uma rodada basta"));
 
+  test("o que a varredura traz vai para o banco, e outra pessoa vê a mesma lista", async ({ page, browser }) => {
+    test.setTimeout(90_000);
+    await entrar(page);
+    // o coletor simulado é de todos os testes e outro pode zerá-lo: tenta de novo até a leitura chegar ao banco
+    await expect(async () => {
+      await page.goto(`${BANCO}/varredura`);
+      const caixa = page.getByRole("region", { name: "Varrer os portais" });
+      await caixa.getByLabel("Tamanho por portal").selectOption({ label: "Os 500 mais novos" });
+      const varrer = caixa.getByRole("button", { name: "Varrer agora" });
+      if (await varrer.isEnabled({ timeout: 5_000 }).catch(() => false)) await varrer.click();
+      await expect.poll(() => lerBanco(page), { timeout: 15_000 }).toContain("Sobrado de teste no Anavile");
+    }).toPass({ timeout: 75_000 });
+
+    const p2 = await outraPessoa(browser);
+    await p2.goto(`${BANCO}/varredura`);
+    await expect(p2.getByRole("button", { name: "Sobrado de teste no Anavile" })).toBeVisible({ timeout: 20_000 });
+  });
+
   test("mudança que não subiu antes de a aba fechar sobe na próxima abertura", async ({ page }) => {
     await entrar(page);
     await page.goto(`${BANCO}/locacao/funil`);

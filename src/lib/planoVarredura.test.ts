@@ -82,6 +82,22 @@ describe("plano da varredura semanal", () => {
     expect(volta.lista.find((x) => x.id === "2")?.saiuEm).toBeUndefined();
   });
 
+  it("o ZAP gravado com o nome antigo também sai do ar", () => {
+    const zap = {
+      id: "z",
+      portal: "ZAP",
+      negocio: "venda",
+      vistoEm: "2026-12-01",
+      url: "https://exemplo.test/z-1234567",
+      titulo: "z",
+      preco: 1,
+      area: 1,
+      bairro: "",
+      primeiraVez: "2026-12-01",
+    } as Anuncio;
+    expect(marcarSaidos([zap], "zap", "venda", "2026-12-09").sairam).toBe(1);
+  });
+
   it("no Starter, a OLX venda inteira roda uma vez por ciclo e as outras semanas dividem o resto", () => {
     const c = { teto: 19, inicio: "2026-12-01", fim: "2026-12-31", hoje: "2026-12-14", gasto: 0, gastoNaSemana: 0, rodouEstaSemana: false };
     const r = cicloDaVarredura(c, {});

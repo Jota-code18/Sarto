@@ -67,7 +67,8 @@ type ComId = { id: string };
 const MAX_LOGS = 400;
 const VERSAO = 4;
 /** Varreduras já trazidas; esquecer faz o painel trazer de novo */
-export const CHAVE_COLETAS = "sarto-coletas-lidas-2";
+// -3: até 11/12/2026 a varredura lida ficava só no aparelho; cada um lê de novo e sobe ao banco
+export const CHAVE_COLETAS = "sarto-coletas-lidas-3";
 const relerColetas = () => localStorage.removeItem(CHAVE_COLETAS);
 
 // ---- fila para o banco ----

@@ -50,7 +50,7 @@ test.describe("varredura completa", () => {
     await request.get("http://localhost:3991/zerar");
     await entrar(page);
     await page.goto(`${COM_SENHA}/varredura`);
-    const v = page.getByRole("region", { name: "Varrer os portais agora" });
+    const v = page.getByRole("region", { name: "Varrer os portais" });
     await expect(v.getByText(/^OLX, venda: inteiro, cerca de .* anúncios \(estimado\), gasto provável US\$/)).toBeVisible();
     await v.getByRole("checkbox", { name: "Aluguel" }).check();
     await v.getByLabel("Tamanho por portal").selectOption({ label: "Os 1.000 mais novos" });
@@ -69,10 +69,13 @@ test.describe("varredura completa", () => {
     await request.get("http://localhost:3991/zerar");
     await entrar(page);
     await page.goto(`${COM_SENHA}/varredura`);
-    // antes de varrer, a tela diz o que a semana cobre com o dinheiro do mês
-    await page.getByText(/^Cobertura da semana: US\$/).click();
-    await expect(page.locator("details", { hasText: "Cobertura da semana" }).getByText(/^OLX, venda: inteiro, cerca de .* anúncios \(estimado\)/)).toBeVisible();
-    await page.getByRole("button", { name: "Varrer a cidade agora" }).click();
+    // um lugar só para varrer: a cidade inteira, nos portais escolhidos
+    const varrer = page.getByRole("region", { name: "Varrer os portais" });
+    await expect(page.getByRole("button", { name: "Varrer a cidade agora" })).toHaveCount(0);
+    await varrer.getByRole("checkbox", { name: "ZAP", exact: true }).check();
+    const segundas = varrer.getByRole("checkbox", { name: /dinheiro das próximas varreduras de segunda/ });
+    if (await segundas.isVisible()) await segundas.check();
+    await varrer.getByRole("button", { name: "Varrer agora" }).click();
     await expect(page.getByRole("button", { name: "Sobrado de teste no Anavile" })).toBeVisible({ timeout: 30000 });
     // coleta do ZAP interrompida por tempo também entra
     await expect(page.getByRole("button", { name: "Casa de teste em condomínio" })).toBeVisible({ timeout: 15000 });
@@ -108,8 +111,6 @@ test.describe("varredura completa", () => {
     await expect(page.getByText("Donos para abordar")).toBeVisible();
     await expect(page.getByRole("link", { name: /Abrir Sobrado de teste/ })).toBeVisible();
     await page.goto(`${COM_SENHA}/varredura`);
-    await page.getByRole("button", { name: "Varrer a cidade agora" }).click();
-    await expect(page.getByText(/A varredura da semana já rodou/)).toBeVisible();
     // da varredura para o checklist da captação
     await page.getByRole("button", { name: "Sobrado de teste no Anavile" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Captar para venda" }).click();
@@ -140,9 +141,9 @@ test.describe("varredura completa", () => {
     await expect(page.getByText(/Fora do padrão/)).toHaveCount(0);
     await page.getByLabel("Valor mínimo").fill("999999999");
     await expect(page.getByText("Nada com esse filtro.")).toBeVisible();
-    // com filtro, a busca nos portais mostra o que vai buscar e quanto deve custar antes de rodar
-    const busca = page.getByRole("region", { name: "Buscar nos portais com esses filtros" });
-    await expect(busca.getByText("Venda · a partir de R$ 999.999.999")).toBeVisible();
+    // com filtro, a mesma caixa passa a varrer com os filtros e mostra quanto deve custar antes de rodar
+    const busca = page.getByRole("region", { name: "Varrer os portais" });
+    await expect(busca.getByRole("radio", { name: /Só com os filtros da lista \(Venda · a partir de R\$\s999\.999\.999\)/ })).toBeChecked();
     await expect(busca.getByText(/^OLX:.*gasto provável US\$/)).toBeVisible();
     await expect(busca.getByText(/Estimativa: US\$/)).toBeVisible();
     // no modo aberto, até 3 mil anúncios e os três portais
