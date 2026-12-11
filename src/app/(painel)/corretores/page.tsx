@@ -1,4 +1,5 @@
 "use client";
+import { useRascunho } from "@/componentes/rascunho";
 import { Plus, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { FichaRH, fichaVazia, usePosso } from "@/componentes/ficha";
@@ -158,6 +159,7 @@ export default function Corretores() {
   const pedido = (c: Corretor) =>
     `Olá, ${c.nome.split(" ")[0]}. Seja bem-vindo(a) à Sarto. Para concluir a sua entrada preciso de: documento com foto, comprovante de endereço, dados bancários, ${c.creci ? `cópia do CRECI ${c.creci}` : "número e cópia do CRECI"} e uma foto para os perfis.`;
 
+  const avisoRascunho = useRascunho("corretor", ed, setEd, dados.corretores);
   return (
     <>
       <Cabecalho area="COMERCIAL CORRETORES" titulo="Corretores" texto="Entrada de corretor com um responsável para cada item.">
@@ -285,6 +287,7 @@ export default function Corretores() {
           )
         }
       >
+        {avisoRascunho && <div className="mb-5">{avisoRascunho}</div>}
         {ed && (
           <div className="space-y-7">
             <Formulario grupos={GRUPOS} valor={ed} onMuda={setEd} />

@@ -37,13 +37,32 @@ async function caber(b: Blob): Promise<Blob> {
   return reduzirFoto(b).catch(() => b);
 }
 
+/**
+ * Enquanto um arquivo sobe, fechar ou recarregar a aba pergunta antes: o envio pela metade se perde.
+ * (Trocar de app no celular não fecha a aba; o envio continua.)
+ */
+let subindo = 0;
+const segurar = (e: BeforeUnloadEvent) => e.preventDefault();
+function comecouEnvio() {
+  if (subindo++ === 0 && typeof window !== "undefined") window.addEventListener("beforeunload", segurar);
+}
+function terminouEnvio() {
+  subindo = Math.max(0, subindo - 1);
+  if (subindo === 0 && typeof window !== "undefined") window.removeEventListener("beforeunload", segurar);
+}
+
 export async function guardar(arquivo: Blob, prefixo = "arq") {
-  const b = await caber(arquivo);
-  const nuvem = await enviar(b, prefixo);
-  if (nuvem) return nuvem;
-  const k = `${prefixo}_${novoId()}`;
-  await set(k, b, loja());
-  return k;
+  comecouEnvio();
+  try {
+    const b = await caber(arquivo);
+    const nuvem = await enviar(b, prefixo);
+    if (nuvem) return nuvem;
+    const k = `${prefixo}_${novoId()}`;
+    await set(k, b, loja());
+    return k;
+  } finally {
+    terminouEnvio();
+  }
 }
 export async function pegar(k: string): Promise<Blob | undefined> {
   if (!k.startsWith(NUVEM)) return get<Blob>(k, loja());

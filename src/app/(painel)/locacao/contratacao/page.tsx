@@ -1,4 +1,5 @@
 "use client";
+import { useRascunho } from "@/componentes/rascunho";
 import { Download, Forward, Plus, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
@@ -434,6 +435,7 @@ export default function FunilContrato() {
     registrar("Jurídico", `abriu o dossiê de ${ed.inquilino.nome}`);
   };
 
+  const avisoRascunho = useRascunho("contratacao", ed, setEd, cards);
   return (
     <>
       <Cabecalho
@@ -515,6 +517,7 @@ export default function FunilContrato() {
           )
         }
       >
+        {avisoRascunho && <div className="mb-5">{avisoRascunho}</div>}
         {ed && (
           <Abas
             itens={[

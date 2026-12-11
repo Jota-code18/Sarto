@@ -20,6 +20,26 @@ test.describe("banco da Sarto", () => {
   // o banco simulado é um só: uma rodada basta
   test.beforeEach(() => test.skip(test.info().project.name !== "computador", "uma rodada basta"));
 
+  test("mudança que não subiu antes de a aba fechar sobe na próxima abertura", async ({ page }) => {
+    await entrar(page);
+    await page.goto(`${BANCO}/locacao/funil`);
+    // a internet cai bem na hora de gravar
+    await page.route("**/api/dados", (r) => (r.request().method() === "POST" ? r.abort() : r.fallback()));
+    await page.getByRole("button", { name: "Novo imóvel" }).click();
+    await page
+      .getByRole("dialog")
+      .getByRole("textbox", { name: /^Imóvel/ })
+      .fill("Casa da aba que fechou");
+    await page.getByRole("dialog").getByRole("button", { name: "Salvar", exact: true }).click();
+    await expect.poll(() => page.evaluate(() => localStorage.getItem("sarto-fila") ?? "")).toContain("Casa da aba que fechou");
+    expect(await lerBanco(page)).not.toContain("Casa da aba que fechou");
+
+    await page.unroute("**/api/dados");
+    await page.reload();
+    await expect.poll(() => lerBanco(page)).toContain("Casa da aba que fechou");
+    await expect.poll(() => page.evaluate(() => localStorage.getItem("sarto-fila"))).toBeNull();
+  });
+
   test("o que uma pessoa cadastra, a outra vê; lead fica no aparelho", async ({ page, browser }) => {
     await entrar(page);
     await page.goto(`${BANCO}/locacao/funil`);

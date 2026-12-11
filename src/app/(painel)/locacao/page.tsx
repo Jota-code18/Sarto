@@ -1,4 +1,5 @@
 "use client";
+import { useRascunho } from "@/componentes/rascunho";
 import { ChecklistDocumentos } from "@/componentes/documentos";
 import { AbaDossie } from "@/componentes/dossie";
 import { FinanceiroLigado } from "@/componentes/financeiroLigado";
@@ -713,6 +714,7 @@ export default function Locacao() {
       "text/csv;charset=utf-8",
     );
 
+  const avisoRascunho = useRascunho("contrato", atual, setEd, dados.contratos);
   return (
     <>
       <Cabecalho area="LOCAÇÃO CONTRATOS" titulo="Contratos de locação" texto="O semáforo junta pagamento, contas, documentos, seguro, garantia, reajuste e prazo.">
@@ -962,6 +964,7 @@ export default function Locacao() {
           )
         }
       >
+        {avisoRascunho && <div className="mb-5">{avisoRascunho}</div>}
         {atual && (
           <>
             <Abas
