@@ -3,7 +3,7 @@ import { anunciosDaCaptura, CODIGO_FAVORITO, favorito, lerCaptura, notasDaCaptur
 import { juntarNotas, lerNotas, porImovel } from "./notas";
 import { REGRAS } from "./regras";
 import type { ImovelSite } from "./tipos";
-import { type Bruto, chaveDoPedido, custoApify, entradaZap, lerPedido, mesclar, melhorContato, montarGrupos, normalizar, precoM2, urlOlx } from "./varredura";
+import { anunciosMudados, type Bruto, chaveDoPedido, custoApify, entradaZap, lerPedido, mesclar, melhorContato, montarGrupos, normalizar, precoM2, urlOlx } from "./varredura";
 
 const REF = "2026-11-25";
 // textos reais dos cartões, copiados das páginas de busca em 25/11/2026
@@ -147,6 +147,22 @@ const bruto = (p: Partial<Bruto> = {}): Bruto => ({
 });
 
 describe("varredura", () => {
+  it("o ZAP gravado com o nome antigo é o mesmo anúncio, não um repetido", () => {
+    const antigo = mesclar([], [bruto()], "Anápolis", "2026-11-16").lista.map((x) => ({ ...x, portal: "ZAP" }));
+    const r = mesclar(antigo, [bruto()], "Anápolis", "2026-11-23");
+    expect(r.novos).toBe(0);
+    expect(r.lista).toHaveLength(1);
+    expect(r.lista[0].portal).toBe("ZAP Imóveis");
+  });
+  it("sobe ao banco só o que a leitura mudou", () => {
+    const um = mesclar([], [bruto(), bruto({ url: "https://z/a-id-1111111/" })], "Anápolis", "2026-11-16").lista;
+    const dois = mesclar(um, [bruto({ preco: 2200000 })], "Anápolis", "2026-11-16").lista;
+    const mudou = anunciosMudados(um, dois);
+    expect(mudou).toHaveLength(1);
+    expect(mudou[0].preco).toBe(2200000);
+    expect(anunciosMudados(um, um)).toEqual([]);
+    expect(anunciosMudados([], um)).toHaveLength(2);
+  });
   it("coleta nova mantém situação, percebe queda de preço e descarta outra cidade", () => {
     const um = mesclar([], [bruto(), bruto({ url: "https://x/y-id-7777777/", cidade: "Goiânia" })], "Anápolis", "2026-11-16");
     expect(um).toMatchObject({ novos: 1, foraDaCidade: 1 });

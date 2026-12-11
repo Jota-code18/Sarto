@@ -3,7 +3,7 @@ import { Download, MessageCircle, Pencil, Trash2 } from "lucide-react";
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { Contato, FotoAnuncio, LinkPortal } from "@/componentes/anuncio";
 import { BotoesCaptar } from "@/componentes/captar";
-import { BuscaNosPortais, Coleta, useColeta, VarrerPortais } from "@/componentes/coleta";
+import { useColeta, VarrerPortais } from "@/componentes/coleta";
 import { Formulario, type GrupoDef } from "@/componentes/formulario";
 import {
   Abas,
@@ -216,8 +216,7 @@ export default function Varredura() {
         <Numero valor={lista.filter((x) => x.baixou > 0).length} nome="Baixaram de preço" />
       </Numeros>
 
-      <Coleta c={coleta} />
-      <VarrerPortais c={coleta} />
+      <VarrerPortais c={coleta} pedido={pedido} />
 
       <Abas
         atual={aba}
@@ -358,8 +357,6 @@ export default function Varredura() {
         )}
       </div>
 
-      <BuscaNosPortais c={coleta} pedido={pedido} />
-
       <div className={cx("grid gap-6", aba === "varredura" && bairros.length > 2 && "2xl:grid-cols-[1fr_250px]")}>
         <div className="min-w-0">
           {lista.length === 0 ? (
@@ -367,8 +364,8 @@ export default function Varredura() {
               {filtro === "ultima"
                 ? "A última busca não trouxe imóvel novo com esses filtros."
                 : dados.anuncios.length
-                  ? "Nada com esse filtro. Use Varrer com esses filtros, logo acima, para trazer dos portais."
-                  : "Nenhuma varredura ainda. Use Varrer a cidade agora ou escolha filtros e varra com eles."}
+                  ? "Nada com esse filtro. Em Varrer os portais, logo acima, traga dos portais com esses filtros."
+                  : "Nenhuma varredura ainda. Use Varrer os portais, logo acima, para trazer a cidade inteira ou só o que bate com os filtros."}
             </Vazio>
           ) : (
             <Tabela>

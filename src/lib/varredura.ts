@@ -299,10 +299,30 @@ const semPontos = (t: string) =>
     .trim();
 
 /** Mesmo anúncio em coletas diferentes: número do anúncio no fim do endereço */
+/** Versões antigas gravaram "ZAP" para o ZAP Imóveis: o mesmo portal tem um nome só */
+const MESMO_PORTAL: Record<string, string> = { ZAP: "ZAP Imóveis", VivaReal: "Viva Real" };
+export const portalCanonico = (p: string) => MESMO_PORTAL[p] ?? p;
+
 const chaveAnuncio = (a: Pick<Anuncio, "portal" | "url" | "titulo" | "bairro" | "area">) => {
+  const p = portalCanonico(a.portal);
   const n = /(\d{6,})\/?(?:[?#].*)?$/.exec(a.url)?.[1];
-  return n ? `${a.portal}|${n}` : `${a.portal}|${a.url || `${semPontos(a.titulo)}|${semPontos(a.bairro)}|${a.area}`}`;
+  return n ? `${p}|${n}` : `${p}|${a.url || `${semPontos(a.titulo)}|${semPontos(a.bairro)}|${a.area}`}`;
 };
+
+/**
+ * O que mudou de uma lista para a outra (novo ou diferente), para subir ao banco só isso. Campo vazio
+ * conta como ausente.
+ */
+export function anunciosMudados(antes: Anuncio[], depois: Anuncio[]): Anuncio[] {
+  const forma = (a: Anuncio) =>
+    JSON.stringify(
+      Object.entries(a)
+        .filter(([, v]) => v !== undefined)
+        .sort(([x], [y]) => x.localeCompare(y)),
+    );
+  const eram = new Map(antes.map((a) => [a.id, forma(a)]));
+  return depois.filter((a) => eram.get(a.id) !== forma(a));
+}
 
 export interface Resultado {
   lista: Anuncio[];
