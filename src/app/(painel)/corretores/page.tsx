@@ -2,7 +2,7 @@
 import { Plus } from "lucide-react";
 import { useEffect, useState } from "react";
 import { FichaRH, fichaVazia, usePosso } from "@/componentes/ficha";
-import { Formulario, type GrupoDef } from "@/componentes/formulario";
+import { Formulario, type GrupoDef, obrigatoriosVazios } from "@/componentes/formulario";
 import { Abas, Botao, Cabecalho, Confirmar, Copiar, Fita, Gaveta, Itens, Nota, Numero, Numeros, Selo, Vazio } from "@/componentes/ui";
 import { apagarAnexos } from "@/lib/arquivos";
 import { CHECK_CORRETOR, TOTAL_CHECK_CORRETOR } from "@/lib/comercial";
@@ -19,7 +19,7 @@ const GRUPOS: GrupoDef[] = [
       { k: "nome", nome: "Nome", col: 6, obrigatorio: true },
       { k: "tel", nome: "WhatsApp", tipo: "tel", col: 3 },
       { k: "email", nome: "E-mail", tipo: "email", col: 3 },
-      { k: "creci", nome: "CRECI", col: 2 },
+      { k: "creci", nome: "CRECI", col: 2, obrigatorio: true, dica: "Número; a cópia vai no checklist" },
       { k: "nascimento", nome: "Nascimento", tipo: "data", col: 2 },
       { k: "gestor", nome: "Gestor", col: 2 },
       { k: "comissao", nome: "Comissão (%)", tipo: "numero", col: 2, dica: "Só se fugir da regra da Sarto." },
@@ -156,7 +156,7 @@ export default function Corretores() {
   const por = (s: Corretor["status"]) => dados.corretores.filter((c) => c.status === s);
   const todos = CHECK_CORRETOR.flatMap((g) => g.itens);
   const pedido = (c: Corretor) =>
-    `Olá, ${c.nome.split(" ")[0]}. Seja bem-vindo(a) à Sarto. Para concluir a sua entrada preciso de: documento com foto, comprovante de endereço, dados bancários${c.creci ? "" : ", CRECI (se tiver)"} e uma foto para os perfis.`;
+    `Olá, ${c.nome.split(" ")[0]}. Seja bem-vindo(a) à Sarto. Para concluir a sua entrada preciso de: documento com foto, comprovante de endereço, dados bancários, ${c.creci ? `cópia do CRECI ${c.creci}` : "número e cópia do CRECI"} e uma foto para os perfis.`;
 
   return (
     <>
@@ -263,8 +263,13 @@ export default function Corretores() {
                 tom="cheio"
                 disabled={!ed.nome}
                 onClick={() => {
+                  const falta = obrigatoriosVazios(
+                    GRUPOS.flatMap((g) => g.campos),
+                    ed,
+                  );
+                  if (falta.length) return avisar(`Falta: ${falta.join(", ")}`, "erro");
                   const antes = dados.corretores.find((c) => c.id === ed.id);
-                  const completo = todos.every((i) => ed.checklist[i.id] || i.id === "creci");
+                  const completo = todos.every((i) => ed.checklist[i.id]);
                   const status = ed.status === "entrando" && completo ? "ativo" : ed.status;
                   salvar("corretores", { ...ed, status });
                   if (ficha && veRH) salvar("fichas", ficha);

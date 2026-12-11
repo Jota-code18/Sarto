@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chavePessoa, corretorPeloNome, juntarPessoas, soNome, trocarTipo } from "./pessoas";
+import { chavePessoa, corretorPeloNome, juntarPessoas, mesmoDocumento, soNome, trocarTipo } from "./pessoas";
 import type { Dados } from "./tipos";
 
 const p = (nome: string, doc = "") => ({ nome, doc, tel: "", email: "" });
@@ -87,5 +87,20 @@ describe("corretor pelo nome escrito no financeiro", () => {
     expect(corretorPeloNome("Ana Souza Lima", ks)).toBeUndefined();
     expect(corretorPeloNome("Igor", ks)).toBeUndefined();
     expect(corretorPeloNome("", ks)).toBeUndefined();
+  });
+});
+
+describe("mesmo CPF ou CNPJ", () => {
+  const outros = [
+    { id: "a", nome: "Fornecedor", doc: "11.222.333/0001-81" },
+    { id: "b", nome: "Sem documento", doc: "" },
+  ];
+  it("acha o cadastro que já tem o documento, com ou sem máscara", () => {
+    expect(mesmoDocumento({ id: "n", doc: "11222333000181" }, outros)?.id).toBe("a");
+  });
+  it("não acusa o próprio cadastro, documento vazio nem incompleto", () => {
+    expect(mesmoDocumento({ id: "a", doc: "11222333000181" }, outros)).toBeUndefined();
+    expect(mesmoDocumento({ id: "n", doc: "" }, outros)).toBeUndefined();
+    expect(mesmoDocumento({ id: "n", doc: "1122" }, outros)).toBeUndefined();
   });
 });

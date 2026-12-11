@@ -20,7 +20,7 @@ export const CHECK_CORRETOR: { grupo: string; itens: { id: string; nome: string;
       { id: "identidade", nome: "Documento com foto (RG ou CNH)", quem: "Igor", doc: true },
       { id: "comprovante", nome: "Comprovante de endereço", quem: "Igor", doc: true },
       { id: "banco", nome: "Dados bancários", quem: "Igor" },
-      { id: "creci", nome: "Cópia do CRECI (se houver)", quem: "Igor", doc: true },
+      { id: "creci", nome: "Cópia do CRECI", quem: "Igor", doc: true },
       { id: "contrato", nome: "Contrato enviado ao jurídico", quem: "Gabi" },
       { id: "assinado", nome: "Contrato assinado", quem: "Igor", doc: true },
     ],

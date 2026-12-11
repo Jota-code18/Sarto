@@ -388,6 +388,10 @@ test.describe("pessoas e JetImob", () => {
     await expect(g.getByRole("checkbox", { name: /^Documento com foto/ })).toBeChecked();
     await g.getByLabel("Anexar Comprovante de endereço").setInputFiles({ name: "falso.pdf", mimeType: "application/pdf", buffer: Buffer.from("<html></html>") });
     await expect(g.getByRole("checkbox", { name: /^Comprovante de endereço/ })).not.toBeChecked();
+    // a cópia do CRECI também é pedida e anexada no checklist
+    await expect(g.getByLabel(/^CRECI/)).toHaveValue("CRECI-1");
+    await g.getByLabel("Anexar Cópia do CRECI").setInputFiles({ name: "creci.pdf", mimeType: "application/pdf", buffer: pdf });
+    await expect(g.getByRole("checkbox", { name: /^Cópia do CRECI/ })).toBeChecked();
     await g.getByLabel("Chave Pix").fill("pix-de-teste");
     await g.getByRole("button", { name: "Salvar" }).click();
     await page.reload();
@@ -418,7 +422,20 @@ test.describe("pessoas e JetImob", () => {
     await n.getByLabel(/^Nome ou razão social/).fill("Fornecedor de teste");
     await n.getByRole("checkbox", { name: "Equipe interna" }).uncheck();
     await n.getByRole("checkbox", { name: "Fornecedor" }).check();
+    // fora da equipe interna, CPF ou CNPJ aparece uma vez só: a ficha de RH some
+    await expect(n.getByText("CPF ou CNPJ", { exact: true })).toHaveCount(1);
+    await expect(n.getByText("Ficha de RH", { exact: false })).toHaveCount(0);
+    await n.getByLabel("CPF ou CNPJ").fill("11222333000181");
     await n.getByRole("button", { name: "Salvar" }).click();
+    // o mesmo CNPJ não entra de novo
+    await page.getByRole("button", { name: "Nova pessoa" }).click();
+    await n.getByLabel(/^Nome ou razão social/).fill("Outro nome");
+    await n.getByRole("checkbox", { name: "Equipe interna" }).uncheck();
+    await n.getByRole("checkbox", { name: "Fornecedor" }).check();
+    await n.getByLabel("CPF ou CNPJ").fill("11.222.333/0001-81");
+    await n.getByRole("button", { name: "Salvar" }).click();
+    await expect(page.getByText(/Fornecedor de teste já está cadastrado com este CPF ou CNPJ/)).toBeVisible();
+    await page.keyboard.press("Escape");
     await page.getByRole("tab", { name: /Fornecedores/ }).click();
     await expect(page.getByRole("button", { name: /Fornecedor de teste/ })).toBeVisible();
     await page.getByRole("tab", { name: /Equipe interna/ }).click();

@@ -93,6 +93,13 @@ export function trocarTipo(p: PessoaSarto, de: TipoPessoa, para: TipoPessoa): Pe
   return { ...p, tipos: [...tipos, para] };
 }
 
+/** Outro cadastro com o mesmo CPF ou CNPJ: a pessoa já existe e não deve entrar duas vezes */
+export function mesmoDocumento<T extends { id: string; doc?: string }>(p: { id: string; doc?: string }, outros: T[]): T | undefined {
+  const d = soDigitos(p.doc ?? "");
+  if (d.length !== 11 && d.length !== 14) return undefined;
+  return outros.find((o) => o.id !== p.id && soDigitos(o.doc ?? "") === d);
+}
+
 /** Cadastro que só tem o nome e o tipo: nasceu de um lançamento e pode sair sem perder nada */
 export const soNome = (p: PessoaSarto) => ![p.doc, p.email, p.tel, p.endereco, p.obs].some((x) => x?.trim()) && p.tipos.length <= 1;
 

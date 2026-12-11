@@ -11,7 +11,7 @@ import { apagarAnexos } from "@/lib/arquivos";
 import { hoje } from "@/lib/datas";
 import { mascaraDoc, mascaraTel, novoId, semAcento, soDigitos } from "@/lib/formato";
 import { administraUsuarios } from "@/lib/permissao";
-import { ABAS_PESSOAS, type AbaPessoa, juntarPessoas, type LinhaPessoa, pessoaNova, TIPOS_PESSOA } from "@/lib/pessoas";
+import { ABAS_PESSOAS, type AbaPessoa, juntarPessoas, type LinhaPessoa, mesmoDocumento, pessoaNova, TIPOS_PESSOA } from "@/lib/pessoas";
 import { acao, useSarto } from "@/lib/store";
 import type { Ficha, PessoaSarto, TipoPessoa } from "@/lib/tipos";
 
@@ -234,10 +234,12 @@ export default function Pessoas() {
                     const falta = obrigatoriosVazios(GRUPOS[0].campos, ed);
                     if (falta.length) return avisar(`Falta: ${falta.join(", ")}`, "erro");
                     if (!ed.tipos.length) return avisar("Marque pelo menos um tipo", "erro");
+                    const outra = !interno(ed as unknown as Record<string, unknown>) && mesmoDocumento(ed, dados.pessoas);
+                    if (outra) return avisar(`${outra.nome} já está cadastrado com este CPF ou CNPJ. Abra o cadastro dele e marque o tipo que falta.`, "erro");
                     const novo = !dados.pessoas.some((p) => p.id === ed.id);
                     // equipe interna: CPF e endereço ficam só na ficha de RH
                     salvar("pessoas", interno(ed as unknown as Record<string, unknown>) ? { ...ed, doc: "", endereco: "" } : ed);
-                    if (ficha && veRH) salvar("fichas", ficha);
+                    if (ficha && veRH && interno(ed as unknown as Record<string, unknown>)) salvar("fichas", ficha);
                     if (novo) registrar("Pessoas", `cadastrou ${ed.nome}`);
                     avisar("Cadastro salvo");
                     fechar();
@@ -271,7 +273,8 @@ export default function Pessoas() {
             </fieldset>
             <Formulario grupos={GRUPOS} valor={ed} onMuda={setEd} />
             {interno(ed as unknown as Record<string, unknown>) && !ficha && <Nota>CPF, endereço, banco e documentos da equipe ficam na ficha de RH, que você não vê.</Nota>}
-            {ficha && <FichaRH valor={ficha} onMuda={setFicha} docs={DOCS} />}
+            {/* a ficha de RH é só da equipe interna; para os outros, CPF e endereço ficam no cadastro */}
+            {ficha && interno(ed as unknown as Record<string, unknown>) && <FichaRH valor={ficha} onMuda={setFicha} docs={DOCS} />}
             {linhaDe(ed) && <Origens linha={linhaDe(ed) as LinhaPessoa} />}
             {!interno(ed as unknown as Record<string, unknown>) && <DocumentosDaPessoa docs={documentosDaPessoa(ed, dados.documentos)} />}
           </div>
