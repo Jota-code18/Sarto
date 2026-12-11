@@ -1,4 +1,5 @@
 "use client";
+import { Download } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Botao, Cabecalho, Escolha, estiloBotao, Nota, Numero, Numeros, Vazio, Tabela } from "@/componentes/ui";
 import { br, hoje } from "@/lib/datas";
@@ -79,7 +80,7 @@ export default function Obrigacoes() {
     <>
       <Cabecalho area="LOCAÇÃO OBRIGAÇÕES" titulo="Informe e DIMOB" texto="Sai do que foi recebido no ano. A planilha vai para o contador, que transmite.">
         <Escolha rotulo="Ano" valor={ano} onMuda={setAno} opcoes={anos.map((a) => ({ id: a, nome: a }))} />
-        <Botao tom="cheio" onClick={dimob} disabled={!linhas.length}>
+        <Botao tom="cheio" onClick={dimob} disabled={!linhas.length} icone={Download}>
           Baixar base da DIMOB
         </Botao>
       </Cabecalho>

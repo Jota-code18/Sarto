@@ -1,5 +1,5 @@
 "use client";
-import { ExternalLink, ImagePlus, Plus, Printer, Radar, X } from "lucide-react";
+import { ExternalLink, ImagePlus, Plus, Printer, Radar, Search, Trash2, X } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { FotoAnuncio } from "@/componentes/anuncio";
@@ -329,7 +329,15 @@ export default function Pagina() {
         ]}
       />
       {vista === "quadro" && noQuadro.length === 0 && (
-        <Vazio acao={<Botao onClick={() => abrir(nova(colunas[0]?.id ?? ""), "dados")}>Cadastrar imóvel</Botao>}>Nenhum imóvel em captação.</Vazio>
+        <Vazio
+          acao={
+            <Botao onClick={() => abrir(nova(colunas[0]?.id ?? ""), "dados")} icone={Plus}>
+              Cadastrar imóvel
+            </Botao>
+          }
+        >
+          Nenhum imóvel em captação.
+        </Vazio>
       )}
       {vista === "quadro" && (
         <Kanban
@@ -417,7 +425,7 @@ export default function Pagina() {
           ed && (
             <>
               {existe && (
-                <Botao tom="texto" onClick={() => setApaga(true)}>
+                <Botao tom="texto" onClick={() => setApaga(true)} icone={Trash2}>
                   Excluir
                 </Botao>
               )}
@@ -544,7 +552,9 @@ export default function Pagina() {
                       onKeyDown={(e) => e.key === "Enter" && buscarCep()}
                     />
                   </label>
-                  <Botao onClick={buscarCep}>Buscar</Botao>
+                  <Botao onClick={buscarCep} icone={Search}>
+                    Buscar
+                  </Botao>
                 </div>
                 <Formulario grupos={grupos} valor={ed} onMuda={setEd} />
               </>

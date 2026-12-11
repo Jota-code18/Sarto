@@ -1,5 +1,45 @@
 "use client";
-import { Check, CircleCheck, House, KeyRound, type LucideIcon, Menu, Radar, Scale, TriangleAlert, UserPlus, Wallet, X } from "lucide-react";
+import {
+  BadgeCheck,
+  BookUser,
+  CalendarCheck,
+  ChartColumn,
+  Check,
+  CircleCheck,
+  ClipboardList,
+  FilePen,
+  FileText,
+  Files,
+  Handshake,
+  House,
+  HousePlus,
+  IdCard,
+  Key,
+  KeyRound,
+  Landmark,
+  ListTodo,
+  type LucideIcon,
+  Megaphone,
+  Menu,
+  Newspaper,
+  Plug,
+  Radar,
+  Receipt,
+  RotateCw,
+  Scale,
+  Settings,
+  ShieldCheck,
+  SquareKanban,
+  Star,
+  TrendingUp,
+  TriangleAlert,
+  UserCog,
+  UserPlus,
+  UsersRound,
+  Wallet,
+  Wrench,
+  X,
+} from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -13,6 +53,40 @@ import { TrocarSenha } from "./senha";
 import { Botao, Confirmar, cx } from "./ui";
 
 const SEM_ACESSO: string[] = [];
+
+/** Um ícone por tela, como no JetImob e no Aloed: ajuda a achar a seção de relance */
+const ICONES: Record<string, LucideIcon> = {
+  "/": House,
+  "/aprovacoes": BadgeCheck,
+  "/captacao": HousePlus,
+  "/locacao/funil": Key,
+  "/leads": UsersRound,
+  "/carteira": Star,
+  "/varredura": Radar,
+  "/corretores": IdCard,
+  "/locacao": FileText,
+  "/locacao/cobrancas": Receipt,
+  "/locacao/relatorios": ChartColumn,
+  "/locacao/resultado": TrendingUp,
+  "/locacao/contratacao": SquareKanban,
+  "/locacao/atendimento": Wrench,
+  "/locacao/obrigacoes": Landmark,
+  "/pos-venda": ClipboardList,
+  "/pos-venda/contrato": FilePen,
+  "/vendidos": Handshake,
+  "/certidoes": ShieldCheck,
+  "/minutas": Files,
+  "/consulta": Newspaper,
+  "/financeiro": Wallet,
+  "/marketing": Megaphone,
+  "/rotina": CalendarCheck,
+  "/pessoas": BookUser,
+  "/senhas": KeyRound,
+  "/custos": Plug,
+  "/pendencias": ListTodo,
+  "/usuarios": UserCog,
+  "/config": Settings,
+};
 
 function Navegacao({ onIr }: { onIr?: () => void }) {
   const path = usePathname();
@@ -43,7 +117,13 @@ function Navegacao({ onIr }: { onIr?: () => void }) {
                         on ? "bg-papel font-semibold text-carvao shadow-[0_1px_2px_rgb(0_0_0/0.3)]" : "text-papel/85 hover:bg-tecido",
                       )}
                     >
-                      {i.nome}
+                      <span className="flex min-w-0 items-center gap-2.5">
+                        {(() => {
+                          const I = ICONES[i.href];
+                          return I ? <I aria-hidden className={cx("size-4 shrink-0", on ? "text-carvao" : "text-papel/60")} /> : null;
+                        })()}
+                        <span>{i.nome}</span>
+                      </span>
                       {i.href === "/aprovacoes" && n > 0 && (
                         <span className={cx("min-w-5 rounded-full px-1.5 text-center text-[12px] tabular-nums", on ? "bg-carvao text-papel" : "bg-papel text-carvao")}>{n}</span>
                       )}
@@ -355,7 +435,7 @@ export function ErroTela({ onRepetir }: { onRepetir: () => void }) {
       <p className="text-[18px] font-semibold">Esta tela falhou ao abrir.</p>
       <p className="mx-auto mt-2 max-w-md text-cinza">Os dados continuam salvos neste navegador. Tente de novo; se repetir, exporte o backup em Configurações.</p>
       <div className="mt-4 flex justify-center gap-2">
-        <Botao tom="cheio" onClick={onRepetir}>
+        <Botao tom="cheio" onClick={onRepetir} icone={RotateCw}>
           Tentar de novo
         </Botao>
       </div>

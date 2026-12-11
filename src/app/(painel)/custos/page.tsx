@@ -1,5 +1,5 @@
 "use client";
-import { Plus } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Formulario } from "@/componentes/formulario";
 import { Barras, Botao, Cabecalho, Cartao, Gaveta, Nota, Numero, Numeros, Selo, Vazio, Tabela } from "@/componentes/ui";
@@ -137,6 +137,7 @@ export default function Custos() {
                     remover("custos", ed.id);
                     setEd(null);
                   }}
+                  icone={Trash2}
                 >
                   Excluir
                 </Botao>

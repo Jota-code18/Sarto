@@ -1,5 +1,5 @@
 "use client";
-import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
+import { ChevronLeft, ChevronRight, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Formulario, type GrupoDef } from "@/componentes/formulario";
 import { Abas, Botao, Cabecalho, Cartao, Colunas, Confirmar, Copiar, cx, Gaveta, Nota, Numero, Numeros, Selo, type Tom, Vazio, Tabela, Quadro } from "@/componentes/ui";
@@ -241,7 +241,7 @@ export default function Marketing() {
           ed && (
             <>
               {dados.posts.some((p) => p.id === ed.id) && (
-                <Botao tom="texto" onClick={() => setApaga(true)}>
+                <Botao tom="texto" onClick={() => setApaga(true)} icone={Trash2}>
                   Excluir
                 </Botao>
               )}

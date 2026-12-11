@@ -1,5 +1,5 @@
 "use client";
-import { ExternalLink, Upload } from "lucide-react";
+import { Download, ExternalLink, Upload } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Formulario } from "@/componentes/formulario";
 import { Abas, Botao, Busca, Cabecalho, Cartao, Copiar, Escolha, estiloBotao, Gaveta, ListaInfo, Nota, Numero, Numeros, Selo, Vazio } from "@/componentes/ui";
@@ -292,7 +292,9 @@ export default function Carteira() {
                 />
               </>
             )}
-            <Botao onClick={exportar}>Exportar</Botao>
+            <Botao onClick={exportar} icone={Download}>
+              Exportar
+            </Botao>
           </div>
 
           {aba === "todos" && ganhar.length > 0 && (

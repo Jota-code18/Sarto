@@ -1,5 +1,5 @@
 "use client";
-import { Plus } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { FichaRH, fichaVazia, usePosso } from "@/componentes/ficha";
 import { Formulario, type GrupoDef } from "@/componentes/formulario";
@@ -252,7 +252,7 @@ export default function Corretores() {
           ed && (
             <>
               {dados.corretores.some((c) => c.id === ed.id) && (
-                <Botao tom="texto" onClick={() => setApaga(true)}>
+                <Botao tom="texto" onClick={() => setApaga(true)} icone={Trash2}>
                   Excluir
                 </Botao>
               )}

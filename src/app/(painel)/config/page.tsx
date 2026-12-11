@@ -1,5 +1,5 @@
 "use client";
-import { Download, Upload } from "lucide-react";
+import { Download, Undo2, Upload } from "lucide-react";
 import { useState } from "react";
 import { type CampoDef, Formulario, type GrupoDef } from "@/componentes/formulario";
 import { TrocarSenha } from "@/componentes/senha";
@@ -178,7 +178,7 @@ export default function Config() {
               Salvar regras
             </Botao>
             {mudou && (
-              <Botao tom="texto" onClick={() => setF(regras)}>
+              <Botao tom="texto" onClick={() => setF(regras)} icone={Undo2}>
                 Desfazer
               </Botao>
             )}

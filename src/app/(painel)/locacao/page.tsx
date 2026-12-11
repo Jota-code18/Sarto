@@ -3,7 +3,7 @@ import { ChecklistDocumentos } from "@/componentes/documentos";
 import { AbaDossie } from "@/componentes/dossie";
 import { FinanceiroLigado } from "@/componentes/financeiroLigado";
 import { apagarAnexos } from "@/lib/arquivos";
-import { FileText, Plus, Upload } from "lucide-react";
+import { Download, FileText, Plus, Trash2, Upload } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { usePosso } from "@/componentes/ficha";
@@ -690,7 +690,9 @@ export default function Locacao() {
           <Upload size={16} /> Importar planilha
           <input type="file" accept=".csv,text/csv" className="sr-only" onChange={(e) => importar(e.target.files?.[0])} />
         </label>
-        <Botao onClick={exportar}>Exportar</Botao>
+        <Botao onClick={exportar} icone={Download}>
+          Exportar
+        </Botao>
         <Botao tom="cheio" onClick={() => abrir(novo(), "dados")}>
           <Plus size={16} /> Novo contrato
         </Botao>
@@ -768,11 +770,23 @@ export default function Locacao() {
       </div>
       {lista.length === 0 ? (
         modo === "inter" ? (
-          <Vazio acao={<Botao onClick={() => abrir(novo(), "dados")}>Cadastrar intermediação</Botao>}>
+          <Vazio
+            acao={
+              <Botao onClick={() => abrir(novo(), "dados")} icone={Plus}>
+                Cadastrar intermediação
+              </Botao>
+            }
+          >
             Nenhuma intermediação. Aqui ficam as locações em que a Sarto só fez o contrato e o proprietário cuida da cobrança e do imóvel.
           </Vazio>
         ) : (
-          <Vazio acao={<Botao onClick={() => abrir(novo(), "dados")}>Cadastrar contrato</Botao>}>
+          <Vazio
+            acao={
+              <Botao onClick={() => abrir(novo(), "dados")} icone={Plus}>
+                Cadastrar contrato
+              </Botao>
+            }
+          >
             Nenhum contrato aqui. Se a planilha da Verônica estiver em Excel, salve como CSV e importe.
           </Vazio>
         )
@@ -893,7 +907,7 @@ export default function Locacao() {
           atual && (
             <>
               {existe && (
-                <Botao tom="texto" onClick={() => setApaga(true)}>
+                <Botao tom="texto" onClick={() => setApaga(true)} icone={Trash2}>
                   Excluir
                 </Botao>
               )}

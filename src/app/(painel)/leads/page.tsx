@@ -1,5 +1,5 @@
 "use client";
-import { MessageCircle, Plus } from "lucide-react";
+import { Download, MessageCircle, Plus, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Formulario, type GrupoDef, obrigatoriosVazios } from "@/componentes/formulario";
 import { Abas, Botao, Busca, Cabecalho, Confirmar, Escolha, estiloBotao, Gaveta, Nota, Numero, Numeros, Selo, type Tom, Vazio, Tabela } from "@/componentes/ui";
@@ -144,7 +144,9 @@ export default function Leads() {
   return (
     <>
       <Cabecalho area="COMERCIAL LEADS" titulo="Leads" texto="Cadastro rápido pelo celular, com aviso de lead repetido.">
-        <Botao onClick={exportar}>Exportar planilha</Botao>
+        <Botao onClick={exportar} icone={Download}>
+          Exportar planilha
+        </Botao>
         <Botao tom="cheio" onClick={() => setEd(novo())}>
           <Plus size={16} /> Novo lead
         </Botao>
@@ -174,7 +176,15 @@ export default function Leads() {
       </div>
 
       {lista.length === 0 ? (
-        <Vazio acao={<Botao onClick={() => setEd(novo())}>Cadastrar lead</Botao>}>Nenhum lead aqui.</Vazio>
+        <Vazio
+          acao={
+            <Botao onClick={() => setEd(novo())} icone={Plus}>
+              Cadastrar lead
+            </Botao>
+          }
+        >
+          Nenhum lead aqui.
+        </Vazio>
       ) : (
         <Tabela className="md:min-w-[760px]">
           <thead>
@@ -240,7 +250,7 @@ export default function Leads() {
           ed && (
             <>
               {dados.leads.some((l) => l.id === ed.id) && (
-                <Botao tom="texto" onClick={() => setApagar(true)}>
+                <Botao tom="texto" onClick={() => setApagar(true)} icone={Trash2}>
                   Excluir
                 </Botao>
               )}

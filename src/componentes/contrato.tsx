@@ -1,4 +1,5 @@
 "use client";
+import { X } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 import { Botao, Selo } from "@/componentes/ui";
 import { driveValido } from "@/lib/contratacao";
@@ -72,7 +73,9 @@ export function Pareceres({ pareceres, onParecer }: { pareceres?: Parecer[]; onP
             <Botao tom="cheio" onClick={() => dar(true)}>
               Aceitar documentação
             </Botao>
-            <Botao onClick={() => dar(false)}>Recusar documentação</Botao>
+            <Botao onClick={() => dar(false)} icone={X}>
+              Recusar documentação
+            </Botao>
           </div>
         </div>
       ) : (

@@ -1,5 +1,5 @@
 "use client";
-import { AlertTriangle, Check, CircleAlert, Paperclip, X } from "lucide-react";
+import { AlertTriangle, Check, CircleAlert, Copy, type LucideIcon, Paperclip, X } from "lucide-react";
 import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { brHora } from "@/lib/datas";
 import type { CobrancaCert } from "@/lib/certidoes";
@@ -28,9 +28,19 @@ export function Cabecalho({ area, titulo, texto, children }: { area: string; tit
   );
 }
 
-type BotaoProps = React.ButtonHTMLAttributes<HTMLButtonElement> & { tom?: "cheio" | "linha" | "texto" | "erro"; pequeno?: boolean };
-export function Botao({ tom = "linha", pequeno, className, type = "button", ...p }: BotaoProps) {
-  return <button type={type} {...p} className={cx(estiloBotao(tom, pequeno), className)} />;
+type BotaoProps = React.ButtonHTMLAttributes<HTMLButtonElement> & {
+  tom?: "cheio" | "linha" | "texto" | "erro";
+  pequeno?: boolean;
+  /** ícone antes do texto, para a ação ser reconhecida de relance */
+  icone?: LucideIcon;
+};
+export function Botao({ tom = "linha", pequeno, className, type = "button", icone: Icone, children, ...p }: BotaoProps) {
+  return (
+    <button type={type} {...p} className={cx(estiloBotao(tom, pequeno), className)}>
+      {Icone && <Icone aria-hidden className="size-4 shrink-0" />}
+      {children}
+    </button>
+  );
 }
 export function estiloBotao(tom: BotaoProps["tom"] = "linha", pequeno = false) {
   return cx(
@@ -631,7 +641,7 @@ export function Copiar({ texto, children, pequeno = true }: { texto: string; chi
         }
       }}
     >
-      {ok ? <Check size={14} /> : null}
+      {ok ? <Check aria-hidden className="size-4 shrink-0" /> : <Copy aria-hidden className="size-4 shrink-0" />}
       {ok ? "Copiado" : children}
     </Botao>
   );
