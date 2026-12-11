@@ -1,4 +1,5 @@
 "use client";
+import { useRascunho } from "@/componentes/rascunho";
 import { Plus, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -105,6 +106,7 @@ export default function Pessoas() {
   const linhaDe = (p: PessoaSarto) => todas.find((l) => l.pessoaId === p.id);
   const temConta = (l: LinhaPessoa) => (contas && l.email && (l.tipos.includes("interno") || l.tipos.includes("corretor")) ? contas.has(l.email.toLowerCase()) : null);
 
+  const avisoRascunho = useRascunho("pessoa", ed, setEd, dados.pessoas);
   return (
     <>
       <Cabecalho
@@ -252,6 +254,7 @@ export default function Pessoas() {
           )
         }
       >
+        {avisoRascunho && <div className="mb-5">{avisoRascunho}</div>}
         {ed && (
           <div className="space-y-6">
             <fieldset>

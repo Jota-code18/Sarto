@@ -1,4 +1,5 @@
 "use client";
+import { useRascunho } from "@/componentes/rascunho";
 import { Check, ChevronLeft, ChevronRight, Download, Plus, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useId, useState } from "react";
@@ -1113,6 +1114,7 @@ export default function Financeiro() {
     </>
   );
 
+  const avisoRascunho = useRascunho("conta", cp, setCp, dados.contasPagar as Edicao[]);
   return (
     <>
       <Cabecalho
@@ -1418,6 +1420,7 @@ export default function Financeiro() {
           )
         }
       >
+        {avisoRascunho && <div className="mb-5">{avisoRascunho}</div>}
         {cp && formulario(cp)}
       </Gaveta>
       <Gaveta

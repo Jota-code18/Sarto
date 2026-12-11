@@ -1,6 +1,8 @@
 "use client";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
+import { CHAVE_FILA, guardarFila, lerFila } from "./filaGuardada";
+import { limparRascunhos } from "./rascunho";
 import { subirArquivosLocais } from "./arquivos";
 import { agora } from "./datas";
 import { dadosVazios, semExemplos } from "./base";
@@ -76,6 +78,24 @@ let atividades: { area: string; texto: string }[] = [];
 let relogio: ReturnType<typeof setTimeout> | undefined;
 let enviando = false;
 let marcarConectado = false;
+/** o que está indo agora: só sai do aparelho quando o banco confirma */
+let emVoo: { ops: Op[]; ativ: { area: string; texto: string }[] } = { ops: [], ativ: [] };
+let filaRecuperada = false;
+
+/** Copia a fila para o aparelho a cada mudança (ver filaGuardada.ts) */
+function guardar() {
+  if (typeof localStorage === "undefined") return;
+  guardarFila(localStorage, { dono: useSarto.getState().dono, ops: [...emVoo.ops, ...fila], atividades: [...emVoo.ativ, ...atividades] });
+}
+/** Na abertura: o que ficou sem subir da última vez volta para a fila */
+function recuperarFila() {
+  if (filaRecuperada || typeof localStorage === "undefined") return;
+  filaRecuperada = true;
+  const f = lerFila<Op, { area: string; texto: string }>(localStorage, useSarto.getState().dono);
+  if (!f) return;
+  fila = [...f.ops, ...fila];
+  atividades = [...f.atividades, ...atividades];
+}
 
 const agendar = (ms = 400) => {
   clearTimeout(relogio);
@@ -93,6 +113,7 @@ export async function enviar(aoSair = false) {
   const ativ = atividades;
   fila = fila.slice(POR_PEDIDO);
   atividades = [];
+  emVoo = { ops, ativ };
   let status: number | null = null;
   try {
     const r = await fetch("/api/dados", {
@@ -125,6 +146,8 @@ export async function enviar(aoSair = false) {
     relogio = setTimeout(() => void enviar(), 15000);
   } finally {
     enviando = false;
+    emVoo = { ops: [], ativ: [] };
+    guardar();
     if ((fila.length || atividades.length) && useSarto.getState().banco === "ligado") agendar();
   }
 }
@@ -140,6 +163,7 @@ function mandar(ops: Op[]) {
   const vao = ops.filter((o) => vaiProBanco(o.colecao) && grava(o.colecao));
   if (!vao.length) return;
   fila.push(...vao);
+  guardar();
   agendar();
 }
 const salvarOp = (colecao: string, item: unknown): Op => ({ colecao, op: "salvar", id: (item as ComId).id, dados: item as Record<string, unknown> });
@@ -229,6 +253,7 @@ export const useSarto = create<Estado>()(
           // ficam no primeiro login (ainda não foram para o JetImob); de outra pessoa, não.
           fila = [];
           atividades = [];
+          localStorage.removeItem(CHAVE_FILA);
           relerColetas();
           return { ...base, dados: { ...dadosVazios(), leads: s.dono ? [] : s.dados.leads }, marca: null };
         }),
@@ -271,6 +296,8 @@ export const useSarto = create<Estado>()(
         return true;
       },
       conectar: async () => {
+        // o que não subiu antes de a aba fechar volta para a fila e é reaplicado sobre o que vier do banco
+        recuperarFila();
         // não lê por cima de mudanças que ainda não subiram
         if (enviando || (get().banco === "ligado" && (fila.length || atividades.length))) return;
         const primeira = !localStorage.getItem(CHAVE_CONECTADO);
@@ -288,6 +315,7 @@ export const useSarto = create<Estado>()(
         if (!j.ligado) {
           fila = [];
           atividades = [];
+          guardar();
           set({ banco: "local" });
           return;
         }
@@ -318,6 +346,7 @@ export const useSarto = create<Estado>()(
         set({ dados: aplicar(novo as unknown as Dados, fila), regras: regras ? { ...REGRAS, ...regras } : get().regras, banco: "ligado", marca: j.marca ?? null });
         if (primeira) {
           fila = [...sobe, ...fila];
+          guardar();
           marcarConectado = true;
           if (!fila.length && !atividades.length) {
             localStorage.setItem(CHAVE_CONECTADO, "1");
@@ -368,6 +397,8 @@ export async function esquecerEsteAparelho() {
   await enviar(true);
   fila = [];
   atividades = [];
+  localStorage.removeItem(CHAVE_FILA);
+  limparRascunhos(localStorage);
   relerColetas();
   // a sessão fica até a página sair: zerá-la aqui desmontaria o botão Sair antes de ele enviar o pedido
   useSarto.setState({ dados: dadosVazios(), marca: null, dono: null });
