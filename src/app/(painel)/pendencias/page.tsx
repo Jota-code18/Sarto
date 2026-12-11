@@ -1,5 +1,5 @@
 "use client";
-import { Plus } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Formulario } from "@/componentes/formulario";
 import { Botao, Cabecalho, Copiar, Escolha, Fita, Gaveta, Vazio } from "@/componentes/ui";
@@ -101,6 +101,7 @@ export default function Pendencias() {
                   remover("pendencias", ed.id);
                   setEd(null);
                 }}
+                icone={Trash2}
               >
                 Excluir
               </Botao>

@@ -328,7 +328,7 @@ export function PainelVendas({ fase }: { fase: "pos" | "contrato" }) {
           ed && (
             <>
               {existe && (
-                <Botao tom="texto" onClick={() => setApaga(true)}>
+                <Botao tom="texto" onClick={() => setApaga(true)} icone={Trash2}>
                   Excluir
                 </Botao>
               )}

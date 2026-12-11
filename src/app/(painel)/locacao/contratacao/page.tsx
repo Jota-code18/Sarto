@@ -1,5 +1,5 @@
 "use client";
-import { Plus } from "lucide-react";
+import { Download, Forward, Plus, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { EnvioClickSign } from "@/componentes/assinatura";
@@ -496,7 +496,7 @@ export default function FunilContrato() {
           ed && (
             <>
               {existe && (
-                <Botao tom="texto" onClick={() => setApaga(true)}>
+                <Botao tom="texto" onClick={() => setApaga(true)} icone={Trash2}>
                   Excluir
                 </Botao>
               )}
@@ -664,11 +664,11 @@ export default function FunilContrato() {
                 />
               )}
               <div className="flex flex-wrap gap-2">
-                <Botao pequeno tom="cheio" disabled={!existe || !ed.imovel} title={!existe ? "Salve o card antes" : undefined} onClick={encaminhar}>
+                <Botao pequeno tom="cheio" disabled={!existe || !ed.imovel} title={!existe ? "Salve o card antes" : undefined} onClick={encaminhar} icone={Forward}>
                   Encaminhar ao jurídico
                 </Botao>
                 <Copiar texto={textoFicha(ed)}>Copiar ficha</Copiar>
-                <Botao pequeno onClick={async () => baixarArquivo(`ficha-${ed.codigo || "locacao"}.docx`, await docxDeTexto(textoFicha(ed)))}>
+                <Botao pequeno onClick={async () => baixarArquivo(`ficha-${ed.codigo || "locacao"}.docx`, await docxDeTexto(textoFicha(ed)))} icone={Download}>
                   Baixar ficha (.docx)
                 </Botao>
               </div>

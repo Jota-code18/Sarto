@@ -1,4 +1,5 @@
 "use client";
+import { Check, X } from "lucide-react";
 import Link from "next/link";
 import { Botao, Cabecalho, Cartao, Selo, Vazio, Tabela } from "@/componentes/ui";
 import { br, prazo } from "@/lib/datas";
@@ -43,7 +44,7 @@ export default function Aprovacoes() {
           titulo={`Repasses (${repasses.length})`}
           acao={
             repasses.length > 1 && pode(perfil, "repasse") ? (
-              <Botao pequeno onClick={() => repasses.forEach((r) => void aprovarRepasse(r.id))}>
+              <Botao pequeno onClick={() => repasses.forEach((r) => void aprovarRepasse(r.id))} icone={Check}>
                 Aprovar todos: {brl(totalRep)}
               </Botao>
             ) : undefined
@@ -88,6 +89,7 @@ export default function Aprovacoes() {
                         disabled={!pode(perfil, "repasse")}
                         title={pode(perfil, "repasse") ? undefined : `Quem aprova: ${quemPode("repasse")}`}
                         onClick={() => aprovarRepasse(r.id)}
+                        icone={Check}
                       >
                         Aprovar
                       </Botao>
@@ -161,6 +163,7 @@ export default function Aprovacoes() {
                 onClick={() => {
                   for (const c of contasPagar) aprovarConta(c.id);
                 }}
+                icone={Check}
               >
                 Aprovar todas: {brl(contasPagar.reduce((a, c) => a + c.valor, 0))}
               </Botao>
@@ -202,6 +205,7 @@ export default function Aprovacoes() {
                         disabled={!pode(perfil, "pagamento")}
                         title={pode(perfil, "pagamento") ? undefined : `Quem aprova: ${quemPode("pagamento")}`}
                         onClick={() => aprovarConta(c.id)}
+                        icone={Check}
                       >
                         Aprovar
                       </Botao>
@@ -242,10 +246,10 @@ export default function Aprovacoes() {
                       </p>
                     </div>
                     <div className="flex gap-2">
-                      <Botao pequeno disabled={!pode(perfil, "multa")} onClick={() => decidir("recusada")}>
+                      <Botao pequeno disabled={!pode(perfil, "multa")} onClick={() => decidir("recusada")} icone={X}>
                         Recusar
                       </Botao>
-                      <Botao pequeno tom="cheio" disabled={!pode(perfil, "multa")} onClick={() => decidir("aprovada")}>
+                      <Botao pequeno tom="cheio" disabled={!pode(perfil, "multa")} onClick={() => decidir("aprovada")} icone={Check}>
                         Aprovar
                       </Botao>
                     </div>

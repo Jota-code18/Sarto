@@ -1,5 +1,5 @@
 "use client";
-import { FileDown, FileUp, Plus, Printer } from "lucide-react";
+import { FileDown, FileUp, Plus, Printer, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Abas, Botao, Cabecalho, Confirmar, cx, estiloBotao, Fita, Gaveta, Nota, Selo, type Tom, Vazio } from "@/componentes/ui";
 import { useParam } from "@/componentes/uso";
@@ -74,7 +74,7 @@ function EditarMinuta({ m, onFecha }: { m: Minuta; onFecha: () => void }) {
         onFecha={onFecha}
         rodape={
           <>
-            <Botao tom="texto" onClick={() => setApaga(true)}>
+            <Botao tom="texto" onClick={() => setApaga(true)} icone={Trash2}>
               Excluir
             </Botao>
             <a className={estiloBotao()} href={`/imprimir?tipo=minuta&id=${f.id}`} target="_blank" rel="noreferrer" onClick={() => salvar("minutas", f)}>
@@ -314,6 +314,7 @@ function EditarModelo({ m, onFecha }: { m: Modelo; onFecha: () => void }) {
               remover("modelos", f.id);
               onFecha();
             }}
+            icone={Trash2}
           >
             Excluir
           </Botao>
@@ -454,7 +455,15 @@ export default function Minutas() {
       />
       {aba === "minutas" &&
         (dados.minutas.length === 0 ? (
-          <Vazio acao={<Botao onClick={() => setNova(true)}>Criar minuta</Botao>}>Nenhuma minuta. Elas também nascem na etapa 4 do pós-venda.</Vazio>
+          <Vazio
+            acao={
+              <Botao onClick={() => setNova(true)} icone={Plus}>
+                Criar minuta
+              </Botao>
+            }
+          >
+            Nenhuma minuta. Elas também nascem na etapa 4 do pós-venda.
+          </Vazio>
         ) : (
           <ul className="divide-y divide-linha border-y border-linha">
             {dados.minutas.map((x) => {
@@ -513,6 +522,7 @@ export default function Minutas() {
               const x = dados.modelos.find((y) => y.id === modSel);
               if (x) criar(x, origem);
             }}
+            icone={Plus}
           >
             Criar minuta
           </Botao>

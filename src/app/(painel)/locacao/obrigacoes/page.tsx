@@ -1,4 +1,5 @@
 "use client";
+import { Download } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Botao, Cabecalho, Escolha, estiloBotao, Numero, Numeros, Vazio, Tabela } from "@/componentes/ui";
 import { hoje } from "@/lib/datas";
@@ -34,7 +35,7 @@ export default function Obrigacoes() {
         texto="Sai do que os inquilinos pagaram no ano, mês a mês: aluguel do proprietário, comissão da Sarto e IR retido. Entra cada contrato marcado com Incluir na DIMOB. A planilha vai para o contador, que transmite."
       >
         <Escolha rotulo="Ano" valor={ano} onMuda={setAno} opcoes={anos.map((a) => ({ id: a, nome: a }))} />
-        <Botao tom="cheio" onClick={dimob} disabled={!linhas.length}>
+        <Botao tom="cheio" onClick={dimob} disabled={!linhas.length} icone={Download}>
           Baixar base da DIMOB
         </Botao>
       </Cabecalho>

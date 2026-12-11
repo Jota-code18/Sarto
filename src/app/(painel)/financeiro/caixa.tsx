@@ -1,4 +1,5 @@
 "use client";
+import { ArrowLeftRight, Download } from "lucide-react";
 import { useId, useState } from "react";
 import { Dinheiro } from "@/componentes/formulario";
 import { Barras, Botao, Cartao, Colunas, cx, Nota, Tabela, Vazio } from "@/componentes/ui";
@@ -98,7 +99,7 @@ export function AbaCaixa({ comp, podeMexer }: { comp: string; podeMexer: boolean
                 <input id={idObs} className="campo" value={tr.obs} onChange={(e) => setTr({ ...tr, obs: e.target.value })} />
               </div>
               <div className="sm:col-span-2">
-                <Botao tom="cheio" disabled={!tr.valor || tr.de === tr.para} onClick={fazer}>
+                <Botao tom="cheio" disabled={!tr.valor || tr.de === tr.para} onClick={fazer} icone={ArrowLeftRight}>
                   Transferir
                 </Botao>
               </div>
@@ -237,7 +238,7 @@ export function AbaDre({ comp }: { comp: string }) {
           onMuda={setCentro}
         />
         <Escolha rotulo="Seção" valor={recorte} opcoes={RECORTES} onMuda={setRecorte} />
-        <Botao pequeno disabled={vazio} onClick={() => baixarArquivo(`dre-${ano}-${regime}.csv`, planilhaDre(d, ano, regime), "text/csv;charset=utf-8")}>
+        <Botao pequeno disabled={vazio} onClick={() => baixarArquivo(`dre-${ano}-${regime}.csv`, planilhaDre(d, ano, regime), "text/csv;charset=utf-8")} icone={Download}>
           Baixar DRE
         </Botao>
       </div>

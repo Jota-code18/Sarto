@@ -1,5 +1,5 @@
 "use client";
-import { ExternalLink, FileUp, Plus, Printer, Trash2 } from "lucide-react";
+import { ExternalLink, FileUp, Pencil, Plus, Printer, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Formulario, type GrupoDef } from "./formulario";
 import { Botao, Confirmar, Copiar, cx, estiloBotao, Fita, Gaveta, Nota, Selo, type Tom } from "./ui";
@@ -397,7 +397,7 @@ function PainelDossie({ ds, leitura, onExcluido }: { ds: Dossie; leitura?: boole
               </h3>
               {!leitura && (
                 <span className="flex gap-2">
-                  <Botao pequeno onClick={() => setPt(p)}>
+                  <Botao pequeno onClick={() => setPt(p)} icone={Pencil}>
                     Editar parte
                   </Botao>
                   <button
@@ -505,7 +505,7 @@ function PainelDossie({ ds, leitura, onExcluido }: { ds: Dossie; leitura?: boole
             <Printer size={14} /> Dossiê para a Gabi
           </a>
           {!leitura && (
-            <Botao pequeno tom="texto" onClick={() => setApaga(true)}>
+            <Botao pequeno tom="texto" onClick={() => setApaga(true)} icone={Trash2}>
               Excluir dossiê
             </Botao>
           )}

@@ -239,6 +239,7 @@ export default function Rotina() {
                   remover("aniversarios", an.id);
                   setAn(null);
                 }}
+                icone={Trash2}
               >
                 Excluir
               </Botao>

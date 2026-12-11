@@ -1,5 +1,5 @@
 "use client";
-import { MessageCircle } from "lucide-react";
+import { Download, MessageCircle, Pencil, Trash2 } from "lucide-react";
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { Contato, FotoAnuncio, LinkPortal } from "@/componentes/anuncio";
 import { BotoesCaptar } from "@/componentes/captar";
@@ -351,6 +351,7 @@ export default function Varredura() {
                 "text/csv;charset=utf-8",
               )
             }
+            icone={Download}
           >
             Exportar
           </Botao>
@@ -478,7 +479,7 @@ export default function Varredura() {
         rodape={
           g && (
             <>
-              <Botao tom="texto" onClick={() => setEd(g.principal)}>
+              <Botao tom="texto" onClick={() => setEd(g.principal)} icone={Pencil}>
                 Editar dados
               </Botao>
               <Botao onClick={() => marcar(g, "contatado")}>Marcar contatado</Botao>
@@ -574,6 +575,7 @@ export default function Varredura() {
                     setEd(null);
                     setVer(null);
                   }}
+                  icone={Trash2}
                 >
                   Excluir
                 </Botao>

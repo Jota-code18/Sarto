@@ -1,5 +1,5 @@
 "use client";
-import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, Download, Plus, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useId, useState } from "react";
 import { usePosso } from "@/componentes/ficha";
@@ -1015,13 +1015,19 @@ export default function Financeiro() {
             ))}
           </select>
           <Busca valor={busca} onMuda={setBusca} placeholder="Buscar conta" />
-          <Botao pequeno disabled={!lista.length} onClick={exportarContas}>
+          <Botao pequeno disabled={!lista.length} onClick={exportarContas} icone={Download}>
             Exportar planilha
           </Botao>
         </div>
       </div>
       {lista.length === 0 ? (
-        <Vazio acao={<Botao onClick={() => novo()}>Novo lançamento</Botao>}>
+        <Vazio
+          acao={
+            <Botao onClick={() => novo()} icone={Plus}>
+              Novo lançamento
+            </Botao>
+          }
+        >
           {busca ? "Nada com esse nome." : categoria ? `Nada em ${categoria} aqui.` : filtro === "pagas" ? `Nada quitado em ${brCompLongo(comp)}.` : "Nenhuma conta aqui."} Lance
           despesas e receitas, pagas ou a pagar.
         </Vazio>
@@ -1093,7 +1099,7 @@ export default function Financeiro() {
                         {pagar ? "Marcar paga" : "Marcar recebida"}
                       </Botao>
                     ) : aprova ? (
-                      <Botao pequeno onClick={() => aprovar(c)}>
+                      <Botao pequeno onClick={() => aprovar(c)} icone={Check}>
                         Aprovar
                       </Botao>
                     ) : null}
@@ -1302,6 +1308,7 @@ export default function Financeiro() {
                     "text/csv;charset=utf-8",
                   )
                 }
+                icone={Download}
               >
                 Exportar planilha
               </Botao>
@@ -1421,7 +1428,7 @@ export default function Financeiro() {
           la && (
             <>
               {dados.lancamentos.some((l) => l.id === la.id) && (
-                <Botao tom="texto" onClick={() => setApagaLa(true)}>
+                <Botao tom="texto" onClick={() => setApagaLa(true)} icone={Trash2}>
                   Excluir
                 </Botao>
               )}

@@ -18,6 +18,7 @@ import {
   Monitor,
   Pencil,
   Plus,
+  RotateCw,
   Smartphone,
   Users,
   Vault,
@@ -195,9 +196,29 @@ export default function Senhas() {
         </Botao>
       </Cabecalho>
 
-      {erro && !lista && <Vazio acao={<Botao onClick={carregar}>Tentar de novo</Botao>}>{erro}</Vazio>}
+      {erro && !lista && (
+        <Vazio
+          acao={
+            <Botao onClick={carregar} icone={RotateCw}>
+              Tentar de novo
+            </Botao>
+          }
+        >
+          {erro}
+        </Vazio>
+      )}
       {!erro && !lista && <p className="text-cinza">Carregando…</p>}
-      {lista && lista.length === 0 && <Vazio acao={<Botao onClick={nova}>Cadastrar a primeira</Botao>}>Nenhuma senha guardada ainda.</Vazio>}
+      {lista && lista.length === 0 && (
+        <Vazio
+          acao={
+            <Botao onClick={nova} icone={Plus}>
+              Cadastrar a primeira
+            </Botao>
+          }
+        >
+          Nenhuma senha guardada ainda.
+        </Vazio>
+      )}
       {lista && lista.length > 0 && (
         <div className="space-y-4">
           <div className="grid gap-2 sm:grid-cols-[1fr_auto_auto]">
