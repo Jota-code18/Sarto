@@ -321,7 +321,7 @@ export const ETAPAS_FUNIL: { id: string; nome: string; itens: { id: string; nome
     itens: [
       { id: "doc_dono", nome: "Documentos do proprietário" },
       { id: "doc_imovel", nome: "Matrícula e IPTU do imóvel" },
-      { id: "taloes", nome: "Talões de água e energia enviados pelo proprietário" },
+      { id: "taloes", nome: "Talões de água e energia e guia de condomínio (se houver), enviados pelo proprietário" },
       { id: "adesao", nome: "Contrato de adesão assinado" },
     ],
   },

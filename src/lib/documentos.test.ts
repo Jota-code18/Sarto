@@ -159,6 +159,10 @@ describe("documentos no painel", () => {
     expect(pf.filter((i) => i.id === "imovel:talao_agua" || i.id === "imovel:talao_energia")).toHaveLength(2);
     // os talões fazem as vezes do comprovante de endereço do imóvel, que saiu da lista
     expect(pf.some((i) => i.id === "imovel:endereco_imovel")).toBe(false);
+    // guia de condomínio só quando o imóvel tem condomínio
+    const guia = (condominio: number) => documentosExigidos(partes(contrato({ condominio }))).some((i) => i.id === "imovel:guia_condominio");
+    expect(guia(0)).toBe(false);
+    expect(guia(450)).toBe(true);
     const pj = documentosExigidos(partes(contrato({ inquilino: { nome: "Empresa", doc: "11222333000181", tel: "", email: "" } })));
     expect(pj.some((i) => i.id === "inquilino:cartao_cnpj")).toBe(true);
     expect(pj.some((i) => i.id === "inquilino:imposto_renda")).toBe(false);

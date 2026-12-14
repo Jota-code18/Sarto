@@ -44,6 +44,8 @@ export interface Partes {
   garantia?: string;
   garantiaTipo?: TipoGarantia;
   mobiliado?: boolean;
+  /** valor do condomínio: com ele, a guia do condomínio entra na lista */
+  condominio?: number;
   adm?: { anterior?: string };
   /** intermediação: sem contrato de administração, procuração nem Pix do repasse */
   modalidade?: Contrato["modalidade"];
@@ -104,6 +106,7 @@ export function documentosExigidos(p: Partes): ItemDoc[] {
     // o proprietário manda os talões: mostram o código do imóvel na Saneago e na Equatorial e se há conta em aberto
     it("imovel", "talao_agua", "Talão de água, enviado pelo proprietário"),
     it("imovel", "talao_energia", "Talão de energia, enviado pelo proprietário"),
+    ...((p.condominio ?? 0) > 0 ? [it("imovel", "guia_condominio", "Guia de condomínio, enviada pelo proprietário")] : []),
     ...(p.mobiliado ? [it("imovel", "moveis", "Relação de móveis")] : []),
     ...(p.modalidade === "intermediacao"
       ? []

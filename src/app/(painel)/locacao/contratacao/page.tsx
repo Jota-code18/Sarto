@@ -241,6 +241,7 @@ export default function FunilContrato() {
         garantia: ed.garantia,
         garantiaTipo: ed.ficha?.garantiaTipo,
         mobiliado: ed.ficha?.mobiliado,
+        condominio: ed.ficha?.condominio,
         // intermediação: sem contrato de administração, procuração nem Pix do repasse
         ...(ed.operacao === "intermediacao" ? { modalidade: "intermediacao" as const } : {}),
         docsDispensados: ed.docsDispensados,
