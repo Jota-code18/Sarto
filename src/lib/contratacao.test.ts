@@ -129,6 +129,7 @@ describe("funil de contrato de locação", () => {
     expect(ids).not.toContain("imovel:contrato_adm");
     expect(ids).not.toContain("imovel:procuracao");
     expect(ids).toContain("contrato:contrato_locacao");
+    expect(ids).toEqual(expect.arrayContaining(["imovel:talao_agua", "imovel:talao_energia"]));
   });
 
   it("ativar aparece da coluna de assinatura em diante, e só com nada faltando", () => {

@@ -155,6 +155,8 @@ describe("documentos no painel", () => {
     const pf = documentosExigidos(partes(contrato()));
     expect(pf.some((i) => i.id === "inquilino:imposto_renda")).toBe(true);
     expect(pf.some((i) => i.id === "imovel:moveis")).toBe(false);
+    // talões de água e energia do imóvel, mandados pelo proprietário, em todo contrato
+    expect(pf.filter((i) => i.id === "imovel:talao_agua" || i.id === "imovel:talao_energia")).toHaveLength(2);
     const pj = documentosExigidos(partes(contrato({ inquilino: { nome: "Empresa", doc: "11222333000181", tel: "", email: "" } })));
     expect(pj.some((i) => i.id === "inquilino:cartao_cnpj")).toBe(true);
     expect(pj.some((i) => i.id === "inquilino:imposto_renda")).toBe(false);

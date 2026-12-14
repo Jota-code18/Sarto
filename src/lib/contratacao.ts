@@ -51,7 +51,7 @@ export const ETAPAS_CONTRATO: EtapaContrato[] = [
       { id: "docs_garantia", nome: "Garantia: documentos da garantia escolhida" },
       { id: "docs_proprietario", nome: "Proprietário: documento com foto, estado civil e comprovante de residência" },
       { id: "banco_proprietario", nome: "Proprietário: profissão e dados bancários com Pix" },
-      { id: "docs_imovel", nome: "Imóvel: matrícula atualizada, IPTU e comprovante de endereço" },
+      { id: "docs_imovel", nome: "Imóvel: matrícula atualizada, IPTU, comprovante de endereço e talões de água e energia" },
       { id: "regras_imovel", nome: "Imóvel: valores, mobília e regras do proprietário" },
       { id: "adm_assinado", nome: "Proprietário: contrato de administração e procuração assinados (ou aditivo)" },
       { id: "certidoes", nome: "Certidões e consultas em dia" },
