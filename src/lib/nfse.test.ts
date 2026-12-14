@@ -58,13 +58,14 @@ describe("NFS-e nacional", () => {
     const chave = privateKey.export({ type: "pkcs8", format: "pem" }).toString();
     const { id, xml } = assinarDps(dados, { chave, certB64: "Q0VSVA==" });
     const { canonico } = infDps(dados);
-    const resumo = createHash("sha1").update(canonico).digest("base64");
+    const resumo = createHash("sha256").update(canonico).digest("base64");
     expect(xml).toContain(`<DigestValue>${resumo}</DigestValue>`);
+    expect(xml).toContain('<SignatureMethod Algorithm="http://www.w3.org/2001/04/xmldsig-more#rsa-sha256">');
     // dentro da DPS o infDPS herda o namespace e a assinatura vem logo depois dele
     expect(xml).toMatch(/^<\?xml version="1.0" encoding="UTF-8"\?><DPS xmlns="http:\/\/www.sped.fazenda.gov.br\/nfse" versao="1.00"><infDPS Id="DPS/);
     expect(xml).toContain('</infDPS><Signature xmlns="http://www.w3.org/2000/09/xmldsig#"><SignedInfo><CanonicalizationMethod');
     const valor = /<SignatureValue>([^<]+)<\/SignatureValue>/.exec(xml)?.[1] ?? "";
-    expect(createVerify("RSA-SHA1").update(signedInfo(id, resumo)).verify(publicKey, valor, "base64")).toBe(true);
+    expect(createVerify("RSA-SHA256").update(signedInfo(id, resumo)).verify(publicKey, valor, "base64")).toBe(true);
     expect(xml).toContain("<X509Certificate>Q0VSVA==</X509Certificate>");
   });
 

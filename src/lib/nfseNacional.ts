@@ -58,12 +58,12 @@ export function certificado(): Certificado {
   return guardado;
 }
 
-/** Assina o infDPS (XMLDSig enveloped, C14N, RSA-SHA1) e devolve a DPS pronta para enviar */
+/** Assina o infDPS (XMLDSig enveloped, C14N, RSA-SHA256) e devolve a DPS pronta para enviar */
 export function assinarDps(d: DadosNota, c: Pick<Certificado, "chave" | "certB64">): { id: string; xml: string } {
   const inf = infDps(d);
-  const resumo = createHash("sha1").update(inf.canonico, "utf8").digest("base64");
+  const resumo = createHash("sha256").update(inf.canonico, "utf8").digest("base64");
   const si = signedInfo(inf.id, resumo);
-  const assinatura = createSign("RSA-SHA1").update(si, "utf8").sign(c.chave, "base64");
+  const assinatura = createSign("RSA-SHA256").update(si, "utf8").sign(c.chave, "base64");
   return { id: inf.id, xml: dpsAssinada(inf, si, assinatura, c.certB64) };
 }
 

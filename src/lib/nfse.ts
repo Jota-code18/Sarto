@@ -95,9 +95,9 @@ export function infDps(d: DadosNota): { id: string; canonico: string; corpo: str
 export function signedInfo(id: string, resumo: string): string {
   return (
     `<SignedInfo xmlns="${DS}"><CanonicalizationMethod Algorithm="${C14N}"></CanonicalizationMethod>` +
-    `<SignatureMethod Algorithm="${DS}rsa-sha1"></SignatureMethod><Reference URI="#${id}"><Transforms>` +
+    `<SignatureMethod Algorithm="http://www.w3.org/2001/04/xmldsig-more#rsa-sha256"></SignatureMethod><Reference URI="#${id}"><Transforms>` +
     `<Transform Algorithm="${DS}enveloped-signature"></Transform><Transform Algorithm="${C14N}"></Transform></Transforms>` +
-    `<DigestMethod Algorithm="${DS}sha1"></DigestMethod><DigestValue>${resumo}</DigestValue></Reference></SignedInfo>`
+    `<DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha256"></DigestMethod><DigestValue>${resumo}</DigestValue></Reference></SignedInfo>`
   );
 }
 
