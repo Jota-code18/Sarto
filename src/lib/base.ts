@@ -22,6 +22,7 @@ export function dadosVazios(): Dados {
     contratacoes: [],
     documentos: [],
     assinaturas: [],
+    notasFiscais: [],
     quadros: [],
     chamados: [],
     multas: [],

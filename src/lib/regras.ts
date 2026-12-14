@@ -51,6 +51,10 @@ export const REGRAS: Regras = {
   metaCaptacoes: 0,
   metaLeads: 250,
   metaVisitas: 0,
+  nfseRegime: "",
+  nfseInscricaoMunicipal: "",
+  nfseCodigoLocacao: "",
+  nfseCodigoVenda: "",
 };
 
 export const A_CONFIRMAR = new Set<keyof Regras>([

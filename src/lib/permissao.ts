@@ -29,6 +29,8 @@ export const PERMISSOES: Record<string, Perfil[]> = {
   documentos: ["locacao", "comercial", "juridico", "administrativo"],
   // envios ao ClickSign: quem cuida do funil lê; só o servidor grava (ver SO_SERVIDOR)
   assinaturas: ["locacao", "comercial", "juridico"],
+  // notas fiscais das receitas: quem cuida do financeiro lê; só o servidor grava (ver SO_SERVIDOR)
+  notasFiscais: ["administrativo"],
   // colunas dos quadros de captação, locação e pós-captação
   quadros: ["comercial", "corretor", "locacao", "juridico"],
   vendas: ["comercial", "juridico", "locacao"],
@@ -52,9 +54,9 @@ export const PERMISSOES: Record<string, Perfil[]> = {
 };
 
 /** Coleções que o acesso "financeiro" abre para quem não é sócio nem administrativo */
-const FINANCEIRO = new Set(["contasPagar", "lancamentos", "centrosCusto", "custos", "fichas"]);
+const FINANCEIRO = new Set(["contasPagar", "lancamentos", "centrosCusto", "custos", "fichas", "notasFiscais"]);
 /** O navegador só lê: quem grava é a rota do servidor (envio ao ClickSign e o webhook) */
-const SO_SERVIDOR = new Set(["assinaturas"]);
+const SO_SERVIDOR = new Set(["assinaturas", "notasFiscais"]);
 /** Regras do painel: todos leem, só sócios mudam */
 const SO_LEITURA = new Set(["config"]);
 

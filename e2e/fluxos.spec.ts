@@ -1353,3 +1353,47 @@ test.describe("taxa de administração nos contratos", () => {
     await expect(page.getByLabel(`Taxa de administração de ${imovel} (%)`)).toHaveValue("8,5");
   });
 });
+
+test.describe("nota fiscal da receita", () => {
+  test("pede ao servidor só o id da receita e diz o que falta configurar", async ({ page }, info) => {
+    test.skip(info.project.name !== "computador", "uma rodada basta");
+    await comExemplos(page, "socios", (d) => {
+      d.contasPagar = [
+        {
+          id: "rec-nf",
+          fornecedor: "Tomador de teste",
+          categoria: "Taxa de administração",
+          valor: 300,
+          vencimento: "2026-12-10",
+          recorrente: false,
+          tipo: "receber",
+          secao: "locacao",
+        },
+      ];
+    });
+    let falta: string[] = ["o código do serviço"];
+    let pedido: unknown = null;
+    await page.route("**/api/nfse", async (r) => {
+      if (r.request().method() === "GET") return r.fulfill({ json: { ligada: true, ambiente: "teste", falta } });
+      pedido = r.request().postDataJSON();
+      return r.fulfill({ json: { ok: true } });
+    });
+    await page.goto("/financeiro");
+    await page.getByRole("group", { name: "Seção" }).getByRole("button", { name: "Locação" }).click();
+    await page.getByRole("button", { name: "Tomador de teste" }).click();
+    const nota = page.getByRole("dialog").getByRole("region", { name: "Nota fiscal" });
+    await expect(nota).toContainText("Falta em Configurações, Nota fiscal: o código do serviço");
+    await expect(nota.getByRole("link", { name: "Configurações, Nota fiscal" })).toHaveAttribute("href", "/config");
+
+    // com tudo configurado, em teste: o aviso de ambiente e o botão; o valor nunca sai do navegador
+    falta = [];
+    await page.reload();
+    await page.getByRole("group", { name: "Seção" }).getByRole("button", { name: "Locação" }).click();
+    await page.getByRole("button", { name: "Tomador de teste" }).click();
+    await expect(nota).toContainText("Ambiente de teste");
+    await nota.getByRole("button", { name: "Emitir nota fiscal" }).click();
+    await expect(page.getByText("Nota de teste emitida")).toBeVisible();
+    expect(pedido).toMatchObject({ contaId: "rec-nf" });
+    expect(pedido).not.toHaveProperty("valor");
+  });
+});
