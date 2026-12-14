@@ -26,6 +26,12 @@ export default {
       { path: "^src/lib/clickup[.]ts$" },
     ),
     proibido(
+      "nfse-so-no-servidor",
+      "Só rota de servidor assina e envia a nota fiscal (o certificado fica na Vercel)",
+      { path: "^src", pathNot: "^src/(app/api|lib/nfseNacional[.]ts|.*[.]test[.]ts$)" },
+      { path: "^src/lib/nfseNacional[.]ts$" },
+    ),
+    proibido(
       "banco-so-no-servidor",
       "Só rota de servidor fala com o banco da Sarto",
       { path: "^src", pathNot: "^src/(app/api|lib/banco|.*[.]test[.]ts$)" },

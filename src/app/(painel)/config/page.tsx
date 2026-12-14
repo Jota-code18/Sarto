@@ -5,6 +5,7 @@ import { type CampoDef, Formulario, type GrupoDef } from "@/componentes/formular
 import { TrocarSenha } from "@/componentes/senha";
 import { Botao, Cabecalho, Cartao, Confirmar, estiloBotao } from "@/componentes/ui";
 import { TIPOS_CERT } from "@/lib/certidoes";
+import { REGIMES } from "@/lib/nfse";
 import { brHora, hoje } from "@/lib/datas";
 import { baixarArquivo } from "@/lib/formato";
 import { A_CONFIRMAR, pode } from "@/lib/regras";
@@ -56,6 +57,21 @@ const GRUPOS: GrupoDef[] = [
       c("splitImobiliaria", "Sarto (% da comissão)", "numero"),
       c("prazoMinutaHoras", "Prazo da minuta (h)", "numero"),
       c("prazoPixHoras", "Prazo do Pix (h)", "numero"),
+    ],
+  },
+  {
+    grupo: "Nota fiscal",
+    descricao: "O que vai em toda nota emitida pelo painel. Peça ao contador; o CNPJ vem do certificado digital.",
+    campos: [
+      { k: "nfseRegime", nome: "Regime tributário", tipo: "opcoes", col: 3, opcoes: [{ id: "", nome: "Escolha" }, ...REGIMES] },
+      { k: "nfseInscricaoMunicipal", nome: "Inscrição municipal (opcional)", col: 3 },
+      {
+        k: "nfseCodigoLocacao",
+        nome: "Código do serviço da Locação",
+        col: 3,
+        dica: "Código de tributação nacional, 6 dígitos: item, subitem e desdobro da lista de serviços",
+      },
+      { k: "nfseCodigoVenda", nome: "Código do serviço de Vendas", col: 3, dica: "O mesmo formato, para a comissão de venda" },
     ],
   },
   {

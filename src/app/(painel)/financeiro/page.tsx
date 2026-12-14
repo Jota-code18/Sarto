@@ -7,6 +7,7 @@ import { usePosso } from "@/componentes/ficha";
 import { useParam } from "@/componentes/uso";
 import { Dinheiro, Formulario, Secao as SecaoForm } from "@/componentes/formulario";
 import { Abas, Anexar, Botao, Busca, Cabecalho, Confirmar, cx, Gaveta, Nota, Numero, Numeros, Selo, Tabela, type Tom, Vazio } from "@/componentes/ui";
+import { NotaDaReceita } from "@/componentes/notaFiscal";
 import { apagarAnexos } from "@/lib/arquivos";
 import { br, brComp, brCompLongo, brHora, competencia, diaNoMes, hoje, maisComp, maisDias, prazo } from "@/lib/datas";
 import { ehDeTerceiros, extratoDaConta, resultadoDoCaixa, SEM_CONTA } from "@/lib/caixa";
@@ -916,6 +917,7 @@ export default function Financeiro() {
             Baixa de <b>{brl(c.baixa.total)}</b>: juros {brl(c.baixa.juros)}, multa {brl(c.baixa.multa)}, desconto {brl(c.baixa.desconto)}.
           </p>
         )}
+        {!pagar && <NotaDaReceita contaId={c.id} salva={salva} />}
         <section>
           <h3 className="mb-1 text-[13px] font-semibold uppercase tracking-wide">Documentos</h3>
           <ul className="divide-y divide-linha">

@@ -65,6 +65,7 @@ beforeAll(async () => {
     "0014_centros_de_custo.sql",
     "0015_banco_de_senhas.sql",
     "0016_senhas_tipo_dono_login.sql",
+    "0017_notas_fiscais.sql",
   ])
     await db.exec(readFileSync(`supabase/migrations/${m}`, "utf8"));
   for (const id of [SOCIO, LOCACAO, CORRETOR, INATIVO, SEM_CONVITE]) await db.exec(`insert into auth.users values ('${id}')`);
@@ -132,6 +133,17 @@ describe("políticas do banco", () => {
     expect(await como(COM, "select id from public.registros where colecao = 'fichas'")).toEqual([{ id: "fi1" }]);
     expect(await como(SEM, "select id from public.registros where colecao = 'fichas'")).toEqual([]);
     expect(await como(SEM, "select id from public.registros where colecao = 'pessoas'")).toEqual([{ id: "pe1" }]);
+    // notas fiscais: o mesmo acesso lê, mas só o servidor grava
+    await db.exec("insert into public.registros (colecao, id, dados) values ('notasFiscais', 'nf1', '{}')");
+    expect(await como(COM, "select id from public.registros where colecao = 'notasFiscais'")).toEqual([{ id: "nf1" }]);
+    expect(await como(SEM, "select id from public.registros where colecao = 'notasFiscais'")).toEqual([]);
+    await expect(como(COM, "insert into public.registros (colecao, id, dados) values ('notasFiscais', 'nf2', '{}') returning id")).rejects.toThrow(/row-level security/);
+    await expect(como(SOCIO, "insert into public.registros (colecao, id, dados) values ('notasFiscais', 'nf3', '{}') returning id")).rejects.toThrow(/row-level security/);
+    // o XML da nota fica na pasta da coleção: o mesmo acesso vê; quem não tem, não
+    await db.exec("insert into storage.objects (bucket_id, name) values ('documentos', 'notasFiscais/123.xml')");
+    expect(await como(COM, "select name from storage.objects where name like 'notasFiscais/%'")).toEqual([{ name: "notasFiscais/123.xml" }]);
+    expect(await como(SEM, "select name from storage.objects where name like 'notasFiscais/%'")).toEqual([]);
+    await db.exec("delete from storage.objects where name = 'notasFiscais/123.xml'");
     await expect(db.exec(`update public.usuarios set acessos = '{tudo}' where id = '${COM}'`)).rejects.toThrow(/check constraint/);
   });
   it("lead não entra no banco, nem pelo servidor", async () => {

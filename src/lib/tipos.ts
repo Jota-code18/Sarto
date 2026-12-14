@@ -494,6 +494,25 @@ export type CanalAssinatura = "email" | "whatsapp";
  * Um envio ao ClickSign (issue #81): um envelope com um PDF do card. Só o servidor grava: a rota
  * de envio cria, e o webhook (ou o "Conferir agora") marca assinado, cancelado ou recusado.
  */
+/**
+ * Nota fiscal de serviço emitida pela Sefin Nacional para uma receita. Só o servidor grava, depois de
+ * a Sefin responder; o id é o da receita, então cada receita tem uma nota só.
+ */
+export interface NotaFiscal {
+  id: string;
+  contaId: string;
+  ambiente: "producao" | "teste";
+  numero: number;
+  idDps: string;
+  situacao: "autorizada" | "recusada" | "enviando";
+  chave?: string;
+  valor: number;
+  tomador: string;
+  erros?: string[];
+  em: string;
+  por: string;
+}
+
 export interface Assinatura {
   /** o id do envelope no ClickSign */
   id: string;
@@ -907,6 +926,11 @@ export interface Regras {
   metaCaptacoes: number;
   metaLeads: number;
   metaVisitas: number;
+  /** nota fiscal (NFS-e nacional): regime, inscrição municipal e código do serviço por seção, passados pelo contador */
+  nfseRegime?: "" | "me_epp" | "mei" | "nao_optante";
+  nfseInscricaoMunicipal?: string;
+  nfseCodigoLocacao?: string;
+  nfseCodigoVenda?: string;
 }
 
 /** Quem entrou no painel com login. Vem do servidor; o navegador só mostra. */
@@ -957,6 +981,7 @@ export interface Dados {
   contratacoes: ContratacaoLocacao[];
   documentos: Documento[];
   assinaturas: Assinatura[];
+  notasFiscais: NotaFiscal[];
   quadros: ColunasDoQuadro[];
   chamados: Chamado[];
   multas: MultaProposta[];
