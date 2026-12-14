@@ -157,6 +157,8 @@ describe("documentos no painel", () => {
     expect(pf.some((i) => i.id === "imovel:moveis")).toBe(false);
     // talões de água e energia do imóvel, mandados pelo proprietário, em todo contrato
     expect(pf.filter((i) => i.id === "imovel:talao_agua" || i.id === "imovel:talao_energia")).toHaveLength(2);
+    // os talões fazem as vezes do comprovante de endereço do imóvel, que saiu da lista
+    expect(pf.some((i) => i.id === "imovel:endereco_imovel")).toBe(false);
     const pj = documentosExigidos(partes(contrato({ inquilino: { nome: "Empresa", doc: "11222333000181", tel: "", email: "" } })));
     expect(pj.some((i) => i.id === "inquilino:cartao_cnpj")).toBe(true);
     expect(pj.some((i) => i.id === "inquilino:imposto_renda")).toBe(false);
@@ -191,12 +193,12 @@ describe("documentos no painel", () => {
   });
 
   it("ok, vencido, dispensado, opcional e dado preenchido; o resumo conta o que falta", () => {
-    const k = contrato({ docsDispensados: { "imovel:endereco_imovel": f } });
+    const k = contrato({ docsDispensados: { "imovel:talao_agua": f } });
     const res = doc({ tipo: "residencia", pessoas: chavesDe(k.inquilino), validade: "2026-11-30" });
     const s = situacaoDocumentos(partes(k), [res], "2026-12-04");
     const e = (id: string) => s.find((x) => x.item.id === id)?.estado;
     expect(e("inquilino:residencia")).toBe("vencido");
-    expect(e("imovel:endereco_imovel")).toBe("dispensado");
+    expect(e("imovel:talao_agua")).toBe("dispensado");
     expect(e("inquilino:estado_civil")).toBe("opcional");
     expect(e("proprietario:contato")).toBe("ok");
     expect(e("proprietario:pix")).toBe("ok");

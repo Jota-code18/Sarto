@@ -101,7 +101,6 @@ export function documentosExigidos(p: Partes): ItemDoc[] {
     ...daPessoa("proprietario", p.proprietario, p.modalidade === "intermediacao"),
     it("imovel", "matricula", "Matrícula atualizada"),
     it("imovel", "iptu", "IPTU"),
-    it("imovel", "endereco_imovel", "Comprovante de endereço do imóvel"),
     // o proprietário manda os talões: mostram o código do imóvel na Saneago e na Equatorial e se há conta em aberto
     it("imovel", "talao_agua", "Talão de água, enviado pelo proprietário"),
     it("imovel", "talao_energia", "Talão de energia, enviado pelo proprietário"),
