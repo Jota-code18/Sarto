@@ -1397,3 +1397,19 @@ test.describe("nota fiscal da receita", () => {
     expect(pedido).not.toHaveProperty("valor");
   });
 });
+
+test.describe("busca no financeiro", () => {
+  test("buscar conta filtra a lista sem derrubar a tela", async ({ page }) => {
+    await comExemplos(page, "socios", (d) => {
+      d.contasPagar = [
+        { id: "cb1", fornecedor: "Papelaria do Centro", categoria: "Material de escritório", valor: 80, vencimento: "2026-12-10", recorrente: false },
+        { id: "cb2", fornecedor: "Energia do escritório", categoria: "Energia", valor: 200, vencimento: "2026-12-12", recorrente: false },
+      ];
+    });
+    await page.goto("/financeiro");
+    await page.getByPlaceholder("Buscar conta").fill("papelaria");
+    await expect(page.getByText("Esta tela falhou ao abrir.")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Papelaria do Centro" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Energia do escritório" })).toHaveCount(0);
+  });
+});

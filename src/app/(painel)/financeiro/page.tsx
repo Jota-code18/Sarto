@@ -224,6 +224,8 @@ export default function Financeiro() {
     { id: "mes", nome: `Contas de ${brComp(comp)}`, xs: doMes.contas },
     { id: "descontar", nome: "A descontar", xs: aDescontar(contas) },
   ];
+  // declarado antes da busca, que o usa: chamar antes da declaração derrubava a tela ao digitar
+  const nomeCorretor = (id?: string) => (id ? (dados.corretores.find((c) => c.id === id)?.nome ?? "") : "");
   const termo = semAcento(busca.trim());
   const doFiltro = FILTROS.find((f) => f.id === filtro)?.xs ?? [];
   /** as categorias do que está na tela, para o filtro */
@@ -234,7 +236,6 @@ export default function Financeiro() {
     .filter((c) => !termo || semAcento([c.fornecedor, c.descricao, c.categoria, c.documento, nomeCorretor(c.corretorId)].join(" ")).includes(termo))
     .sort((a, b) => (a.pagoEm && b.pagoEm ? b.pagoEm.localeCompare(a.pagoEm) : a.vencimento.localeCompare(b.vencimento)));
 
-  const nomeCorretor = (id?: string) => (id ? (dados.corretores.find((c) => c.id === id)?.nome ?? "") : "");
   /** quem é: o escolhido na tela, o corretor do nome, o tipo da pessoa ligada ou o palpite da categoria */
   const quemDe = (c: Edicao): QuemE | undefined => {
     if (c.quem) return c.quem;
