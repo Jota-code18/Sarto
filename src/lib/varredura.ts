@@ -403,12 +403,32 @@ function espalharTelefones(lista: Anuncio[]): Anuncio[] {
 
 const perto = (x: number, y: number, tol: number) => x > 0 && y > 0 && Math.abs(x - y) / Math.max(x, y) <= tol;
 
+// os mesmos textos voltam milhares de vezes ao agrupar: cada um se limpa uma vez só
+const limpos = new Map<string, string>();
+const limpo = (t: string) => {
+  let l = limpos.get(t);
+  if (l === undefined) {
+    if (limpos.size > 50_000) limpos.clear();
+    l = semPontos(t);
+    limpos.set(t, l);
+  }
+  return l;
+};
+const ondeFica = new WeakMap<object, string>();
 function lugares(a: { bairro: string; titulo: string; url: string }) {
-  return semPontos(`${a.bairro} ${a.titulo} ${a.url.replace(/[-/]/g, " ")}`);
+  let l = ondeFica.get(a);
+  if (l === undefined) {
+    l = ` ${semPontos(`${a.bairro} ${a.titulo} ${a.url.replace(/[-/]/g, " ")}`)} `;
+    ondeFica.set(a, l);
+  }
+  return l;
 }
 function mesmoLugar(a: { bairro: string; titulo: string; url: string }, nomes: string[]) {
-  const onde = ` ${lugares(a)} `;
-  return nomes.map(semPontos).some((n) => n.length >= 4 && onde.includes(` ${n} `));
+  const onde = lugares(a);
+  return nomes.some((x) => {
+    const n = limpo(x);
+    return n.length >= 4 && onde.includes(` ${n} `);
+  });
 }
 
 /** Dois anúncios do mesmo imóvel, em imobiliárias ou portais diferentes */
@@ -478,14 +498,26 @@ export const precoM2 = (a: Pick<Anuncio, "preco" | "area">) => (a.area >= 10 ? a
 export function montarGrupos(anuncios: Anuncio[], carteira: ImovelSite[], r: Regras, ref: Dia = hoje()): Grupo[] {
   const grupos: Anuncio[][] = [];
   // compara só dentro da mesma faixa de área, para não cruzar milhares com milhares
-  const porArea = new Map<number, number[]>();
+  // cada grupo entra uma vez na sua faixa (antes entrava uma vez por anúncio e era comparado de novo)
+  const porArea = new Map<number, Set<number>>();
   for (const a of anuncios) {
     const faixa = Math.round(a.area / 10);
-    const candidatos = [faixa - 1, faixa, faixa + 1].flatMap((f) => porArea.get(f) ?? []);
-    const i = a.area ? candidatos.find((g) => grupos[g].some((b) => mesmoImovel(a, b))) : undefined;
+    let i: number | undefined;
+    if (a.area)
+      for (const f of [faixa - 1, faixa, faixa + 1]) {
+        for (const g of porArea.get(f) ?? []) {
+          if (grupos[g].some((b) => mesmoImovel(a, b))) {
+            i = g;
+            break;
+          }
+        }
+        if (i !== undefined) break;
+      }
     const g = i ?? grupos.push([]) - 1;
     grupos[g].push(a);
-    porArea.set(faixa, [...(porArea.get(faixa) ?? []), g]);
+    const naFaixa = porArea.get(faixa) ?? new Set<number>();
+    naFaixa.add(g);
+    porArea.set(faixa, naFaixa);
   }
   const extras = extrasDe(r);
   const emp = new Map(anuncios.map((a) => [a.id, empreendimentoDe(a, extras)]));
