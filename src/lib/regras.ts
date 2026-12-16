@@ -55,6 +55,7 @@ export const REGRAS: Regras = {
   nfseInscricaoMunicipal: "",
   nfseCodigoLocacao: "",
   nfseCodigoVenda: "",
+  nfseAliquota: 0,
 };
 
 export const A_CONFIRMAR = new Set<keyof Regras>([

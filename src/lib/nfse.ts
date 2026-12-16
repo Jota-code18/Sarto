@@ -33,6 +33,9 @@ export interface DadosNota {
   codigo: string;
   descricao: string;
   valor: number;
+  /** o tomador retém o ISS: a nota leva a alíquota e sai com o valor líquido */
+  issRetido: boolean;
+  aliquota?: number;
 }
 
 const soNumeros = (s: string) => s.replace(/\D/g, "");
@@ -86,7 +89,7 @@ export function infDps(d: DadosNota): { id: string; canonico: string; corpo: str
       d.tomador.email.includes("@") ? tag("email", d.tomador.email.trim().slice(0, 80)) : ""
     }</toma>`,
     `<serv><locPrest>${tag("cLocPrestacao", ANAPOLIS)}</locPrest><cServ>${tag("cTribNac", soNumeros(d.codigo))}${tag("xDescServ", d.descricao.slice(0, 2000))}</cServ></serv>`,
-    `<valores><vServPrest>${tag("vServ", d.valor.toFixed(2))}</vServPrest><trib><tribMun><tribISSQN>1</tribISSQN><tpRetISSQN>1</tpRetISSQN></tribMun><totTrib><indTotTrib>0</indTotTrib></totTrib></trib></valores>`,
+    `<valores><vServPrest>${tag("vServ", d.valor.toFixed(2))}</vServPrest><trib><tribMun><tribISSQN>1</tribISSQN>${d.issRetido && d.aliquota ? `${tag("pAliq", d.aliquota.toFixed(2))}<tpRetISSQN>2</tpRetISSQN>` : "<tpRetISSQN>1</tpRetISSQN>"}</tribMun><totTrib><indTotTrib>0</indTotTrib></totTrib></trib></valores>`,
   ].join("");
   return { id, corpo, canonico: `<infDPS xmlns="${NS}" Id="${id}">${corpo}</infDPS>` };
 }
@@ -121,15 +124,19 @@ export function faltaConfigurar(r: Regras): string[] {
 
 const SECAO_CODIGO = { locacao: "nfseCodigoLocacao", vendas: "nfseCodigoVenda" } as const;
 
+/** Sem escolha na tela, empresa retém o ISS e pessoa física não */
+export const retemPorPadrao = (doc: string) => soNumeros(doc).length === 14;
+
 /**
  * Confere a receita e monta o que vai na nota: quem paga, o serviço e o valor, que é o da conta
- * gravada no banco (o navegador não manda valor).
+ * gravada no banco (o navegador não manda valor). A alíquota do ISS retido vem das Configurações.
  */
 export function notaDaConta(
   conta: ContaPagar,
   pessoa: PessoaSarto | undefined,
   r: Regras,
-): { erro: string } | { tomador: DadosNota["tomador"]; codigo: string; descricao: string; valor: number; competencia: string } {
+  issRetido?: boolean,
+): { erro: string } | Pick<DadosNota, "tomador" | "codigo" | "descricao" | "valor" | "competencia" | "issRetido" | "aliquota"> {
   if (conta.tipo !== "receber") return { erro: "Nota só sai de uma receita." };
   if (!(conta.valor > 0)) return { erro: "A receita está sem valor." };
   const falta = faltaConfigurar(r);
@@ -142,9 +149,20 @@ export function notaDaConta(
   const doc = soNumeros(pessoa?.doc || conta.doc || "");
   if (!nome) return { erro: "Diga quem paga esta receita." };
   if (doc.length !== 11 && doc.length !== 14) return { erro: "Falta o CPF ou CNPJ de quem paga." };
+  const retido = issRetido ?? retemPorPadrao(doc);
+  const aliquota = Number(r.nfseAliquota) || 0;
+  if (retido && !(aliquota > 0 && aliquota <= 5)) return { erro: "Falta em Configurações, Nota fiscal: a alíquota do ISS, para o tomador reter." };
   const descricao = [conta.categoria, conta.descricao].filter((x) => x?.trim()).join(" · ") || "Serviço";
   const competencia = /^\d{4}-\d{2}$/.test(conta.competencia ?? "") ? `${conta.competencia}-01` : (conta.pagoEm ?? conta.vencimento);
-  return { tomador: { doc, nome, email: pessoa?.email ?? "" }, codigo, descricao, valor: Math.round(conta.valor * 100) / 100, competencia };
+  return {
+    tomador: { doc, nome, email: pessoa?.email ?? "" },
+    codigo,
+    descricao,
+    valor: Math.round(conta.valor * 100) / 100,
+    competencia,
+    issRetido: retido,
+    ...(retido ? { aliquota } : {}),
+  };
 }
 
 /** O próximo número da DPS no ambiente: o maior usado mais um */

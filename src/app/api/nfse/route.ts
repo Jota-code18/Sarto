@@ -72,6 +72,9 @@ export async function POST(req: Request) {
   if (!pode(quem, "contasPagar", true) || !pode(quem, "notasFiscais", false)) return semPermissao();
   const nome = quem.login ? quem.eu.nome : typeof corpo.quem === "string" && corpo.quem.trim() ? corpo.quem.trim().slice(0, 120) : "Painel";
   const contaId = typeof corpo.contaId === "string" ? corpo.contaId : "";
+  // ISS retido é escolha de quem emite; sem ela, vale o padrão (empresa retém). A alíquota vem das Configurações.
+  if (corpo.issRetido !== undefined && typeof corpo.issRetido !== "boolean") return recusa(400, "Pedido inválido");
+  const issRetido = corpo.issRetido as boolean | undefined;
   if (!ID.test(contaId)) return recusa(400, "Pedido inválido");
 
   let conta: ContaPagar | null;
@@ -88,7 +91,7 @@ export async function POST(req: Request) {
   } catch {
     return recusa(502, "Não consegui ler a receita no banco");
   }
-  const n = notaDaConta(conta, pessoa, regras);
+  const n = notaDaConta(conta, pessoa, regras, issRetido);
   if ("erro" in n) return recusa(400, n.erro);
 
   let cert: ReturnType<typeof certificado>;
@@ -120,6 +123,8 @@ export async function POST(req: Request) {
     situacao: "enviando",
     valor: n.valor,
     tomador: n.tomador.nome,
+    issRetido: n.issRetido,
+    ...(n.aliquota ? { aliquota: n.aliquota } : {}),
     em: agora(),
     por: nome,
   };
