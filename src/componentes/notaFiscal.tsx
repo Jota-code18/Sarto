@@ -40,6 +40,8 @@ export function NotaDaReceita({ contaId, salva }: { contaId: string; salva: bool
 
   const emitir = async () => {
     const { avisar, feito, conectar } = acao();
+    // alíquota vazia: avisa quem tentou emitir em vez de mandar uma nota que a Sefin recusaria
+    if (issRetido && semAliquota) return avisar("A alíquota do ISS está vazia em Configurações, Nota fiscal. Veja com o contador antes de emitir com ISS retido.", "erro");
     setIndo(true);
     try {
       // a receita precisa estar no banco: é de lá que o servidor tira valor e quem paga
@@ -92,7 +94,7 @@ export function NotaDaReceita({ contaId, salva }: { contaId: string; salva: bool
             ISS retido pelo tomador
             <span className="text-[13px] text-cinza">{retemPorPadrao(docTomador) ? "(empresa costuma reter)" : "(pessoa física não retém)"}</span>
           </label>
-          <Botao tom="cheio" icone={FileText} disabled={!salva || indo || (issRetido && semAliquota)} onClick={emitir}>
+          <Botao tom="cheio" icone={FileText} disabled={!salva || indo} onClick={emitir}>
             {indo ? "Emitindo…" : "Emitir nota fiscal"}
           </Botao>
           {!salva && <p className="text-[13px] text-cinza">Salve a receita antes de emitir.</p>}

@@ -1398,7 +1398,7 @@ test.describe("nota fiscal da receita", () => {
     expect(pedido).not.toHaveProperty("valor");
   });
 
-  test("empresa retém o ISS por padrão; sem a alíquota, a tela pede antes de emitir", async ({ page }, info) => {
+  test("empresa retém o ISS por padrão; sem a alíquota, emitir avisa e não envia", async ({ page }, info) => {
     test.skip(info.project.name !== "computador", "uma rodada basta");
     await comExemplos(page, "socios", (d) => {
       d.contasPagar = [
@@ -1428,7 +1428,10 @@ test.describe("nota fiscal da receita", () => {
     const retido = nota.getByRole("checkbox", { name: /ISS retido pelo tomador/ });
     await expect(retido).toBeChecked();
     await expect(nota).toContainText("Com ISS retido, a nota leva a alíquota");
-    await expect(nota.getByRole("button", { name: "Emitir nota fiscal" })).toBeDisabled();
+    // tentar emitir com a alíquota vazia avisa e não manda nada ao servidor
+    await nota.getByRole("button", { name: "Emitir nota fiscal" }).click();
+    await expect(page.getByText("A alíquota do ISS está vazia em Configurações, Nota fiscal")).toBeVisible();
+    expect(pedido).toBeNull();
 
     // quem emite decide: sem retenção, a nota sai sem a alíquota
     await retido.uncheck();
