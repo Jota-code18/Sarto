@@ -508,6 +508,9 @@ export interface NotaFiscal {
   chave?: string;
   valor: number;
   tomador: string;
+  /** ISS retido pelo tomador, com a alíquota usada (%) */
+  issRetido?: boolean;
+  aliquota?: number;
   erros?: string[];
   em: string;
   por: string;
@@ -931,6 +934,8 @@ export interface Regras {
   nfseInscricaoMunicipal?: string;
   nfseCodigoLocacao?: string;
   nfseCodigoVenda?: string;
+  /** alíquota do ISS no Simples (%), que muda com a faixa: vai na nota quando o tomador retém o ISS */
+  nfseAliquota?: number;
 }
 
 /** Quem entrou no painel com login. Vem do servidor; o navegador só mostra. */

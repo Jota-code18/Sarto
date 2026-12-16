@@ -1393,8 +1393,51 @@ test.describe("nota fiscal da receita", () => {
     await expect(nota).toContainText("Ambiente de teste");
     await nota.getByRole("button", { name: "Emitir nota fiscal" }).click();
     await expect(page.getByText("Nota de teste emitida")).toBeVisible();
-    expect(pedido).toMatchObject({ contaId: "rec-nf" });
+    // pessoa física (sem CNPJ): o ISS não é retido por padrão
+    expect(pedido).toMatchObject({ contaId: "rec-nf", issRetido: false });
     expect(pedido).not.toHaveProperty("valor");
+  });
+
+  test("empresa retém o ISS por padrão; sem a alíquota, emitir avisa e não envia", async ({ page }, info) => {
+    test.skip(info.project.name !== "computador", "uma rodada basta");
+    await comExemplos(page, "socios", (d) => {
+      d.contasPagar = [
+        {
+          id: "rec-pj",
+          fornecedor: "Empresa de teste",
+          categoria: "Comissão de venda",
+          valor: 1000,
+          vencimento: "2026-12-10",
+          recorrente: false,
+          tipo: "receber",
+          secao: "vendas",
+          doc: "11222333000181",
+        },
+      ];
+    });
+    let pedido: unknown = null;
+    await page.route("**/api/nfse", async (r) => {
+      if (r.request().method() === "GET") return r.fulfill({ json: { ligada: true, ambiente: "teste", falta: [] } });
+      pedido = r.request().postDataJSON();
+      return r.fulfill({ json: { ok: true } });
+    });
+    await page.goto("/financeiro");
+    await page.getByRole("group", { name: "Seção" }).getByRole("button", { name: "Vendas" }).click();
+    await page.getByRole("button", { name: "Empresa de teste" }).click();
+    const nota = page.getByRole("dialog").getByRole("region", { name: "Nota fiscal" });
+    const retido = nota.getByRole("checkbox", { name: /ISS retido pelo tomador/ });
+    await expect(retido).toBeChecked();
+    await expect(nota).toContainText("Com ISS retido, a nota leva a alíquota");
+    // tentar emitir com a alíquota vazia avisa e não manda nada ao servidor
+    await nota.getByRole("button", { name: "Emitir nota fiscal" }).click();
+    await expect(page.getByText("A alíquota do ISS está vazia em Configurações, Nota fiscal")).toBeVisible();
+    expect(pedido).toBeNull();
+
+    // quem emite decide: sem retenção, a nota sai sem a alíquota
+    await retido.uncheck();
+    await nota.getByRole("button", { name: "Emitir nota fiscal" }).click();
+    await expect(page.getByText("Nota de teste emitida")).toBeVisible();
+    expect(pedido).toMatchObject({ contaId: "rec-pj", issRetido: false });
   });
 });
 

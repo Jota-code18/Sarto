@@ -72,6 +72,13 @@ const GRUPOS: GrupoDef[] = [
         dica: "Código de tributação nacional, 6 dígitos: item, subitem e desdobro da lista de serviços",
       },
       { k: "nfseCodigoVenda", nome: "Código do serviço de Vendas", col: 3, dica: "O mesmo formato, para a comissão de venda" },
+      {
+        k: "nfseAliquota",
+        nome: "Alíquota do ISS no Simples (%)",
+        tipo: "numero",
+        col: 3,
+        dica: "Vai na nota quando o tomador retém o ISS. Muda com a faixa do Simples: confira com o contador todo mês",
+      },
     ],
   },
   {

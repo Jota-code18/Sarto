@@ -19,6 +19,7 @@ const dados: DadosNota = {
   codigo: "17.12.01",
   descricao: "Taxa de administração",
   valor: 250,
+  issRetido: false,
 };
 const regras: Regras = { ...REGRAS, nfseRegime: "me_epp", nfseCodigoLocacao: "171201", nfseCodigoVenda: "100501" };
 const conta: ContaPagar = {
@@ -49,6 +50,9 @@ describe("NFS-e nacional", () => {
     expect(canonico).toContain("<vServ>250.00</vServ>");
     expect(canonico).toContain("<opSimpNac>3</opSimpNac><regApTribSN>1</regApTribSN>");
     expect(infDps({ ...dados, ambiente: "producao" }).canonico).toContain("<tpAmb>1</tpAmb>");
+    // ISS: não retido sem alíquota; retido pelo tomador com a alíquota antes do tipo de retenção
+    expect(canonico).toContain("<tribMun><tribISSQN>1</tribISSQN><tpRetISSQN>1</tpRetISSQN></tribMun>");
+    expect(infDps({ ...dados, issRetido: true, aliquota: 2.39 }).canonico).toContain("<tribMun><tribISSQN>1</tribISSQN><pAliq>2.39</pAliq><tpRetISSQN>2</tpRetISSQN></tribMun>");
     // caractere de controle e espaço repetido viram um espaço só
     expect(infDps({ ...dados, descricao: "Taxa\u0007de  administração\n" }).canonico).toContain("<xDescServ>Taxa de administração</xDescServ>");
   });
@@ -77,10 +81,21 @@ describe("NFS-e nacional", () => {
       descricao: "Taxa de administração",
       valor: 250,
       competencia: "2026-12-10",
+      issRetido: false,
     });
     expect(notaDaConta({ ...conta, competencia: "2026-11" }, undefined, regras)).toMatchObject({ competencia: "2026-11-01" });
     const pessoa = { nome: "Do cadastro", doc: "11.222.333/0001-81", email: "a@b.c" } as PessoaSarto;
-    expect(notaDaConta(conta, pessoa, regras)).toMatchObject({ tomador: { doc: CNPJ, nome: "Do cadastro", email: "a@b.c" } });
+    // empresa retém o ISS por padrão: sem a alíquota nas Configurações, a nota não sai
+    expect(notaDaConta(conta, pessoa, regras)).toEqual({ erro: "Falta em Configurações, Nota fiscal: a alíquota do ISS, para o tomador reter." });
+    expect(notaDaConta(conta, pessoa, { ...regras, nfseAliquota: 2.39 })).toMatchObject({
+      tomador: { doc: CNPJ, nome: "Do cadastro", email: "a@b.c" },
+      issRetido: true,
+      aliquota: 2.39,
+    });
+    // a escolha na tela vale mais que o padrão, para os dois lados
+    expect(notaDaConta(conta, pessoa, regras, false)).toMatchObject({ issRetido: false });
+    expect(notaDaConta(conta, pessoa, regras, false)).not.toHaveProperty("aliquota");
+    expect(notaDaConta(conta, undefined, { ...regras, nfseAliquota: 2.39 }, true)).toMatchObject({ issRetido: true, aliquota: 2.39 });
     expect(notaDaConta({ ...conta, tipo: "pagar" }, undefined, regras)).toEqual({ erro: "Nota só sai de uma receita." });
     expect(notaDaConta({ ...conta, secao: "geral" }, undefined, regras)).toEqual({ erro: "Nota só para receita de Locação ou de Vendas." });
     expect(notaDaConta({ ...conta, doc: "" }, undefined, regras)).toEqual({ erro: "Falta o CPF ou CNPJ de quem paga." });
