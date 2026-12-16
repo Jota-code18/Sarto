@@ -64,6 +64,7 @@ Toda tela precisa funcionar em 360 px de largura, sem rolagem lateral, com alvo 
 - Banco da Sarto (Supabase): só as rotas `/api/dados`, `/api/arquivos`, `/api/clicksign` e `/api/senhas` falam com ele, com a chave secreta da Vercel. Coleções do painel vão para `registros`; os envios ao ClickSign para `assinaturas`, que só o servidor grava (o webhook confere o HMAC e reconsulta o envelope); o histórico para `atividades`; WhatsApp para `conversas` e `mensagens`; cada ação da IA para `ia_acoes`; o banco de senhas para `senhas`, com a senha no Vault do Supabase e só pelas funções `senha_*` (quem apaga fica em `senhas_quem_apaga`, mudada só por SQL). Lead e imóvel do JetImob não são copiados: guarde só o id de lá. Mudança no esquema é migração nova em `supabase/migrations`, testada em `src/lib/supabase.test.ts`.
 - Exceção ao envio direto: a ação `carteira.yml` grava só `public/data/carteira.json` na `main`.
 - `src/lib/store.ts` é o único ponto de gravação. A troca para o Supabase acontece ali.
+- **Financeiro novo (livro):** tabelas `fin_*` (migração 0018), fora de `registros`. Só o servidor grava, e o livro só pela função `fin_lancar`; o navegador lê pela política, por área (`fin_areas()`, a mesma regra de `src/lib/fin/acesso.ts`). Regras em `src/lib/fin`, valores em centavos. O livro não muda: correção é estorno. Mês fechado não recebe lançamento.
 - Rota de API valida a entrada, devolve só os campos que a tela usa e não repassa erro interno.
 - Link vindo de fora só vira `href` depois de conferido como `https`.
 

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 import { beforeAll, describe, expect, it } from "vitest";
+import { areasVisiveis } from "./fin/acesso";
 import { PERMISSOES } from "./permissao";
 import { COLECOES_BANCO } from "./sincronia";
 import { podeVer } from "./telas";
@@ -66,6 +67,7 @@ beforeAll(async () => {
     "0015_banco_de_senhas.sql",
     "0016_senhas_tipo_dono_login.sql",
     "0017_notas_fiscais.sql",
+    "0018_livro_financeiro.sql",
   ])
     await db.exec(readFileSync(`supabase/migrations/${m}`, "utf8"));
   for (const id of [SOCIO, LOCACAO, CORRETOR, INATIVO, SEM_CONVITE]) await db.exec(`insert into auth.users values ('${id}')`);
@@ -298,5 +300,192 @@ describe("banco de senhas", () => {
     expect(await um(`select count(*)::int as n from public.senhas where id = '${id}'`)).toEqual({ n: 0 });
     expect((await db.query(`select count(*)::int as n from vault.secrets where id = '${segredo}'`)).rows).toEqual([{ n: 0 }]);
     expect(await um(`select public.senha_apagar('${id}', '${LOCACAO}') as ok`)).toEqual({ ok: false });
+  });
+});
+
+describe("livro do financeiro (0018)", () => {
+  const LOC_FIN = "00000000-0000-0000-0000-000000000018";
+  const COM_FIN = "00000000-0000-0000-0000-000000000019";
+  const ADM = "00000000-0000-0000-0000-000000000020";
+  async function servidor<T>(sql: string): Promise<T[]> {
+    await db.exec("begin; set local role service_role;");
+    try {
+      const r = await db.query<T>(sql);
+      await db.exec("commit");
+      return r.rows;
+    } catch (e) {
+      await db.exec("rollback");
+      throw e;
+    }
+  }
+  /** Vários comandos de uma vez, como o servidor numa transação só */
+  async function servidorVarios(sql: string) {
+    await db.exec("begin; set local role service_role;");
+    try {
+      await db.exec(sql);
+      await db.exec("commit");
+    } catch (e) {
+      await db.exec("rollback");
+      throw e;
+    }
+  }
+  const lancar = (evento: Record<string, unknown>) => servidor<{ id: string }>(`select public.fin_lancar('${JSON.stringify(evento)}'::jsonb) as id`);
+  const ev = (x: Record<string, unknown> = {}) => ({
+    tipo: "ajuste",
+    data: "2026-12-05",
+    competencia: "2026-12",
+    descricao: "teste",
+    area: "administrativo",
+    por: "S",
+    partidas: [
+      { contaId: "banco:a", valor: 1000 },
+      { contaId: "receitas-diversas", valor: -1000 },
+    ],
+    ...x,
+  });
+
+  beforeAll(async () => {
+    await db.exec(`insert into auth.users values ('${LOC_FIN}'), ('${COM_FIN}'), ('${ADM}')`);
+    await db.exec(`insert into public.usuarios (id, nome, email, perfil, ativo, acessos) values
+      ('${LOC_FIN}', 'Loc', 'lf@x', 'locacao', true, '{financeiro}'), ('${COM_FIN}', 'Com', 'cf@x', 'comercial', true, '{financeiro}'), ('${ADM}', 'Adm', 'ad@x', 'administrativo', true, '{}')`);
+    await servidorVarios(`insert into public.fin_contas (id, nome, natureza, grupo, tipo) values
+      ('banco:a', 'Banco A', 'ativo', 'Disponível', 'banco'), ('banco:b', 'Banco B', 'ativo', 'Disponível', 'banco'),
+      ('sistemas', 'Sistemas', 'despesa', 'Administrativas', 'comum'), ('receitas-diversas', 'Receitas diversas', 'receita', 'Outras receitas', 'comum'),
+      ('taxa-administracao', 'Taxa de administração', 'receita', 'Locação', 'comum'), ('proprietario:p1', 'Proprietário 1', 'passivo', 'Valores a repassar', 'terceiros')`);
+  });
+
+  it("evento que fecha em zero entra; desequilibrado ou com uma conta só, não", async () => {
+    const [{ id }] = await lancar(ev());
+    expect(await servidor(`select conta_id, valor from public.fin_partidas where evento_id = '${id}' order by valor`)).toEqual([
+      { conta_id: "receitas-diversas", valor: -1000 },
+      { conta_id: "banco:a", valor: 1000 },
+    ]);
+    await expect(
+      lancar(
+        ev({
+          partidas: [
+            { contaId: "banco:a", valor: 1000 },
+            { contaId: "receitas-diversas", valor: -900 },
+          ],
+        }),
+      ),
+    ).rejects.toThrow(/desequilibrado/);
+    await expect(lancar(ev({ partidas: [{ contaId: "banco:a", valor: 1000 }] }))).rejects.toThrow(/desequilibrado/);
+    // evento sem partida nenhuma também não fecha
+    await expect(servidor("insert into public.fin_eventos (tipo, data, competencia, area) values ('ajuste', '2026-12-05', '2026-12-01', 'administrativo')")).rejects.toThrow(
+      /desequilibrado/,
+    );
+  });
+  it("o livro não muda nem pelo servidor, nem por quem administra o banco: correção é estorno", async () => {
+    await expect(servidor("update public.fin_partidas set valor = 5")).rejects.toThrow(/permission denied/);
+    await expect(servidor("delete from public.fin_eventos")).rejects.toThrow(/permission denied/);
+    await expect(db.exec("update public.fin_partidas set valor = 5")).rejects.toThrow(/não muda/);
+    await expect(db.exec("delete from public.fin_eventos")).rejects.toThrow(/não muda/);
+    const [{ id }] = await lancar(ev({ descricao: "errado" }));
+    await lancar({ ...ev(), tipo: "estorno", estorna: id, partidas: ev().partidas.map((p) => ({ ...p, valor: -p.valor })) });
+    await expect(lancar({ ...ev(), tipo: "estorno", estorna: id })).rejects.toThrow(/duplicate key/);
+  });
+  it("a mesma chave não entra duas vezes: devolve o evento que já existe", async () => {
+    const [a] = await lancar(ev({ chave: "banco-123" }));
+    const [b] = await lancar(
+      ev({
+        chave: "banco-123",
+        partidas: [
+          { contaId: "banco:a", valor: 7 },
+          { contaId: "receitas-diversas", valor: -7 },
+        ],
+      }),
+    );
+    expect(b.id).toBe(a.id);
+    expect(await servidor("select count(*)::int as n from public.fin_eventos where chave = 'banco-123'")).toEqual([{ n: 1 }]);
+  });
+  it("título: as partes somam o valor; a baixa quita uma vez só e o estorno reabre", async () => {
+    await expect(
+      servidorVarios(`insert into public.fin_titulos (id, lado, descricao, area, valor, vencimento, competencia) values ('tx', 'pagar', 'X', 'administrativo', 1000, '2026-12-10', '2026-12-01');
+        insert into public.fin_titulo_partes values ('tx', 'sistemas', 900)`),
+    ).rejects.toThrow(/somam 900/);
+    await servidorVarios(`insert into public.fin_titulos (id, lado, descricao, area, valor, vencimento, competencia, aprovado_em, aprovado_por) values ('t1', 'pagar', 'Sistema', 'administrativo', 1000, '2026-12-10', '2026-12-01', now(), 'S');
+      insert into public.fin_titulo_partes values ('t1', 'sistemas', 1000)`);
+    const baixa = ev({
+      tipo: "baixa",
+      tituloId: "t1",
+      partidas: [
+        { contaId: "sistemas", valor: 1000 },
+        { contaId: "banco:a", valor: -1000 },
+      ],
+    });
+    const [{ id }] = await lancar(baixa);
+    expect(await servidor("select situacao from public.fin_titulos where id = 't1'")).toEqual([{ situacao: "quitado" }]);
+    await expect(lancar(baixa)).rejects.toThrow(/não está em aberto/);
+    await expect(servidor("update public.fin_titulos set valor = 5 where id = 't1'")).rejects.toThrow(/estorne a baixa/);
+    await expect(servidor("update public.fin_titulo_partes set valor = 5 where titulo_id = 't1'")).rejects.toThrow(/estorne a baixa/);
+    await lancar({ ...baixa, tipo: "estorno", estorna: id, partidas: baixa.partidas.map((p) => ({ ...p, valor: -p.valor })) });
+    expect(await servidor("select situacao from public.fin_titulos where id = 't1'")).toEqual([{ situacao: "aberto" }]);
+  });
+  it("mês fechado não recebe lançamento, nem pelo caixa nem pelo resultado, e não reabre", async () => {
+    await servidor("insert into public.fin_fechamento (ate, por) values ('2026-11-01', 'S')");
+    await expect(lancar(ev({ data: "2026-11-30" }))).rejects.toThrow(/Mês fechado/);
+    await expect(lancar(ev({ competencia: "2026-11" }))).rejects.toThrow(/Mês fechado/);
+    // conta de novembro paga em dezembro: entra em dezembro, referente a novembro
+    const [{ id }] = await lancar(ev({ data: "2026-12-02", competencia: "2026-12", referente: "2026-11" }));
+    expect(await servidor(`select referente::text from public.fin_eventos where id = '${id}'`)).toEqual([{ referente: "2026-11-01" }]);
+    await expect(servidor("update public.fin_fechamento set ate = '2026-10-01'")).rejects.toThrow(/não reabre/);
+    await expect(servidor("delete from public.fin_fechamento")).rejects.toThrow(/permission denied/);
+    await expect(db.exec("delete from public.fin_fechamento")).rejects.toThrow(/não reabre/);
+  });
+  it("extrato: a mesma linha do banco não entra duas vezes e só a conciliação muda", async () => {
+    await servidor("insert into public.fin_extrato (conta_id, data, valor, texto, id_externo) values ('banco:a', '2026-12-03', -500, 'Pix enviado', 'x1')");
+    await expect(servidor("insert into public.fin_extrato (conta_id, data, valor, id_externo) values ('banco:a', '2026-12-03', -500, 'x1')")).rejects.toThrow(/duplicate key/);
+    await expect(servidor("update public.fin_extrato set valor = -400 where id_externo = 'x1'")).rejects.toThrow(/só a conciliação/);
+    await expect(servidor("delete from public.fin_extrato where id_externo = 'x1'")).rejects.toThrow(/permission denied/);
+    await expect(db.exec("delete from public.fin_extrato where id_externo = 'x1'")).rejects.toThrow(/só a conciliação/);
+    const [{ id }] = await lancar(
+      ev({
+        partidas: [
+          { contaId: "sistemas", valor: 500 },
+          { contaId: "banco:a", valor: -500 },
+        ],
+      }),
+    );
+    await servidor(`update public.fin_extrato set evento_id = '${id}' where id_externo = 'x1'`);
+  });
+  it("o navegador só lê, e cada um a sua área", async () => {
+    await servidorVarios(`insert into public.fin_titulos (id, lado, descricao, area, valor, vencimento, competencia) values
+        ('tl', 'receber', 'Aluguel', 'locacao', 500, '2026-12-10', '2026-12-01'), ('tv', 'receber', 'Comissão', 'vendas', 700, '2026-12-10', '2026-12-01');
+      insert into public.fin_titulo_partes values ('tl', 'proprietario:p1', 500), ('tv', 'receitas-diversas', 700)`);
+    const titulos = (q: string) => como<{ id: string }>(q, "select id from public.fin_titulos where id in ('tl', 'tv', 't1') order by id");
+    expect(await titulos(SOCIO)).toEqual([{ id: "t1" }, { id: "tl" }, { id: "tv" }]);
+    expect(await titulos(ADM)).toEqual([{ id: "t1" }, { id: "tl" }, { id: "tv" }]);
+    expect(await titulos(LOC_FIN)).toEqual([{ id: "tl" }]);
+    expect(await titulos(COM_FIN)).toEqual([{ id: "tv" }]);
+    expect(await titulos(LOCACAO)).toEqual([]);
+    expect(await titulos(CORRETOR)).toEqual([]);
+    // as partes seguem o título; o extrato só quem vê tudo
+    expect(await como(LOC_FIN, "select titulo_id from public.fin_titulo_partes where titulo_id in ('tl', 'tv')")).toEqual([{ titulo_id: "tl" }]);
+    expect(await como(LOC_FIN, "select id from public.fin_extrato")).toEqual([]);
+    expect((await como(SOCIO, "select id from public.fin_extrato")).length).toBe(1);
+    // eventos da área administrativa não aparecem para a locação
+    expect(await como(LOC_FIN, "select id from public.fin_eventos")).toEqual([]);
+    expect((await como(SOCIO, "select id from public.fin_eventos")).length).toBeGreaterThan(0);
+    // ninguém grava pelo navegador, nem sócio
+    await expect(como(SOCIO, "insert into public.fin_contas (id, nome, natureza, grupo) values ('x', 'X', 'receita', 'Vendas')")).rejects.toThrow(/permission denied/);
+    await expect(como(SOCIO, "update public.fin_titulos set valor = 1")).rejects.toThrow(/permission denied/);
+    await expect(como(SOCIO, `select public.fin_lancar('${JSON.stringify(ev())}'::jsonb)`)).rejects.toThrow(/permission denied/);
+    await expect(como(null, "select id from public.fin_titulos")).rejects.toThrow(/permission denied/);
+  });
+  it("a regra de área do banco é a mesma do código (src/lib/fin/acesso.ts)", async () => {
+    const casos = [
+      [SOCIO, "socios", []],
+      [ADM, "administrativo", []],
+      [LOC_FIN, "locacao", ["financeiro"]],
+      [COM_FIN, "comercial", ["financeiro"]],
+      [LOCACAO, "locacao", []],
+      [CORRETOR, "corretor", []],
+    ] as const;
+    for (const [id, perfil, acessos] of casos) {
+      const [{ areas }] = await como<{ areas: string[] }>(id, "select public.fin_areas() as areas");
+      expect(areas, perfil).toEqual(areasVisiveis(perfil, [...acessos]));
+    }
+    for (const q of [INATIVO, SEM_CONVITE]) expect(await como(q, "select public.fin_areas() as areas")).toEqual([{ areas: [] }]);
   });
 });
