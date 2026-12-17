@@ -1,5 +1,5 @@
 "use client";
-import { Check, ChevronLeft, ChevronRight, Plus, Repeat, Undo2, X } from "lucide-react";
+import { ArrowLeftRight, Check, ChevronLeft, ChevronRight, Plus, Repeat, Undo2, X } from "lucide-react";
 import { useCallback, useEffect, useId, useState } from "react";
 import { useRascunho } from "@/componentes/rascunho";
 import { Abas, Botao, Cartao, Escolha, Esqueleto, Gaveta, Nota, Numero, Numeros, Segurar, Selo, Tabela, Vazio } from "@/componentes/ui";
@@ -55,6 +55,16 @@ interface NovaConta {
   bancoId: string;
 }
 
+/** transferência entre bancos da Sarto (ex.: do Inter para o Sicoob, antes de a parcela sair) */
+interface EmTransferencia {
+  pedido: string;
+  de: string;
+  para: string;
+  valor: string;
+  data: string;
+  descricao: string;
+}
+
 interface EmPagamento {
   t: Titulo;
   pedido: string;
@@ -74,6 +84,7 @@ export function MesNovo() {
   const [ed, setEd] = useState<NovaConta | null>(null);
   const [salvas, setSalvas] = useState<NovaConta[]>([]);
   const [pg, setPg] = useState<EmPagamento | null>(null);
+  const [tr, setTr] = useState<EmTransferencia | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const [erroGaveta, setErroGaveta] = useState("");
   const avisoRascunho = useRascunho("fin-conta", ed, setEd, salvas);
@@ -136,6 +147,11 @@ export function MesNovo() {
     setErroGaveta("");
     const banco = p.bancos.find((b) => b.tipo === "banco");
     setPg({ t, pedido: crypto.randomUUID(), contaId: banco?.id ?? "", data: hoje(), juros: "", multa: "", desconto: "" });
+  };
+  const contasDeBanco = p.bancos.filter((b) => b.tipo === "banco");
+  const abrirTransferencia = () => {
+    setErroGaveta("");
+    setTr({ pedido: crypto.randomUUID(), de: contasDeBanco[0]?.id ?? "", para: contasDeBanco[1]?.id ?? "", valor: "", data: hoje(), descricao: "" });
   };
   const vazio =
     !p.vence.pagar.length && !p.vence.receber.length && !p.vence.atrasados.length && !p.resultado.receitas.length && !p.resultado.despesas.length && !p.caixa?.linhas.length;
@@ -232,6 +248,12 @@ export function MesNovo() {
     };
     if (await enviar(corpo, pg.t.lado === "pagar" ? "Conta paga" : "Recebimento lançado", setErroGaveta)) setPg(null);
   }
+  async function transferirAgora() {
+    if (!tr) return;
+    setErroGaveta("");
+    const corpo = { acao: "transferir", pedido: tr.pedido, de: tr.de, para: tr.para, valor: paraCentavos(tr.valor), data: tr.data, descricao: tr.descricao };
+    if (await enviar(corpo, "Transferência lançada", setErroGaveta)) setTr(null);
+  }
   const totalPg = pg ? pg.t.valor + paraCentavos(pg.juros) + paraCentavos(pg.multa) - paraCentavos(pg.desconto) : 0;
 
   const campo = (id: string, rotulo: string, filho: React.ReactNode, dica?: string) => (
@@ -259,6 +281,11 @@ export function MesNovo() {
           {p.aprova.length > 0 && (
             <Botao icone={Repeat} onClick={() => novaConta(true)}>
               Conta fixa
+            </Botao>
+          )}
+          {p.veTudo && contasDeBanco.length > 1 && (
+            <Botao icone={ArrowLeftRight} onClick={abrirTransferencia}>
+              Transferir
             </Botao>
           )}
         </div>
@@ -669,6 +696,69 @@ export function MesNovo() {
                 />,
               )}
             </div>
+          </div>
+        )}
+      </Gaveta>
+
+      <Gaveta
+        aberta={!!tr}
+        titulo="Transferir entre bancos"
+        sub="Não é receita nem despesa: o dinheiro só muda de banco."
+        onFecha={() => setTr(null)}
+        rodape={
+          <Botao tom="cheio" carregando={ocupado} disabled={!tr?.de || !tr?.para || tr.de === tr.para || paraCentavos(tr.valor) <= 0} onClick={() => void transferirAgora()}>
+            {`Transferir ${dinheiro(tr ? Math.max(paraCentavos(tr.valor), 0) : 0)}`}
+          </Botao>
+        }
+      >
+        {tr && (
+          <div className="space-y-4">
+            {erroGaveta && <Nota tom="erro">{erroGaveta}</Nota>}
+            <div className="grid gap-3 sm:grid-cols-2">
+              {campo(
+                `${ids}td`,
+                "Saiu de",
+                <select id={`${ids}td`} className="campo" value={tr.de} onChange={(e) => setTr({ ...tr, de: e.target.value })}>
+                  {contasDeBanco.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.nome}
+                    </option>
+                  ))}
+                </select>,
+              )}
+              {campo(
+                `${ids}tp`,
+                "Entrou em",
+                <select id={`${ids}tp`} className="campo" value={tr.para} onChange={(e) => setTr({ ...tr, para: e.target.value })}>
+                  {contasDeBanco.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.nome}
+                    </option>
+                  ))}
+                </select>,
+                tr.de && tr.de === tr.para ? "Escolha um banco diferente do de saída" : undefined,
+              )}
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {campo(
+                `${ids}tv`,
+                "Valor",
+                <input id={`${ids}tv`} className="campo" inputMode="decimal" placeholder="0,00" value={tr.valor} onChange={(e) => setTr({ ...tr, valor: e.target.value })} />,
+              )}
+              {campo(`${ids}tdia`, "Dia", <input id={`${ids}tdia`} type="date" className="campo" value={tr.data} onChange={(e) => setTr({ ...tr, data: e.target.value })} />)}
+            </div>
+            {campo(
+              `${ids}tdesc`,
+              "Para quê (opcional)",
+              <input
+                id={`${ids}tdesc`}
+                className="campo"
+                maxLength={200}
+                placeholder="Ex.: parcela do empréstimo"
+                value={tr.descricao}
+                onChange={(e) => setTr({ ...tr, descricao: e.target.value })}
+              />,
+            )}
           </div>
         )}
       </Gaveta>
