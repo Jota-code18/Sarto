@@ -280,6 +280,27 @@ describe("varredura", () => {
     montarGrupos(l, [], REGRAS, REF);
     expect(performance.now() - t0).toBeLessThan(4000);
   });
+  it("agrupa 4 mil anúncios com título e endereço de verdade sem travar a tela", () => {
+    // em 16/12/2026 a tela de início ficava 20 segundos parada com 4.400 anúncios: cada título era
+    // comparado letra a letra com todos os empreendimentos, de novo a cada anúncio do mesmo bairro
+    const bairros = ["Jundiaí", "Jardim das Américas", "Setor Central", "Vila Jaiara", "Cidade Jardim", "Maracanã", "Polocentro", "Vila Fabril"];
+    const muitos = Array.from({ length: 4400 }, (_, i) => {
+      const bairro = bairros[i % bairros.length];
+      const area = 60 + (i % 300);
+      return bruto({
+        url: `https://www.zapimoveis.com.br/imovel/venda-casa-3-quartos-${bairro.replace(/ /g, "-")}-anapolis-go-${area}m2-id-${2000000 + i}/`,
+        titulo: `Casa de condomínio para comprar com ${area} m², 3 quartos, 2 banheiros, 2 vagas em ${bairro}`,
+        bairro,
+        area,
+        preco: 300000 + (i % 700) * 2500,
+      });
+    });
+    const l = mesclar([], muitos, "Anápolis", REF).lista;
+    const site = Array.from({ length: 500 }, (_, i) => imovel({ cod: `S${i}`, bairro: bairros[i % bairros.length], area: 60 + (i % 300), venda: 300000 + (i % 700) * 2500 }));
+    const t0 = performance.now();
+    montarGrupos(l, site, REGRAS, REF);
+    expect(performance.now() - t0).toBeLessThan(3000);
+  });
 });
 
 describe("saída real dos coletores", () => {

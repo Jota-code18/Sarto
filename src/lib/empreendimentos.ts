@@ -116,27 +116,76 @@ function alvos(extras: string[]): Alvo[] {
   const lista = [...EMPREENDIMENTOS, ...extras.filter((e) => e.trim()).map((e) => ({ nome: e.trim(), nomes: [e] }))];
   return lista.flatMap((e) => e.nomes.map((n) => ({ nome: e.nome, juntos: simplificar(n).join(""), palavras: simplificar(n).length }))).filter((a) => a.juntos.length >= 4);
 }
-const PADRAO = alvos([]);
+/**
+ * A comparação aproximada custa caro e a varredura repete as mesmas palavras em milhares de anúncios
+ * (com 4 mil anúncios, a tela de início ficava 20 segundos parada). Cada trecho de texto é comparado
+ * com a lista uma vez só; o texto inteiro também fica guardado. Os guardados se esvaziam ao encher.
+ */
+interface Indice {
+  alvos: Alvo[];
+  maxPalavras: number;
+  maxLetras: number;
+  /** "palavras|trecho" → posição do primeiro alvo que o trecho cita, ou -1 */
+  trechos: Map<string, number>;
+  textos: Map<string, string>;
+}
+const LIMITE_GUARDADOS = 50_000;
+const indices = new Map<string, Indice>();
+function indice(extras: string[]): Indice {
+  const chave = extras.join("\n");
+  let ix = indices.get(chave);
+  if (!ix) {
+    const lista = alvos(extras);
+    ix = {
+      alvos: lista,
+      maxPalavras: Math.max(0, ...lista.map((a) => a.palavras)),
+      maxLetras: Math.max(0, ...lista.map((a) => a.juntos.length + tolerancia(a.juntos.length))),
+      trechos: new Map(),
+      textos: new Map(),
+    };
+    if (indices.size > 20) indices.clear();
+    indices.set(chave, ix);
+  }
+  return ix;
+}
+
+/** O primeiro alvo da lista que o trecho (de n palavras juntas) cita, com as mesmas regras de antes */
+function primeiroAlvo(ix: Indice, junto: string, n: number): number {
+  const chave = `${n}|${junto}`;
+  const guardado = ix.trechos.get(chave);
+  if (guardado !== undefined) return guardado;
+  const achado = ix.alvos.findIndex((a) => {
+    const tol = tolerancia(a.juntos.length);
+    return n <= a.palavras + 1 && junto.length <= a.juntos.length + tol && distancia(junto, a.juntos, tol) <= tol;
+  });
+  if (ix.trechos.size > LIMITE_GUARDADOS) ix.trechos.clear();
+  ix.trechos.set(chave, achado);
+  return achado;
+}
 
 /**
  * Qual empreendimento o texto cita. Compara palavra por palavra, juntando até uma palavra a mais
  * ou a menos, para aceitar "Ana Ville", "Anavile" e "Alfaville". Devolve o primeiro da lista.
  */
 export function acharEmpreendimento(texto: string, extras: string[] = []): string {
+  const ix = indice(extras);
+  const guardado = ix.textos.get(texto);
+  if (guardado !== undefined) return guardado;
   const p = simplificar(texto);
-  if (!p.length) return "";
-  for (const a of extras.length ? alvos(extras) : PADRAO) {
-    const tol = tolerancia(a.juntos.length);
-    for (let i = 0; i < p.length; i++) {
-      let junto = "";
-      for (let j = i; j < Math.min(p.length, i + a.palavras + 1); j++) {
-        junto += p[j];
-        if (junto.length > a.juntos.length + tol) break;
-        if (distancia(junto, a.juntos, tol) <= tol) return a.nome;
-      }
+  let melhor = -1;
+  for (let i = 0; i < p.length; i++) {
+    let junto = "";
+    for (let j = i; j < Math.min(p.length, i + ix.maxPalavras + 1); j++) {
+      junto += p[j];
+      if (junto.length > ix.maxLetras) break;
+      const k = primeiroAlvo(ix, junto, j - i + 1);
+      if (k >= 0 && (melhor < 0 || k < melhor)) melhor = k;
     }
   }
-  return "";
+  const nome = melhor >= 0 ? ix.alvos[melhor].nome : "";
+  if (ix.textos.size > LIMITE_GUARDADOS) ix.textos.clear();
+  ix.textos.set(texto, nome);
+  return nome;
 }
 
 /** Preço que não combina com o resto do mesmo empreendimento: erro de digitação ou só o ágio */

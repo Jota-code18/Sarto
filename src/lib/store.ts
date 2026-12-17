@@ -1,6 +1,8 @@
 "use client";
+import { createStore, del, get as lerIdb, set as gravarIdb } from "idb-keyval";
 import { create } from "zustand";
-import { createJSONStorage, persist } from "zustand/middleware";
+import { type PersistStorage, persist, type StorageValue } from "zustand/middleware";
+import { copiaLocal, type Loja } from "./copiaLocal";
 import { CHAVE_FILA, guardarFila, lerFila } from "./filaGuardada";
 import { limparRascunhos } from "./rascunho";
 import { subirArquivosLocais } from "./arquivos";
@@ -74,6 +76,12 @@ const relerColetas = () => localStorage.removeItem(CHAVE_COLETAS);
 // ---- fila para o banco ----
 /** Este navegador já entregou ao banco o que tinha só aqui */
 const CHAVE_CONECTADO = "sarto-banco-conectado";
+/**
+ * Este navegador já conferiu os anúncios da varredura com o banco. Até 11/12/2026 a varredura lida
+ * ficava só no aparelho, e a releitura comparava com a cópia local: o que já estava nela não subia.
+ * Na primeira leitura depois desta versão, o que só existe aqui sobe uma vez.
+ */
+const CHAVE_ANUNCIOS = "sarto-anuncios-conferidos-1";
 let fila: Op[] = [];
 let atividades: { area: string; texto: string }[] = [];
 let relogio: ReturnType<typeof setTimeout> | undefined;
@@ -189,21 +197,41 @@ function completar(d: Partial<Dados>): Partial<Dados> {
   };
 }
 
-/** Avisa quando o navegador fica sem espaço, em vez de derrubar a tela */
-const guarda = {
-  getItem: (k: string) => localStorage.getItem(k),
-  removeItem: (k: string) => localStorage.removeItem(k),
-  setItem: (k: string, v: string) => {
-    try {
-      localStorage.setItem(k, v);
-    } catch {
-      setTimeout(() => useSarto.getState().avisar("Sem espaço neste navegador: a última mudança não foi salva. Limpe anúncios antigos da varredura.", "erro"));
-    }
-  },
-};
+// ---- cópia deste navegador (ver copiaLocal.ts) ----
+let lojaIdb: Loja | null | undefined;
+function loja(): Loja | null {
+  if (lojaIdb !== undefined) return lojaIdb;
+  if (typeof indexedDB === "undefined") {
+    lojaIdb = null;
+    return null;
+  }
+  const s = createStore("sarto-copia", "copia");
+  lojaIdb = { ler: (k) => lerIdb(k, s), gravar: (k, v) => gravarIdb(k, v, s), apagar: (k) => del(k, s) };
+  return lojaIdb;
+}
+/** Outra aba do painel gravou: esta relê, para não sobrescrever com uma cópia velha */
+const canal = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("sarto-painel");
+export function aoMudarEmOutraAba(fazer: () => void) {
+  if (!canal) return () => {};
+  canal.addEventListener("message", fazer);
+  return () => canal.removeEventListener("message", fazer);
+}
+/** o que a cópia guarda: o resto (sessão, aviso, estado do banco) nasce de novo a cada abertura */
+type Guardado = Pick<Estado, "dados" | "regras" | "perfil" | "usuarioId" | "marca" | "dono">;
+const copia = copiaLocal<StorageValue<Guardado>>(loja, () => (typeof localStorage === "undefined" ? null : localStorage), {
+  // avisa quando o navegador fica sem espaço, em vez de derrubar a tela
+  semEspaco: () => setTimeout(() => useSarto.getState().avisar("Sem espaço neste navegador: a última mudança não foi salva aqui. Ela segue na fila para o banco.", "erro")),
+  gravou: () => canal?.postMessage(1),
+});
+const guarda: PersistStorage<Guardado> = copia;
+// a página vai sumir (recarregar, trocar de endereço, fechar, ir para o fundo): o que falta gravar vai já
+if (typeof window !== "undefined") {
+  window.addEventListener("pagehide", () => copia.salvarAgora());
+  document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && copia.salvarAgora());
+}
 
 export const useSarto = create<Estado>()(
-  persist(
+  persist<Estado, [], [], Guardado>(
     (set, get) => ({
       dados: dadosVazios(),
       regras: REGRAS,
@@ -302,7 +330,8 @@ export const useSarto = create<Estado>()(
         // não lê por cima de mudanças que ainda não subiram
         if (enviando || (get().banco === "ligado" && (fila.length || atividades.length))) return;
         const primeira = !localStorage.getItem(CHAVE_CONECTADO);
-        const marca = primeira ? null : get().marca;
+        const conferirAnuncios = !localStorage.getItem(CHAVE_ANUNCIOS);
+        const marca = primeira || conferirAnuncios ? null : get().marca;
         let j: { ligado?: boolean; parcial?: boolean; registros?: Registro[]; removidos?: Mudancas["removidos"]; atividades?: Atividade[]; marca?: string };
         try {
           const r = await fetch(marca ? `/api/dados?desde=${encodeURIComponent(marca)}` : "/api/dados", { cache: "no-store" });
@@ -339,15 +368,19 @@ export const useSarto = create<Estado>()(
         }
         const { dados: doBanco, regras } = montarDados(j.registros ?? [], j.atividades ?? []);
         // só sobe o que o perfil grava: o resto o banco recusaria
-        const sobe = primeira ? soNoNavegador(local, doBanco, gravaNoBanco(get().sessao)) : [];
+        const grava = gravaNoBanco(get().sessao);
+        const sobe = primeira ? soNoNavegador(local, doBanco, grava) : conferirAnuncios ? soNoNavegador({ anuncios: local.anuncios }, doBanco, grava) : [];
         if (primeira && !regras) sobe.push(regrasOp(get().regras));
         const novo = { ...local } as unknown as Record<string, unknown[]>;
         for (const c of COLECOES_BANCO) novo[c] = [...((doBanco[c] as unknown[]) ?? []), ...sobe.flatMap((o) => (o.colecao === c && o.op === "salvar" ? [o.dados] : []))];
         novo.logs = doBanco.logs ?? [];
         set({ dados: aplicar(novo as unknown as Dados, fila), regras: regras ? { ...REGRAS, ...regras } : get().regras, banco: "ligado", marca: j.marca ?? null });
-        if (primeira) {
+        if (conferirAnuncios) localStorage.setItem(CHAVE_ANUNCIOS, "1");
+        if (sobe.length) {
           fila = [...sobe, ...fila];
           guardar();
+        }
+        if (primeira) {
           marcarConectado = true;
           if (!fila.length && !atividades.length) {
             localStorage.setItem(CHAVE_CONECTADO, "1");
@@ -360,7 +393,7 @@ export const useSarto = create<Estado>()(
     {
       name: "sarto-painel",
       version: VERSAO,
-      storage: createJSONStorage(() => guarda),
+      storage: guarda,
       migrate: (salvo, versao) => {
         const { modo, ...g } = (salvo ?? {}) as Partial<Estado> & { modo?: string };
         // até a versão 3 a varredura cortava abaixo de R$ 1 milhão
