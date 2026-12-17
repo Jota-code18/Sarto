@@ -100,13 +100,63 @@ test.describe("banco de senhas", () => {
       obs: "teclado ao lado do portão",
     });
   });
-  test("quem tem permissão apaga, com confirmação", async ({ page }) => {
+  test("quem tem permissão apaga segurando o botão: clique rápido não apaga", async ({ page }) => {
     const pedidos = await simular(page, true);
     await page.goto("/senhas");
     await page.getByRole("button", { name: "Editar Wi-fi do escritório" }).click();
-    await page.getByRole("dialog").getByRole("button", { name: "Apagar" }).click();
-    await page.getByRole("button", { name: "Apagar", exact: true }).last().click();
+    const apagar = page.getByRole("dialog").getByRole("button", { name: "Apagar a senha de Wi-fi do escritório" });
+    await expect(apagar).toHaveAccessibleDescription(/Segure por um segundo para confirmar/);
+    // clique rápido: nada sai, e o painel ensina a segurar
+    await apagar.click();
+    await expect(page.getByText("Segure o botão até a barra encher para confirmar.")).toBeVisible();
+    // soltou antes do tempo: volta tudo
+    const caixa = await apagar.boundingBox();
+    if (!caixa) throw new Error("botão sem caixa");
+    await page.mouse.move(caixa.x + caixa.width / 2, caixa.y + caixa.height / 2);
+    await page.mouse.down();
+    await page.waitForTimeout(400);
+    await page.mouse.up();
+    await page.waitForTimeout(800);
+    expect(pedidos.some((p) => p.metodo === "DELETE")).toBe(false);
+    await expect(page.getByRole("dialog")).toBeVisible();
+    // segurou um segundo: apaga
+    await page.mouse.down();
+    await page.waitForTimeout(1200);
+    await page.mouse.up();
     await expect(page.getByText("Wi-fi do escritório")).toHaveCount(0);
     expect(pedidos.find((p) => p.metodo === "DELETE")?.url).toBe(`?id=${A}`);
+  });
+  test("pelo teclado, segurar Enter ou Espaço confirma; apertar e soltar não", async ({ page }) => {
+    const pedidos = await simular(page, true);
+    await page.goto("/senhas");
+    await page.getByRole("button", { name: "Editar Wi-fi do escritório" }).click();
+    const apagar = page.getByRole("dialog").getByRole("button", { name: "Apagar a senha de Wi-fi do escritório" });
+    await apagar.focus();
+    await page.keyboard.press("Enter");
+    await page.keyboard.press(" ");
+    await page.waitForTimeout(1200);
+    expect(pedidos.some((p) => p.metodo === "DELETE")).toBe(false);
+    await page.keyboard.down(" ");
+    await page.waitForTimeout(400);
+    await page.keyboard.up(" ");
+    await page.waitForTimeout(800);
+    expect(pedidos.some((p) => p.metodo === "DELETE")).toBe(false);
+    await page.keyboard.down("Enter");
+    await page.waitForTimeout(1200);
+    await page.keyboard.up("Enter");
+    await expect(page.getByText("Wi-fi do escritório")).toHaveCount(0);
+    expect(pedidos.filter((p) => p.metodo === "DELETE")).toHaveLength(1);
+  });
+  test("leitor de tela, que ativa com um clique só, confirma ativando duas vezes", async ({ page }) => {
+    const pedidos = await simular(page, true);
+    await page.goto("/senhas");
+    await page.getByRole("button", { name: "Editar Wi-fi do escritório" }).click();
+    const apagar = page.getByRole("dialog").getByRole("button", { name: "Apagar a senha de Wi-fi do escritório" });
+    // o clique do leitor de tela chega sem mouse nem tecla (detail 0)
+    await apagar.evaluate((b) => (b as HTMLButtonElement).click());
+    await expect(page.getByText("Ative de novo para confirmar.")).toBeVisible();
+    expect(pedidos.some((p) => p.metodo === "DELETE")).toBe(false);
+    await apagar.evaluate((b) => (b as HTMLButtonElement).click());
+    await expect(page.getByText("Wi-fi do escritório")).toHaveCount(0);
   });
 });
