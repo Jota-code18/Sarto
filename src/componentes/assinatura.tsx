@@ -233,8 +233,8 @@ export function EnvioClickSign({ card, doc }: { card: ContratacaoLocacao; doc: A
             <Botao pequeno tom="texto" onClick={() => setAberto(false)}>
               Cancelar
             </Botao>
-            <Botao pequeno tom="cheio" disabled={!pronto || indo} onClick={mandar}>
-              {indo ? "Enviando…" : `Enviar para ${lista.length} ${lista.length === 1 ? "assinante" : "assinantes"}`}
+            <Botao pequeno tom="cheio" disabled={!pronto} carregando={indo} onClick={mandar}>
+              {`Enviar para ${lista.length} ${lista.length === 1 ? "assinante" : "assinantes"}`}
             </Botao>
           </div>
         </section>

@@ -4,7 +4,7 @@ import { Plus, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { FichaRH, fichaVazia, usePosso } from "@/componentes/ficha";
 import { Formulario, type GrupoDef, obrigatoriosVazios } from "@/componentes/formulario";
-import { Abas, Botao, Cabecalho, Confirmar, Copiar, Fita, Gaveta, Itens, Nota, Numero, Numeros, Selo, Vazio } from "@/componentes/ui";
+import { Abas, Botao, Cabecalho, Confirmar, Copiar, Esqueleto, Fita, Gaveta, Itens, Nota, Numero, Numeros, Selo, Vazio } from "@/componentes/ui";
 import { apagarAnexos } from "@/lib/arquivos";
 import { CHECK_CORRETOR, TOTAL_CHECK_CORRETOR } from "@/lib/comercial";
 import { br, diasEntre, hoje } from "@/lib/datas";
@@ -72,7 +72,7 @@ function useJetimob() {
 const valorImovel = (i: ImovelJetimob) => [i.venda && `venda ${brl(i.venda, false)}`, i.locacao && `aluguel ${brl(i.locacao, false)}`].filter(Boolean).join(", ");
 
 function DoJetimob({ ed, onMuda, jet, usados }: { ed: Corretor; onMuda: (c: Corretor) => void; jet: Jetimob; usados: Set<string> }) {
-  if (!jet) return <p className="text-[13px] text-cinza">Lendo o JetImob…</p>;
+  if (!jet) return <Esqueleto linhas={2} cartao={false} />;
   if ("erro" in jet) return <Nota>{jet.erro}. Os imóveis de cada corretor aparecem aqui quando o JetImob responder.</Nota>;
   const achado = acharNoJetimob(ed, jet.corretores);
   const ligado = ed.jetimobId ? jet.corretores.find((c) => c.id === ed.jetimobId) : undefined;

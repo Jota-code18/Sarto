@@ -14,6 +14,7 @@ import {
   House,
   HousePlus,
   IdCard,
+  Info,
   Key,
   KeyRound,
   Landmark,
@@ -50,7 +51,7 @@ import { MENU, podeVer, vePagina } from "@/lib/telas";
 import type { Perfil, Sessao } from "@/lib/tipos";
 import { Logo } from "./logo";
 import { TrocarSenha } from "./senha";
-import { Botao, Confirmar, cx } from "./ui";
+import { Botao, Confirmar, cx, useNasce } from "./ui";
 
 const SEM_ACESSO: string[] = [];
 
@@ -305,7 +306,7 @@ function Aviso() {
       {a && vis && (
         <div className="flex justify-center px-4">
           <div className={cx("flex items-center gap-2 rounded-full px-5 py-2.5 text-papel shadow-[var(--shadow-flutua)]", a.tom === "erro" ? "bg-erro" : "bg-carvao")}>
-            {a.tom === "erro" ? <TriangleAlert size={16} /> : <Check size={16} />}
+            {a.tom === "erro" ? <TriangleAlert size={16} aria-hidden /> : a.tom === "dica" ? <Info size={16} aria-hidden /> : <Check size={16} aria-hidden />}
             {a.texto}
           </div>
         </div>
@@ -346,6 +347,9 @@ function PrimeiroAcesso() {
 export function Moldura({ children }: { children: React.ReactNode }) {
   const [pronto, setPronto] = useState(false);
   const [menu, setMenu] = useState(false);
+  const camadaMenu = useRef<HTMLDivElement>(null);
+  // o menu do celular nasce do botão Menu, lá embaixo
+  useNasce(camadaMenu, menu);
   const path = usePathname();
   const perfil = useSarto((s) => s.perfil);
   const sessao = useSarto((s) => s.sessao);
@@ -403,8 +407,9 @@ export function Moldura({ children }: { children: React.ReactNode }) {
       </div>
       {menu && pronto && (
         <div
+          ref={camadaMenu}
           id="menu-celular"
-          className="escuro fixed inset-x-0 top-0 bottom-0 z-40 flex flex-col bg-carvao pt-[env(safe-area-inset-top)] pb-[calc(76px+env(safe-area-inset-bottom))] text-papel lg:hidden"
+          className="nasce escuro fixed inset-x-0 top-0 bottom-0 z-40 flex flex-col bg-carvao pt-[env(safe-area-inset-top)] pb-[calc(76px+env(safe-area-inset-bottom))] text-papel lg:hidden"
         >
           <Navegacao onIr={() => setMenu(false)} />
           <QuemSou />

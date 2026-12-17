@@ -25,7 +25,7 @@ import {
   Wifi,
 } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { Botao, Busca, Cabecalho, Confirmar, Gaveta, Nota, Vazio } from "@/componentes/ui";
+import { Botao, Busca, Cabecalho, Esqueleto, Gaveta, Nota, Segurar, Vazio } from "@/componentes/ui";
 import { br } from "@/lib/datas";
 import { DONOS_SENHA, type DonoSenha, deQuem, donosNaLista, filtrarSenhas, LIMITES, SETORES, type SenhaItem, TIPOS_SENHA, type TipoSenha } from "@/lib/senhas";
 import { acao } from "@/lib/store";
@@ -92,7 +92,7 @@ export default function Senhas() {
   const [q, setQ] = useState("");
   const [ed, setEd] = useState<Ficha | null>(null);
   const [salvando, setSalvando] = useState(false);
-  const [apaga, setApaga] = useState(false);
+  const [apagando, setApagando] = useState(false);
   const [vistas, setVistas] = useState<Record<string, string>>({});
   const relogios = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
 
@@ -167,7 +167,7 @@ export default function Senhas() {
   };
   const apagar = async () => {
     if (!ed?.id) return;
-    setApaga(false);
+    setApagando(true);
     try {
       await chamar("DELETE", `/api/senhas?id=${ed.id}`);
       esconder(ed.id);
@@ -176,6 +176,8 @@ export default function Senhas() {
       await carregar();
     } catch (e) {
       avisar((e as Error).message, "erro");
+    } finally {
+      setApagando(false);
     }
   };
 
@@ -207,7 +209,7 @@ export default function Senhas() {
           {erro}
         </Vazio>
       )}
-      {!erro && !lista && <p className="text-cinza">Carregando…</p>}
+      {!erro && !lista && <Esqueleto linhas={5} />}
       {lista && lista.length === 0 && (
         <Vazio
           acao={
@@ -220,7 +222,7 @@ export default function Senhas() {
         </Vazio>
       )}
       {lista && lista.length > 0 && (
-        <div className="space-y-4">
+        <div className="revela space-y-4">
           <div className="grid gap-2 sm:grid-cols-[1fr_auto_auto]">
             <Busca valor={q} onMuda={setQ} placeholder="Buscar por nome, login ou observação" />
             <select className="campo" aria-label="Filtrar por tipo" value={tipo} onChange={(e) => setTipo(e.target.value as TipoSenha | "")}>
@@ -304,12 +306,12 @@ export default function Senhas() {
           ed && (
             <>
               {ed.id && podeApagar && (
-                <Botao tom="texto" onClick={() => setApaga(true)}>
+                <Segurar tom="texto" carregando={apagando} disabled={salvando} aria-label={`Apagar a senha de ${ed.nome}`} onConfirma={() => void apagar()}>
                   Apagar
-                </Botao>
+                </Segurar>
               )}
-              <Botao tom="cheio" disabled={salvando || !completa(ed)} onClick={salvar}>
-                {salvando ? "Salvando…" : "Salvar"}
+              <Botao tom="cheio" carregando={salvando} disabled={!completa(ed)} onClick={salvar}>
+                Salvar
               </Botao>
             </>
           )
@@ -317,14 +319,6 @@ export default function Senhas() {
       >
         {ed && <FichaSenha ed={ed} onMuda={setEd} pessoas={pessoas} />}
       </Gaveta>
-      <Confirmar
-        aberta={apaga}
-        titulo={`Apagar a senha de ${ed?.nome ?? ""}?`}
-        texto="A senha sai do banco de vez. Não dá para desfazer."
-        sim="Apagar"
-        onNao={() => setApaga(false)}
-        onSim={apagar}
-      />
     </>
   );
 }

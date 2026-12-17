@@ -2,7 +2,7 @@
 import { Download, ExternalLink, Upload } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Formulario } from "@/componentes/formulario";
-import { Abas, Botao, Busca, Cabecalho, Cartao, Copiar, Escolha, estiloBotao, Gaveta, ListaInfo, Nota, Numero, Numeros, Selo, Vazio } from "@/componentes/ui";
+import { Abas, Botao, Busca, Cabecalho, Cartao, Copiar, Escolha, Esqueleto, estiloBotao, Gaveta, ListaInfo, Nota, Numero, Numeros, Selo, Vazio } from "@/componentes/ui";
 import { useCarteira, useParam } from "@/componentes/uso";
 import { br, brHora, hoje } from "@/lib/datas";
 import { baixarArquivo, brl, csv, num, semAcento } from "@/lib/formato";
@@ -234,7 +234,7 @@ export default function Carteira() {
       </Cabecalho>
 
       {erro && <Nota tom="erro">Não consegui ler a carteira. Recarregue a página.</Nota>}
-      {carregando && <p className="py-10 text-center text-cinza">Lendo a carteira…</p>}
+      {carregando && <Esqueleto numeros={4} linhas={5} />}
       {!carregando && !erro && (
         <>
           <Numeros>
