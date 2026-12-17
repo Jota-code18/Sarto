@@ -109,6 +109,18 @@ describe("pedidos à rota do financeiro", () => {
     expect(lerPedido({ ...c, principal: 5000 })).toEqual({ erro: "Empréstimo precisa do número de parcelas" });
     expect(lerPedido({ ...c, vezes: 121 })).toEqual({ erro: "Número de vezes entre 1 e 120" });
   });
+  it("transferência: dois bancos diferentes, valor inteiro e o id do pedido para não lançar duas vezes", () => {
+    const pedido = "0b8f7a52-6a1e-4d8e-9a59-2b3c4d5e6f70";
+    const tr = { acao: "transferir", de: "banco:a", para: "banco:b", valor: 599084, data: "2026-12-10", pedido };
+    expect(lerPedido(tr)).toEqual(tr);
+    expect(lerPedido({ ...tr, descricao: " Parcelas do empréstimo " })).toEqual({ ...tr, descricao: "Parcelas do empréstimo" });
+    expect(lerPedido({ ...tr, pedido: undefined })).toEqual({ erro: "Pedido inválido" });
+    expect(lerPedido({ ...tr, para: "banco:a" })).toEqual({ erro: "Escolha dois bancos diferentes" });
+    expect(lerPedido({ ...tr, para: "" })).toEqual({ erro: "Escolha os dois bancos" });
+    expect(lerPedido({ ...tr, valor: 0 })).toEqual({ erro: "Valor inválido" });
+    expect(lerPedido({ ...tr, data: "2026-12-32" })).toEqual({ erro: "Data inválida" });
+    expect(lerPedido({ ...tr, por: "Pedro" })).toEqual(tr);
+  });
 });
 
 describe("linhas do banco", () => {

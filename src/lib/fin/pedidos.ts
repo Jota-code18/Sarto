@@ -31,6 +31,7 @@ type Pedido =
   | { acao: "aprovar" | "cancelar"; id: string }
   | { acao: "pagar"; id: string; contaId: string; data: string; juros: number; multa: number; desconto: number; pedido: string }
   | { acao: "estornar"; eventoId: string }
+  | { acao: "transferir"; de: string; para: string; valor: number; data: string; pedido: string; descricao?: string }
   | {
       acao: "compromisso";
       lado: "pagar" | "receber";
@@ -110,6 +111,21 @@ export function lerPedido(x: unknown): Lido {
       if (!data) return { erro: "Data inválida" };
       if (juros === null || multa === null || desconto === null) return { erro: "Juros, multa ou desconto inválido" };
       return { acao: "pagar", id: t, contaId, data, juros, multa, desconto, pedido };
+    }
+    case "transferir": {
+      const de = id(x.de);
+      const para = id(x.para);
+      const valor = centavos(x.valor);
+      const data = dia(x.data);
+      const descricao = opcional(x.descricao, 200);
+      const pedido = typeof x.pedido === "string" && UUID.test(x.pedido) ? x.pedido : null;
+      if (!pedido) return { erro: "Pedido inválido" };
+      if (!de || !para) return { erro: "Escolha os dois bancos" };
+      if (de === para) return { erro: "Escolha dois bancos diferentes" };
+      if (!valor) return { erro: "Valor inválido" };
+      if (!data) return { erro: "Data inválida" };
+      if (descricao === null) return { erro: "Descrição comprida demais" };
+      return { acao: "transferir", de, para, valor, data, pedido, ...(descricao ? { descricao } : {}) };
     }
     case "estornar":
       return typeof x.eventoId === "string" && UUID.test(x.eventoId) ? { acao: "estornar", eventoId: x.eventoId } : { erro: "Pedido inválido" };

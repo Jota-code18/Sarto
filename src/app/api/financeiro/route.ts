@@ -2,7 +2,7 @@ import { aprovarTitulo, bancoLigado, cancelarTitulo, garantirContas, gravarCompr
 import { competencia, hoje } from "@/lib/datas";
 import { areasVisiveis, podeAprovar } from "@/lib/fin/acesso";
 import { partesDaVez } from "@/lib/fin/compromissos";
-import { baixar, estornar, LancamentoInvalido } from "@/lib/fin/lancamentos";
+import { baixar, estornar, LancamentoInvalido, transferir } from "@/lib/fin/lancamentos";
 import { type Acesso, type Livro, montarMes, titulosDoMes } from "@/lib/fin/painel";
 import { lerPedido } from "@/lib/fin/pedidos";
 import { PLANO } from "@/lib/fin/plano";
@@ -15,7 +15,7 @@ export const dynamic = "force-dynamic";
 /**
  * Financeiro novo: a tela do mês lê e grava só por aqui. A área de cada um sai da conta dele no
  * servidor (src/lib/fin/acesso.ts, a mesma regra de fin_areas() no banco); o navegador não escolhe.
- * Pagar e estornar mexem nos bancos: só quem vê todas as áreas.
+ * Pagar, transferir e estornar mexem nos bancos: só quem vê todas as áreas.
  */
 
 const LIMITE = 16 * 1024;
@@ -148,6 +148,21 @@ export async function POST(req: Request) {
         );
         const id = await lancar(e);
         await registrar(q, `${t.lado === "pagar" ? "pagou" : "recebeu"} a conta ${t.descricao}`);
+        return ok({ id });
+      }
+      case "transferir": {
+        if (!q.acesso.veTudo) return semPermissao();
+        const nome = (id: string) => l.contas.find((c) => c.id === id)?.nome ?? id;
+        const e = transferir(
+          p.de,
+          p.para,
+          p.valor,
+          { data: p.data, por: q.nome, chave: `tela:${p.pedido}`, descricao: p.descricao ?? `Do ${nome(p.de)} para o ${nome(p.para)}` },
+          l.contas,
+          l.fechadoAte,
+        );
+        const id = await lancar(e);
+        await registrar(q, `transferiu do ${nome(p.de)} para o ${nome(p.para)}`);
         return ok({ id });
       }
       case "estornar": {
