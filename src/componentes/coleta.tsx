@@ -167,7 +167,7 @@ function resumoDoPedido(p: PedidoBusca): string {
  * que a Apify pode cobrar. O servidor refaz a conta e não passa do teto do mês.
  */
 function ComFiltros({ c, pedido, s }: { c: ColetaViva; pedido: PedidoBusca; s: Estado }) {
-  const { livre, varrer } = c;
+  const { livre, ocupado, varrer } = c;
   const anuncios = useSarto((x) => x.dados.anuncios);
   const pago = !!s.pago;
   const [limite, setLimite] = useState<number | null>(null);
@@ -213,7 +213,7 @@ function ComFiltros({ c, pedido, s }: { c: ColetaViva; pedido: PedidoBusca; s: E
       <p className="text-[13px]">
         <b className="font-semibold">Estimativa: {usd(e.provavel)}</b>, no máximo {usd(e.reserva)}. Livre para buscas no mês: {usd(sobra)}.
       </p>
-      <Botao tom="cheio" disabled={!livre || nenhum} onClick={() => varrer({ ...p, limite: e.limite })}>
+      <Botao tom="cheio" carregando={ocupado} disabled={!ocupado && (!livre || nenhum)} onClick={() => varrer({ ...p, limite: e.limite })}>
         Varrer com esses filtros
       </Botao>
     </>
@@ -297,7 +297,7 @@ export function VarrerPortais({ c, pedido }: { c: ColetaViva; pedido: PedidoBusc
 
 /** A cidade inteira, sem filtro: OLX, ZAP e Viva Real, venda e aluguel, o portal inteiro ou os N mais novos */
 function CidadeInteira({ c, s }: { c: ColetaViva; s: Estado }) {
-  const { livre, varrerAvulsa } = c;
+  const { livre, ocupado, varrerAvulsa } = c;
   const id = useId();
   const [portais, setPortais] = useState<PortalBusca[]>(["olx"]);
   const [negocios, setNegocios] = useState<("venda" | "aluguel")[]>(["venda"]);
@@ -377,7 +377,7 @@ function CidadeInteira({ c, s }: { c: ColetaViva; s: Estado }) {
           Pode usar {usd(t.reserva - paraBuscas)} do dinheiro das próximas varreduras de segunda
         </label>
       )}
-      <Botao tom="cheio" disabled={!pode} onClick={() => varrerAvulsa({ portais: escolhidos, negocios, tamanho, telefone, usarSegundas })}>
+      <Botao tom="cheio" carregando={ocupado} disabled={!ocupado && !pode} onClick={() => varrerAvulsa({ portais: escolhidos, negocios, tamanho, telefone, usarSegundas })}>
         Varrer agora
       </Botao>
     </>

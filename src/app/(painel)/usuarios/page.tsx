@@ -3,7 +3,7 @@ import { Plus, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { Formulario, type GrupoDef } from "@/componentes/formulario";
-import { Botao, Cabecalho, Cartao, Gaveta, Nota, Selo, Vazio } from "@/componentes/ui";
+import { Botao, Cabecalho, Cartao, Esqueleto, Gaveta, Nota, Selo, Vazio } from "@/componentes/ui";
 import { emailValido } from "@/lib/contas";
 import { ACESSOS, senhaFraca } from "@/lib/permissao";
 import { PERFIS } from "@/lib/regras";
@@ -235,7 +235,7 @@ export default function Usuarios() {
       <div className="grid gap-6 lg:grid-cols-[1.3fr_1fr]">
         <div className="min-w-0">
           {!estado ? (
-            <p className="text-cinza">Lendo as contas…</p>
+            <Esqueleto linhas={3} />
           ) : "erro" in estado ? (
             <Nota tom="erro">{estado.erro}. As contas ficam no banco da Sarto; sem ele ligado, o painel usa a troca de perfil no menu.</Nota>
           ) : !estado.login ? (

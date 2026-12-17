@@ -33,23 +33,213 @@ type BotaoProps = React.ButtonHTMLAttributes<HTMLButtonElement> & {
   pequeno?: boolean;
   /** ícone antes do texto, para a ação ser reconhecida de relance */
   icone?: LucideIcon;
+  /**
+   * Ação em andamento: o próprio botão vira o indicador de progresso e volta a ser botão no fim.
+   * O texto fica no lugar (transparente), então o botão não muda de tamanho nem empurra a tela.
+   */
+  carregando?: boolean;
 };
-export function Botao({ tom = "linha", pequeno, className, type = "button", icone: Icone, children, ...p }: BotaoProps) {
+export function Botao({ tom = "linha", pequeno, className, type = "button", icone: Icone, carregando, children, onClick, ...p }: BotaoProps) {
   return (
-    <button type={type} {...p} className={cx(estiloBotao(tom, pequeno), className)}>
+    <button
+      type={type}
+      {...p}
+      // aria-disabled, e não disabled: o foco do teclado fica no botão enquanto a ação anda
+      aria-disabled={carregando || p["aria-disabled"] || undefined}
+      aria-busy={carregando || undefined}
+      onClick={carregando ? (e) => e.preventDefault() : onClick}
+      className={cx(estiloBotao(tom, pequeno), "relative", className)}
+    >
       {Icone && <Icone aria-hidden className="size-4 shrink-0" />}
       {children}
+      {carregando && (
+        <>
+          <span aria-hidden className={cx("giro-caixa absolute inset-0 grid place-items-center", corDoGiro[tom])}>
+            <Giro />
+          </span>
+          <span className="sr-only"> (aguarde)</span>
+        </>
+      )}
     </button>
   );
 }
+const corDoGiro = { cheio: "text-papel", linha: "text-carvao", texto: "text-carvao", erro: "text-erro" } as const;
+
+/** Anel que gira: o progresso de quem não sabe quanto falta */
+function Giro() {
+  return (
+    <svg viewBox="0 0 24 24" className="giro size-[18px]" fill="none" aria-hidden>
+      <circle cx="12" cy="12" r="9" stroke="currentColor" strokeOpacity="0.25" strokeWidth="2.5" />
+      <path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 export function estiloBotao(tom: BotaoProps["tom"] = "linha", pequeno = false) {
   return cx(
     "inline-flex items-center justify-center gap-2 rounded-full font-medium transition-[background-color,color,box-shadow,transform] duration-150 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45 disabled:active:scale-100",
+    // em andamento: o texto some sem sair do lugar e o botão não reage ao mouse
+    "aria-busy:cursor-wait aria-busy:text-transparent aria-busy:hover:text-transparent aria-busy:active:scale-100",
     pequeno ? "min-h-9 px-3 text-[13px] pointer-coarse:min-h-11" : "min-h-10 px-4 pointer-coarse:min-h-11",
-    tom === "cheio" && "bg-carvao text-papel shadow-[0_1px_2px_rgb(38_38_38/0.2)] hover:bg-tinta",
-    tom === "linha" && "border border-carvao/80 bg-giz hover:bg-carvao hover:text-papel",
-    tom === "texto" && "rounded-md underline decoration-nevoa underline-offset-4 hover:decoration-carvao px-1 active:scale-100",
-    tom === "erro" && "border border-erro text-erro hover:bg-erro hover:text-papel",
+    tom === "cheio" && "bg-carvao text-papel shadow-[0_1px_2px_rgb(38_38_38/0.2)] hover:bg-tinta aria-busy:hover:bg-carvao",
+    tom === "linha" && "border border-carvao/80 bg-giz hover:bg-carvao hover:text-papel aria-busy:hover:bg-giz",
+    tom === "texto" && "rounded-md underline decoration-nevoa underline-offset-4 hover:decoration-carvao px-1 active:scale-100 aria-busy:decoration-transparent",
+    tom === "erro" && "border border-erro text-erro hover:bg-erro hover:text-papel aria-busy:hover:bg-transparent",
+  );
+}
+
+/**
+ * Botão que só age depois de segurado por um segundo; soltou antes, nada acontece. Serve para ação
+ * de uma pessoa sobre um item (cancelar, estornar, apagar), no lugar de um diálogo de confirmação.
+ * Mouse, toque e teclado (segurar Enter ou Espaço). Leitor de tela, que ativa com um clique só,
+ * confirma ativando duas vezes. Nunca em pagamento.
+ */
+export function Segurar({
+  onConfirma,
+  children,
+  tom = "erro",
+  pequeno,
+  icone: Icone,
+  disabled,
+  carregando,
+  className,
+  tempo = 1000,
+  "aria-label": rotulo,
+}: {
+  onConfirma: () => void;
+  children: ReactNode;
+  tom?: BotaoProps["tom"];
+  pequeno?: boolean;
+  icone?: LucideIcon;
+  disabled?: boolean;
+  carregando?: boolean;
+  className?: string;
+  /** quanto tempo segurar, em milissegundos */
+  tempo?: number;
+  "aria-label"?: string;
+}) {
+  const [segurando, setSegurando] = useState(false);
+  const relogio = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const ativo = useRef(false);
+  const armado = useRef(0);
+  const idDica = useId();
+  useEffect(() => () => clearTimeout(relogio.current), []);
+  const parado = disabled || carregando;
+
+  const comeca = () => {
+    if (parado || ativo.current) return;
+    ativo.current = true;
+    setSegurando(true);
+    relogio.current = setTimeout(() => {
+      ativo.current = false;
+      setSegurando(false);
+      onConfirma();
+    }, tempo);
+  };
+  const solta = () => {
+    if (!ativo.current) return;
+    clearTimeout(relogio.current);
+    ativo.current = false;
+    setSegurando(false);
+    acao().avisar("Segure o botão até a barra encher para confirmar.", "dica");
+  };
+  const tecla = (e: React.KeyboardEvent) => e.key === "Enter" || e.key === " ";
+
+  return (
+    <button
+      type="button"
+      aria-label={rotulo}
+      aria-describedby={idDica}
+      aria-disabled={carregando || undefined}
+      aria-busy={carregando || undefined}
+      disabled={disabled}
+      title="Segure para confirmar"
+      className={cx(estiloBotao(tom, pequeno), "relative touch-none overflow-hidden select-none [-webkit-touch-callout:none]", className)}
+      onPointerDown={(e) => e.button === 0 && comeca()}
+      onPointerUp={solta}
+      onPointerLeave={solta}
+      onPointerCancel={solta}
+      onContextMenu={(e) => e.preventDefault()}
+      onKeyDown={(e) => {
+        if (!tecla(e)) return;
+        // sem o clique que o navegador daria ao apertar: quem decide é o tempo segurado
+        e.preventDefault();
+        if (!e.repeat) comeca();
+      }}
+      onKeyUp={(e) => {
+        if (!tecla(e)) return;
+        e.preventDefault();
+        solta();
+      }}
+      onBlur={solta}
+      onClick={(e) => {
+        // clique de mouse ou toque já passou pelo segurar; detail 0 é o clique do leitor de tela
+        if (e.detail !== 0 || parado) return;
+        if (Date.now() - armado.current < 5000) {
+          armado.current = 0;
+          onConfirma();
+        } else {
+          armado.current = Date.now();
+          acao().avisar("Ative de novo para confirmar.", "dica");
+        }
+      }}
+    >
+      <span
+        aria-hidden
+        className="pointer-events-none absolute inset-0 origin-left bg-current opacity-15"
+        style={{ transform: `scaleX(${segurando ? 1 : 0})`, transition: `transform ${segurando ? tempo : 150}ms ${segurando ? "linear" : "ease-out"}` }}
+      />
+      {Icone && <Icone aria-hidden className="relative size-4 shrink-0" />}
+      <span className="relative">{children}</span>
+      <span id={idDica} className="sr-only">
+        Segure por um segundo para confirmar. Com leitor de tela, ative duas vezes.
+      </span>
+      {carregando && (
+        <span aria-hidden className={cx("giro-caixa absolute inset-0 grid place-items-center", corDoGiro[tom])}>
+          <Giro />
+        </span>
+      )}
+    </button>
+  );
+}
+
+/** Um bloco do esqueleto, com o brilho que passa */
+function Bloco({ className }: { className?: string }) {
+  return <span className={cx("brilho block rounded-md bg-linho", className)} />;
+}
+const LARGURAS = ["w-[62%]", "w-[48%]", "w-[70%]", "w-[40%]", "w-[56%]", "w-[66%]"];
+/**
+ * No lugar do "Carregando…": a forma do que vem, com um brilho que passa. Quando o dado chega,
+ * a tela troca o esqueleto pelo conteúdo com a classe "revela".
+ */
+export function Esqueleto({ linhas = 4, numeros = 0, cartao = true }: { linhas?: number; numeros?: number; cartao?: boolean }) {
+  return (
+    <div role="status" className="space-y-6">
+      <span className="sr-only">Buscando os dados…</span>
+      {numeros > 0 && (
+        <div aria-hidden className="grid grid-cols-2 gap-x-4 gap-y-6 rounded-[var(--radius-painel)] bg-giz px-5 py-5 shadow-[var(--shadow-suave)] sm:px-7 md:grid-cols-4">
+          {Array.from({ length: numeros }, (_, i) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: blocos fixos, sem dado
+            <div key={i}>
+              <Bloco className="h-7 w-24 sm:h-9" />
+              <Bloco className="mt-2 h-3 w-28 max-w-full" />
+            </div>
+          ))}
+        </div>
+      )}
+      <div aria-hidden className={cx("space-y-5", cartao && "rounded-[var(--radius-cartao)] bg-giz p-5 shadow-[var(--shadow-suave)]")}>
+        {Array.from({ length: linhas }, (_, i) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: blocos fixos, sem dado
+          <div key={i} className="flex items-center justify-between gap-4">
+            <div className="min-w-0 flex-1 space-y-2">
+              <Bloco className={cx("h-4", LARGURAS[i % LARGURAS.length])} />
+              <Bloco className="h-3 w-[34%]" />
+            </div>
+            <Bloco className="h-4 w-16 shrink-0" />
+          </div>
+        ))}
+      </div>
+    </div>
   );
 }
 
@@ -189,8 +379,46 @@ export function Nota({ tom = "neutro", children }: { tom?: Tom; children: ReactN
 }
 
 export function Abas<T extends string>({ itens, atual, onMuda }: { itens: { id: T; nome: string; n?: number }[]; atual: T; onMuda: (t: T) => void }) {
+  const lista = useRef<HTMLDivElement>(null);
+  const marca = useRef<HTMLSpanElement>(null);
+  const antes = useRef<{ x: number; w: number } | null>(null);
+  // o marcador desliza até a aba escolhida: só transform, medido depois de desenhar
+  useLayoutEffect(() => {
+    const l = lista.current;
+    const m = marca.current;
+    if (!l || !m) return;
+    const posiciona = () => {
+      const b = l.querySelector<HTMLElement>('[aria-selected="true"]');
+      if (!b) return null;
+      m.style.width = `${b.offsetWidth}px`;
+      m.style.height = `${b.offsetHeight}px`;
+      m.style.transform = `translate(${b.offsetLeft}px, ${b.offsetTop}px)`;
+      l.dataset.marca = "";
+      return { x: b.offsetLeft, y: b.offsetTop, w: b.offsetWidth };
+    };
+    const agora = posiciona();
+    const de = antes.current;
+    antes.current = agora;
+    if (agora && de && de.x !== agora.x && agora.w && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      m.animate([{ transform: `translate(${de.x}px, ${agora.y}px) scaleX(${de.w / agora.w})` }, { transform: `translate(${agora.x}px, ${agora.y}px)` }], {
+        duration: 220,
+        easing: "cubic-bezier(0.16, 1, 0.3, 1)",
+      });
+    }
+    // fonte que chega ou tela que muda de largura: reposiciona sem animar
+    const ro = new ResizeObserver(() => {
+      antes.current = posiciona();
+    });
+    ro.observe(l);
+    return () => ro.disconnect();
+  });
   return (
-    <div className="mb-5 flex w-fit max-w-full gap-1 overflow-x-auto overflow-y-hidden rounded-full bg-linho p-1" role="tablist">
+    <div ref={lista} className="group relative mb-5 flex w-fit max-w-full gap-1 overflow-x-auto overflow-y-hidden rounded-full bg-linho p-1" role="tablist">
+      <span
+        ref={marca}
+        aria-hidden
+        className="pointer-events-none absolute top-0 left-0 origin-top-left rounded-full bg-carvao opacity-0 shadow-[0_1px_2px_rgb(38_38_38/0.25)] group-data-[marca]:opacity-100"
+      />
       {itens.map((i) => (
         <button
           key={i.id}
@@ -199,8 +427,11 @@ export function Abas<T extends string>({ itens, atual, onMuda }: { itens: { id: 
           aria-selected={i.id === atual}
           onClick={() => onMuda(i.id)}
           className={cx(
-            "min-h-10 whitespace-nowrap rounded-full px-4 transition-colors duration-150 pointer-coarse:min-h-11",
-            i.id === atual ? "bg-carvao font-semibold text-papel shadow-[0_1px_2px_rgb(38_38_38/0.25)]" : "text-cinza hover:bg-papel hover:text-carvao",
+            "relative min-h-10 whitespace-nowrap rounded-full px-4 transition-colors duration-150 pointer-coarse:min-h-11",
+            // antes de medir (página vinda do servidor), a própria aba faz o papel do marcador
+            i.id === atual
+              ? "bg-carvao font-semibold text-papel shadow-[0_1px_2px_rgb(38_38_38/0.25)] group-data-[marca]:bg-transparent group-data-[marca]:shadow-none"
+              : "text-cinza hover:bg-papel hover:text-carvao",
           )}
         >
           {i.nome}
@@ -209,6 +440,40 @@ export function Abas<T extends string>({ itens, atual, onMuda }: { itens: { id: 
       ))}
     </div>
   );
+}
+
+/** O último toque na tela: a camada que abre logo depois nasce dali */
+let toque: { x: number; y: number; t: number } | null = null;
+let ouvindo = false;
+function ouvirToques() {
+  if (ouvindo || typeof document === "undefined") return;
+  ouvindo = true;
+  document.addEventListener("pointerdown", (e) => (toque = { x: e.clientX, y: e.clientY, t: performance.now() }), { capture: true, passive: true });
+}
+/** De onde a camada nasce: o toque recente ou, pelo teclado, o meio de quem tem o foco */
+function pontoDeOrigem(): { x: number; y: number } | null {
+  if (toque && performance.now() - toque.t < 1000) return toque;
+  const f = document.activeElement;
+  if (!(f instanceof HTMLElement) || f === document.body) return null;
+  const r = f.getBoundingClientRect();
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+}
+function nascerDe(el: HTMLElement, p: { x: number; y: number } | null) {
+  const r = el.getBoundingClientRect();
+  el.style.transformOrigin = p ? `${Math.round(p.x - r.left)}px ${Math.round(p.y - r.top)}px` : "";
+}
+/** Abre o diálogo crescendo a partir do botão que o chamou */
+function abrirDialogo(d: HTMLDialogElement) {
+  const p = pontoDeOrigem();
+  d.showModal();
+  nascerDe(d, p);
+}
+/** Para camada que não é diálogo (o menu do celular): nasce do botão que a abriu */
+export function useNasce(ref: React.RefObject<HTMLElement | null>, aberto: boolean) {
+  useEffect(ouvirToques, []);
+  useLayoutEffect(() => {
+    if (aberto && ref.current) nascerDe(ref.current, pontoDeOrigem());
+  }, [aberto, ref]);
 }
 
 export function Gaveta({
@@ -230,10 +495,11 @@ export function Gaveta({
 }) {
   const r = useRef<HTMLDialogElement>(null);
   const id = useId();
+  useEffect(ouvirToques, []);
   useEffect(() => {
     const d = r.current;
     if (!d) return;
-    if (aberta && !d.open) d.showModal();
+    if (aberta && !d.open) abrirDialogo(d);
     if (!aberta && d.open) d.close();
   }, [aberta]);
   return (
@@ -281,10 +547,11 @@ export function Gaveta({
 export function Confirmar({ aberta, titulo, texto, sim, onSim, onNao }: { aberta: boolean; titulo: string; texto: ReactNode; sim: string; onSim: () => void; onNao: () => void }) {
   const r = useRef<HTMLDialogElement>(null);
   const idTitulo = useId();
+  useEffect(ouvirToques, []);
   useEffect(() => {
     const d = r.current;
     if (!d) return;
-    if (aberta && !d.open) d.showModal();
+    if (aberta && !d.open) abrirDialogo(d);
     if (!aberta && d.open) d.close();
   }, [aberta]);
   return (

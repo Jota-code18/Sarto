@@ -39,7 +39,7 @@ interface Estado {
   sessao: Sessao | null;
   /** e-mail de quem entrou por último neste navegador: outra pessoa entrando não herda a cópia */
   dono: string | null;
-  aviso: { texto: string; tom: "ok" | "erro"; n: number } | null;
+  aviso: { texto: string; tom: "ok" | "erro" | "dica"; n: number } | null;
   banco: EstadoBanco;
   /** até quando esta cópia está em dia com o banco; a próxima leitura pede só o que veio depois */
   marca: string | null;
@@ -52,7 +52,8 @@ interface Estado {
   setPerfil: (p: Perfil) => void;
   setUsuario: (id: string) => void;
   setSessao: (s: Sessao | null) => void;
-  avisar: (texto: string, tom?: "ok" | "erro") => void;
+  /** dica: orientação de uso, sem ser sucesso nem erro */
+  avisar: (texto: string, tom?: "ok" | "erro" | "dica") => void;
   registrar: (area: string, texto: string) => void;
   feito: () => Feito;
   apagarTudo: () => void;

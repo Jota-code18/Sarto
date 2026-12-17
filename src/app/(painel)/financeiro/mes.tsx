@@ -2,7 +2,7 @@
 import { Check, ChevronLeft, ChevronRight, Plus, Repeat, Undo2, X } from "lucide-react";
 import { useCallback, useEffect, useId, useState } from "react";
 import { useRascunho } from "@/componentes/rascunho";
-import { Abas, Botao, Cartao, Confirmar, Escolha, Gaveta, Nota, Numero, Numeros, Selo, Tabela, Vazio } from "@/componentes/ui";
+import { Abas, Botao, Cartao, Escolha, Esqueleto, Gaveta, Nota, Numero, Numeros, Segurar, Selo, Tabela, Vazio } from "@/componentes/ui";
 import { br, brComp, brCompLongo, brCurto, competencia, hoje, maisComp } from "@/lib/datas";
 import { reais } from "@/lib/fin/dinheiro";
 import type { PainelMes } from "@/lib/fin/painel";
@@ -74,7 +74,6 @@ export function MesNovo() {
   const [ed, setEd] = useState<NovaConta | null>(null);
   const [salvas, setSalvas] = useState<NovaConta[]>([]);
   const [pg, setPg] = useState<EmPagamento | null>(null);
-  const [estorno, setEstorno] = useState<{ id: string; descricao: string } | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const [erroGaveta, setErroGaveta] = useState("");
   const avisoRascunho = useRascunho("fin-conta", ed, setEd, salvas);
@@ -109,7 +108,7 @@ export function MesNovo() {
   }
 
   if (erro && !p) return <Nota tom="erro">{erro}</Nota>;
-  if (!p) return <p className="text-cinza">Carregando…</p>;
+  if (!p) return <Esqueleto numeros={4} linhas={4} />;
 
   const areaInicial = p.areas[0];
   const novaConta = (fixa: boolean) => {
@@ -168,16 +167,16 @@ export function MesNovo() {
             </Botao>
           )}
           {p.aprova.includes(t.area) && (
-            <Botao
+            <Segurar
               pequeno
               tom="texto"
               icone={X}
               aria-label={`Cancelar ${t.descricao}`}
               disabled={ocupado}
-              onClick={() => void enviar({ acao: "cancelar", id: t.id }, "Conta cancelada", (m) => avisar(m, "erro"))}
+              onConfirma={() => void enviar({ acao: "cancelar", id: t.id }, "Conta cancelada", (m) => avisar(m, "erro"))}
             >
               Cancelar
-            </Botao>
+            </Segurar>
           )}
         </div>
       </li>
@@ -246,7 +245,7 @@ export function MesNovo() {
   );
 
   return (
-    <div className="space-y-6">
+    <div className="revela space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-1">
           <Botao tom="texto" icone={ChevronLeft} aria-label="Mês anterior" onClick={() => setMes(maisComp(mes, -1))} />
@@ -371,9 +370,16 @@ export function MesNovo() {
                       <td>{nomeConta(l.contaId)}</td>
                       <td className={`text-right ${l.valor < 0 ? "text-erro" : "text-ok"}`}>{dinheiro(l.valor)}</td>
                       <td className="text-right">
-                        <Botao pequeno tom="texto" icone={Undo2} aria-label={`Estornar ${l.descricao}`} onClick={() => setEstorno({ id: l.eventoId, descricao: l.descricao })}>
+                        <Segurar
+                          pequeno
+                          tom="texto"
+                          icone={Undo2}
+                          aria-label={`Estornar ${l.descricao || "o lançamento"}`}
+                          disabled={ocupado}
+                          onConfirma={() => void enviar({ acao: "estornar", eventoId: l.eventoId }, "Lançamento estornado", (m) => avisar(m, "erro"))}
+                        >
                           Estornar
-                        </Botao>
+                        </Segurar>
                       </td>
                     </tr>
                   ))}
@@ -466,8 +472,8 @@ export function MesNovo() {
         sub={ed?.fixa ? "Aprovada uma vez aqui: cada vez nasce aprovada no mês dela." : undefined}
         onFecha={() => setEd(null)}
         rodape={
-          <Botao tom="cheio" disabled={ocupado} onClick={() => void salvarConta()}>
-            {ocupado ? "Salvando…" : "Salvar"}
+          <Botao tom="cheio" carregando={ocupado} onClick={() => void salvarConta()}>
+            Salvar
           </Botao>
         }
       >
@@ -613,8 +619,8 @@ export function MesNovo() {
         sub={pg ? `${pg.t.descricao} · ${dinheiro(pg.t.valor)}` : undefined}
         onFecha={() => setPg(null)}
         rodape={
-          <Botao tom="cheio" disabled={ocupado || !pg?.contaId} onClick={() => void pagar()}>
-            {ocupado ? "Gravando…" : `${pg?.t.lado === "receber" ? "Receber" : "Pagar"} ${dinheiro(totalPg)}`}
+          <Botao tom="cheio" carregando={ocupado} disabled={!pg?.contaId} onClick={() => void pagar()}>
+            {`${pg?.t.lado === "receber" ? "Receber" : "Pagar"} ${dinheiro(totalPg)}`}
           </Botao>
         }
       >
@@ -666,19 +672,6 @@ export function MesNovo() {
           </div>
         )}
       </Gaveta>
-
-      <Confirmar
-        aberta={!!estorno}
-        titulo="Estornar lançamento"
-        texto={`${estorno?.descricao || "O lançamento"} volta como estava antes, e a conta volta para em aberto. O livro guarda os dois: o lançamento e o estorno.`}
-        sim="Estornar"
-        onNao={() => setEstorno(null)}
-        onSim={() => {
-          const e = estorno;
-          setEstorno(null);
-          if (e) void enviar({ acao: "estornar", eventoId: e.id }, "Lançamento estornado", (m) => avisar(m, "erro"));
-        }}
-      />
     </div>
   );
 }

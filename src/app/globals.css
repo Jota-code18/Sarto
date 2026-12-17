@@ -303,8 +303,10 @@ label:has(> input[type="file"]) {
     width: min(1040px, calc(100vw - 20px));
   }
 }
+/* gaveta, caixa e menu nascem de onde foi o clique (transform-origin posto pela tela; sem clique, da borda) */
 .gaveta[open] {
-  animation: entra 0.32s var(--ease-saida);
+  transform-origin: 100% 50%;
+  animation: nasce 0.24s var(--ease-saida);
 }
 .gaveta.larga {
   width: min(1040px, 100vw);
@@ -319,12 +321,15 @@ label:has(> input[type="file"]) {
   box-shadow: var(--shadow-flutua);
 }
 .caixa[open] {
-  animation: surge 0.28s var(--ease-saida);
+  animation: nasce 0.22s var(--ease-saida);
 }
-@keyframes entra {
+.nasce {
+  animation: nasce 0.22s var(--ease-saida);
+}
+@keyframes nasce {
   from {
-    transform: translateX(32px);
-    opacity: 0.6;
+    transform: scale(0.94);
+    opacity: 0;
   }
 }
 @keyframes surge {
@@ -333,11 +338,56 @@ label:has(> input[type="file"]) {
     opacity: 0;
   }
 }
+
+/* botão em andamento: o anel entra e gira */
+.giro-caixa {
+  animation: surge 0.2s var(--ease-saida);
+}
+.giro {
+  animation: girar 0.8s linear infinite;
+}
+@keyframes girar {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* esqueleto: um brilho passa por cima, só com transform */
+.brilho {
+  position: relative;
+  overflow: hidden;
+}
+.brilho::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, rgb(253 253 252 / 0.7), transparent);
+  animation: brilho 1.4s ease-in-out infinite;
+}
+@keyframes brilho {
+  to {
+    transform: translateX(100%);
+  }
+}
+/* o conteúdo que chega no lugar do esqueleto */
+.revela {
+  animation: revela 0.24s var(--ease-saida);
+}
+@keyframes revela {
+  from {
+    transform: translateY(4px);
+    opacity: 0;
+  }
+}
 dialog::backdrop {
   backdrop-filter: blur(2px);
 }
+/* sem movimento: só a troca de estado (o brilho do esqueleto e o anel param, o marcador da aba pula) */
 @media (prefers-reduced-motion: reduce) {
-  * {
+  *,
+  *::before,
+  *::after {
     animation: none !important;
     transition: none !important;
   }
