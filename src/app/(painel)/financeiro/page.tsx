@@ -73,9 +73,10 @@ import { dividirPrimeiroAluguel, PRIMEIRO_ALUGUEL, repassesDoPrimeiro } from "@/
 import { acao, useSarto } from "@/lib/store";
 import type { ContaPagar, Frequencia, Lancamento, Secao } from "@/lib/tipos";
 import { AbaCaixa, AbaDre, AbaResultado } from "./caixa";
+import { MesNovo } from "./mes";
 import { PlanoDeContas } from "./plano";
 
-type Aba = "contas" | "caixa" | "resultado" | "dre" | "plano" | "vinculos";
+type Aba = "contas" | "caixa" | "resultado" | "dre" | "plano" | "vinculos" | "novo";
 type Filtro = "abertas" | "pagar" | "receber" | "vencidas" | "pagas" | "mes" | "descontar";
 /**
  * a conta em edição; o resto só existe na tela: jaPago e pagoNoDia viram baixa (ou correção da
@@ -1228,9 +1229,11 @@ export default function Financeiro() {
           { id: "dre", nome: "DRE" },
           { id: "plano", nome: "Plano de contas" },
           { id: "vinculos", nome: "Corretores e vendas" },
+          { id: "novo", nome: "Mês (novo)" },
         ]}
       />
       {aba === "contas" && tabelaContas()}
+      {aba === "novo" && <MesNovo />}
       {aba === "resultado" && <AbaResultado lancamentos={lanSecao} contas={contas} comp={comp} />}
       {aba === "dre" && <AbaDre comp={comp} />}
       {aba === "plano" && (

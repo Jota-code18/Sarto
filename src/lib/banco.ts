@@ -1,4 +1,7 @@
 import { type AtividadeNova, type Atividade, type Mudancas, type Op, type Registro, ultimaVersao } from "./sincronia";
+import * as linha from "./fin/linhas";
+import type { Livro } from "./fin/painel";
+import type { Compromisso, Conta, Evento, Titulo } from "./fin/tipos";
 import type { DadosSenha, DonoSenha, SenhaItem, TipoSenha } from "./senhas";
 
 /**
@@ -137,3 +140,65 @@ export async function nomeDaSenha(id: string): Promise<string | null> {
   const l = (await (await pedir(`/rest/v1/senhas?select=nome&id=eq.${encodeURIComponent(id)}`)).json()) as { nome: string }[];
   return l[0]?.nome ?? null;
 }
+
+/**
+ * Financeiro novo (migrações 0018 e 0019). O livro só recebe pela função fin_lancar e o título nasce
+ * inteiro por fin_gravar_titulo; as regras de lançamento rodam antes, em src/lib/fin.
+ */
+async function lerTodas<T>(caminho: string): Promise<T[]> {
+  const todas: T[] = [];
+  for (let de = 0; ; de += PAGINA) {
+    const pg = (await (await pedir(`${caminho}&limit=${PAGINA}&offset=${de}`)).json()) as T[];
+    todas.push(...pg);
+    if (pg.length < PAGINA) return todas;
+  }
+}
+
+export async function lerLivro(): Promise<Livro> {
+  const [contas, titulos, eventos, compromissos, fechamento] = await Promise.all([
+    lerTodas<linha.LinhaConta>("/rest/v1/fin_contas?select=id,nome,natureza,grupo,tipo,pai,codigo_contabil,ativa&order=id"),
+    lerTodas<linha.LinhaTitulo>(
+      "/rest/v1/fin_titulos?select=id,lado,descricao,area,quem_id,quem_nome,valor,vencimento,competencia,situacao,compromisso_id,vez,aprovado_em,aprovado_por,documento,obs,fin_titulo_partes(conta_id,valor)&order=id",
+    ),
+    lerTodas<linha.LinhaEvento>("/rest/v1/fin_eventos?select=id,tipo,data,competencia,referente,descricao,area,titulo_id,estorna,chave,por,fin_partidas(conta_id,valor)&order=id"),
+    lerTodas<linha.LinhaCompromisso>("/rest/v1/fin_compromissos?select=*&order=id"),
+    pedir("/rest/v1/fin_fechamento?select=ate").then((r) => r.json() as Promise<{ ate: string }[]>),
+  ]);
+  return {
+    contas: contas.map(linha.conta),
+    titulos: titulos.map(linha.titulo),
+    eventos: eventos.map(linha.evento),
+    compromissos: compromissos.map(linha.compromisso),
+    ...(fechamento[0] ? { fechadoAte: fechamento[0].ate.slice(0, 7) } : {}),
+  };
+}
+
+/** O plano padrão entra uma vez; a conta que já existe (renomeada ou desativada pela Sarto) fica como está */
+export async function garantirContas(contas: Conta[]) {
+  if (!contas.length) return;
+  await pedir("/rest/v1/fin_contas?on_conflict=id", {
+    method: "POST",
+    headers: { ...json, Prefer: "resolution=ignore-duplicates,return=minimal" },
+    body: JSON.stringify(contas.map(linha.linhaConta)),
+  });
+}
+
+/** Devolve o id gravado, ou null quando a vez do compromisso já era um título */
+export const gravarTitulo = (t: Titulo, por: string) => rpc<string | null>("fin_gravar_titulo", { p_titulo: { ...t, por } });
+export const lancar = (e: Evento) => rpc<string>("fin_lancar", { p_evento: e });
+
+export async function gravarCompromisso(c: Compromisso, por: string) {
+  await pedir("/rest/v1/fin_compromissos", { method: "POST", headers: { ...json, Prefer: "return=minimal" }, body: JSON.stringify(linha.linhaCompromisso(c, por)) });
+}
+
+/** Muda um título em aberto; devolve se achou. Título pago não muda: o banco recusa (estorne a baixa). */
+async function mudarTituloAberto(id: string, filtro: string, campos: Record<string, unknown>): Promise<boolean> {
+  const r = await pedir(`/rest/v1/fin_titulos?id=eq.${encodeURIComponent(id)}&situacao=eq.aberto${filtro}`, {
+    method: "PATCH",
+    headers: { ...json, Prefer: "return=representation" },
+    body: JSON.stringify(campos),
+  });
+  return ((await r.json()) as unknown[]).length > 0;
+}
+export const aprovarTitulo = (id: string, por: string) => mudarTituloAberto(id, "&aprovado_em=is.null", { aprovado_em: new Date().toISOString(), aprovado_por: por });
+export const cancelarTitulo = (id: string) => mudarTituloAberto(id, "", { situacao: "cancelado" });

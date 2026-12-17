@@ -68,6 +68,7 @@ beforeAll(async () => {
     "0016_senhas_tipo_dono_login.sql",
     "0017_notas_fiscais.sql",
     "0018_livro_financeiro.sql",
+    "0019_titulo_inteiro.sql",
   ])
     await db.exec(readFileSync(`supabase/migrations/${m}`, "utf8"));
   for (const id of [SOCIO, LOCACAO, CORRETOR, INATIVO, SEM_CONVITE]) await db.exec(`insert into auth.users values ('${id}')`);
@@ -487,5 +488,39 @@ describe("livro do financeiro (0018)", () => {
       expect(areas, perfil).toEqual(areasVisiveis(perfil, [...acessos]));
     }
     for (const q of [INATIVO, SEM_CONVITE]) expect(await como(q, "select public.fin_areas() as areas")).toEqual([{ areas: [] }]);
+  });
+  it("o título nasce inteiro numa transação; a vez de um compromisso não entra duas vezes (0019)", async () => {
+    const gravar = (t: Record<string, unknown>) => servidor<{ id: string | null }>(`select public.fin_gravar_titulo('${JSON.stringify(t)}'::jsonb) as id`);
+    const t = {
+      id: "nt1",
+      lado: "pagar",
+      descricao: "Sistema",
+      area: "administrativo",
+      quem: { id: "p1", nome: "Fornecedor" },
+      valor: 2000,
+      partes: [{ contaId: "sistemas", valor: 2000 }],
+      vencimento: "2026-12-15",
+      competencia: "2026-12",
+      aprovado: { em: "2026-12-01T10:00:00Z", por: "S" },
+      vinculos: [{ tipo: "pessoa", id: "p1" }],
+      por: "S",
+    };
+    expect(await gravar(t)).toEqual([{ id: "nt1" }]);
+    expect(await servidor("select quem_nome, competencia::text, aprovado_por from public.fin_titulos where id = 'nt1'")).toEqual([
+      { quem_nome: "Fornecedor", competencia: "2026-12-01", aprovado_por: "S" },
+    ]);
+    expect(await servidor("select tipo, ref_id from public.fin_vinculos where titulo_id = 'nt1'")).toEqual([{ tipo: "pessoa", ref_id: "p1" }]);
+    // partes que não somam o valor: nada entra
+    await expect(gravar({ ...t, id: "nt2", partes: [{ contaId: "sistemas", valor: 1500 }] })).rejects.toThrow(/somam 1500/);
+    expect(await servidor("select count(*)::int as n from public.fin_titulos where id = 'nt2'")).toEqual([{ n: 0 }]);
+    // a mesma vez de um compromisso, gravada de novo, não duplica
+    await servidor(
+      `insert into public.fin_compromissos (id, lado, descricao, area, conta_id, valor, freq, inicio) values ('cp1', 'pagar', 'Sistema', 'administrativo', 'sistemas', 2000, 'mensal', '2026-12-15')`,
+    );
+    const vez = { ...t, id: "cp1.1", compromissoId: "cp1", vez: 1, vinculos: [] };
+    expect(await gravar(vez)).toEqual([{ id: "cp1.1" }]);
+    expect(await gravar({ ...vez, id: "outro-id" })).toEqual([{ id: null }]);
+    expect(await servidor("select count(*)::int as n from public.fin_titulos where compromisso_id = 'cp1'")).toEqual([{ n: 1 }]);
+    await expect(como(SOCIO, `select public.fin_gravar_titulo('${JSON.stringify({ ...t, id: "nt3" })}'::jsonb)`)).rejects.toThrow(/permission denied/);
   });
 });
