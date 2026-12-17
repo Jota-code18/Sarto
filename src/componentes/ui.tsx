@@ -828,7 +828,11 @@ export function Barras({ dados, vazio = "Sem dados ainda." }: { dados: Barra[]; 
             <span className="tabular-nums font-medium">{d.rotulo ?? d.valor}</span>
           </div>
           <div className="h-2 overflow-hidden rounded-full bg-linha">
-            <div className="h-full rounded-full bg-carvao" style={{ width: `${Math.max(d.valor > 0 ? 1.5 : 0, (d.valor / max) * 100)}%` }} />
+            {/* a barra muda de tamanho só com transform: trocar o filtro faz ela crescer ou encolher, sem piscar */}
+            <div
+              className="h-full w-full origin-left rounded-full bg-carvao transition-transform duration-[250ms] ease-[var(--ease-saida)]"
+              style={{ transform: `scaleX(${Math.max(d.valor > 0 ? 0.015 : 0, d.valor / max)})` }}
+            />
           </div>
         </li>
       ))}
@@ -848,8 +852,11 @@ export function Colunas({ dados, formato }: { dados: { nome: string; valor: numb
           </span>
           <div className="flex h-28 w-full items-end justify-center border-b border-carvao">
             <div
-              className={cx("w-full max-w-9 rounded-t-[4px] group-hover:bg-carvao", i === dados.length - 1 ? "bg-carvao" : "bg-nevoa")}
-              style={{ height: `${Math.max(d.valor > 0 ? 2 : 0, (d.valor / max) * 100)}%` }}
+              className={cx(
+                "h-full w-full max-w-9 origin-bottom rounded-t-[4px] transition-transform duration-[250ms] ease-[var(--ease-saida)] group-hover:bg-carvao",
+                i === dados.length - 1 ? "bg-carvao" : "bg-nevoa",
+              )}
+              style={{ transform: `scaleY(${Math.max(d.valor > 0 ? 0.02 : 0, d.valor / max)})` }}
             />
           </div>
           <span className="mt-1 text-[11px] text-cinza">{d.nome}</span>
