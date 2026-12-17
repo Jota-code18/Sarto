@@ -159,6 +159,13 @@ export function PainelVendas({ fase }: { fase: "pos" | "contrato" }) {
     if (ed?.id === v.id) setEd({ ...ed, ...onde, desde: n.desde, avisos: n.avisos });
     registrar(emContrato(v) ? "Contrato de venda" : "Pós-captação", `${v.imovel} foi para ${nome.toLowerCase()}`);
   };
+  /** desfazer a mudança de coluna: o card volta inteiro, sem o aviso "foi para" que a mudança criou */
+  const voltar = (v: Venda) => {
+    salvar("vendas", v);
+    if (ed?.id === v.id) setEd(v);
+    const col = emContrato(v) ? v.colunaContrato : v.coluna;
+    registrar(emContrato(v) ? "Contrato de venda" : "Pós-captação", `desfez: ${v.imovel} voltou para ${(doQuadro(v).find((c) => c.id === col)?.nome ?? "").toLowerCase()}`);
+  };
 
   /** Proposta aceita: o card sai da pós-captação e entra no funil de contrato de venda */
   const fecharVenda = () => {
@@ -288,6 +295,7 @@ export function PainelVendas({ fase }: { fase: "pos" | "contrato" }) {
         coluna={colunaDe}
         rotulo={(v) => `${v.imovel}, ${nomeColuna(v)}`}
         onMover={mover}
+        onVoltar={voltar}
         onAbrir={(v) => {
           setEd(v);
           setAba("etapas");

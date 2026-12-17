@@ -28,6 +28,73 @@
   --ease-saida: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
+/*
+ * Modo escuro: escolhido no menu, guardado neste aparelho (cookie "sarto-tema") e posto no <html> pelo
+ * servidor, então a página já abre no tema certo. Só os tokens mudam; as telas não sabem do tema.
+ * "carvao" continua sendo a cor do texto e da ação principal, e "papel" a do fundo. Só na tela:
+ * a impressão sai sempre clara.
+ */
+@media screen {
+  :root[data-tema="escuro"] {
+    color-scheme: dark;
+    --color-carvao: #ececea;
+    --color-tinta: #ffffff;
+    --color-tecido: #d6d6d2;
+    --color-papel: #161615;
+    --color-linho: #262624;
+    --color-linha: #3b3b38;
+    --color-giz: #1f1f1d;
+    --color-cinza: #a8a8a3;
+    --color-nevoa: #6f6f6b;
+    --color-ok: #8fd1ad;
+    --color-okf: #1c3328;
+    --color-alerta: #e6bd6a;
+    --color-alertaf: #3a2f15;
+    --color-erro: #f19a8f;
+    --color-errof: #3f201c;
+    --shadow-suave: 0 1px 2px rgb(0 0 0 / 0.4), 0 6px 20px -10px rgb(0 0 0 / 0.6);
+    --shadow-flutua: 0 2px 6px rgb(0 0 0 / 0.4), 0 24px 48px -16px rgb(0 0 0 / 0.7);
+  }
+  /* as faixas escuras (menu, topo da gaveta, aviso, tela de entrada) seguem escuras, um tom abaixo do fundo */
+  :root[data-tema="escuro"] .escuro {
+    --color-carvao: #0d0d0c;
+    --color-tinta: #000000;
+    --color-tecido: #2a2a28;
+    --color-papel: #ececea;
+    --color-linho: #1d1d1b;
+    --color-linha: #333331;
+    --color-giz: #161615;
+    --color-cinza: #a8a8a3;
+    --color-nevoa: #8d8d88;
+    --color-erro: #b3392e;
+  }
+  /* a folha de documento é papel de verdade: clara também no modo escuro */
+  :root[data-tema="escuro"] .folha {
+    color-scheme: light;
+    --color-carvao: #262626;
+    --color-tinta: #1c1c1b;
+    --color-tecido: #303030;
+    --color-papel: #f5f5f4;
+    --color-linho: #e9e9e7;
+    --color-linha: #d3d3cf;
+    --color-giz: #fdfdfc;
+    --color-cinza: #656562;
+    --color-nevoa: #a8a8a4;
+    --color-ok: #2c664b;
+    --color-okf: #e3ece6;
+    --color-alerta: #8a5a00;
+    --color-alertaf: #f4ead4;
+    --color-erro: #9c2f26;
+    --color-errof: #f5e3e0;
+    color: var(--color-carvao);
+  }
+}
+/* a troca de tema é um cruzamento curto, só de opacidade */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 0.2s;
+}
+
 @layer base {
   html {
     background: var(--color-papel);
