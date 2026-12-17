@@ -218,11 +218,17 @@ export function aoMudarEmOutraAba(fazer: () => void) {
 }
 /** o que a cópia guarda: o resto (sessão, aviso, estado do banco) nasce de novo a cada abertura */
 type Guardado = Pick<Estado, "dados" | "regras" | "perfil" | "usuarioId" | "marca" | "dono">;
-const guarda: PersistStorage<Guardado> = copiaLocal<StorageValue<Guardado>>(loja, () => (typeof localStorage === "undefined" ? null : localStorage), {
+const copia = copiaLocal<StorageValue<Guardado>>(loja, () => (typeof localStorage === "undefined" ? null : localStorage), {
   // avisa quando o navegador fica sem espaço, em vez de derrubar a tela
   semEspaco: () => setTimeout(() => useSarto.getState().avisar("Sem espaço neste navegador: a última mudança não foi salva aqui. Ela segue na fila para o banco.", "erro")),
   gravou: () => canal?.postMessage(1),
 });
+const guarda: PersistStorage<Guardado> = copia;
+// a página vai sumir (recarregar, trocar de endereço, fechar, ir para o fundo): o que falta gravar vai já
+if (typeof window !== "undefined") {
+  window.addEventListener("pagehide", () => copia.salvarAgora());
+  document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && copia.salvarAgora());
+}
 
 export const useSarto = create<Estado>()(
   persist<Estado, [], [], Guardado>(
