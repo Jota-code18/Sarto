@@ -22,6 +22,7 @@ import {
   type LucideIcon,
   Megaphone,
   Menu,
+  Moon,
   Newspaper,
   Plug,
   Radar,
@@ -43,7 +44,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { pendenciasDe } from "@/lib/hoje";
 import { PERFIS } from "@/lib/regras";
 import { acao, enviar, esquecerEsteAparelho, leadsSoAqui, nomeAtual, useSarto } from "@/lib/store";
@@ -188,6 +189,45 @@ function BarraInferior({ menu, onMenu }: { menu: boolean; onMenu: () => void }) 
   );
 }
 
+/** Liga e desliga o modo escuro neste aparelho; a troca é um cruzamento curto (sem ele, com movimento reduzido) */
+function Tema() {
+  const [escuro, setEscuro] = useState(false);
+  useEffect(() => setEscuro(document.documentElement.dataset.tema === "escuro"), []);
+  const trocar = () => {
+    const novo = !escuro;
+    const aplica = () => {
+      if (novo) document.documentElement.dataset.tema = "escuro";
+      else delete document.documentElement.dataset.tema;
+      setEscuro(novo);
+    };
+    const seguro = location.protocol === "https:" ? "; secure" : "";
+    // biome-ignore lint/suspicious/noDocumentCookie: o cookieStore ainda falta em parte dos navegadores; o valor é fixo, sem nada vindo de fora
+    document.cookie = `sarto-tema=${novo ? "escuro" : "claro"}; path=/; max-age=31536000; samesite=lax${seguro}`;
+    if (document.startViewTransition && !matchMedia("(prefers-reduced-motion: reduce)").matches) document.startViewTransition(aplica);
+    else aplica();
+  };
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={escuro}
+      onClick={trocar}
+      className="mt-3 flex min-h-11 w-full items-center gap-2 rounded-xl border border-tecido px-3 text-[13px] text-papel/85 hover:bg-tecido lg:min-h-9"
+    >
+      <Moon size={15} aria-hidden />
+      <span className="flex-1 text-left">Modo escuro</span>
+      <span aria-hidden className={cx("relative h-5 w-9 rounded-full transition-colors duration-200", escuro ? "bg-papel" : "bg-tecido")}>
+        <span
+          className={cx(
+            "absolute top-0.5 left-0.5 size-4 rounded-full transition-transform duration-200 ease-[var(--ease-saida)]",
+            escuro ? "translate-x-4 bg-carvao" : "bg-nevoa",
+          )}
+        />
+      </span>
+    </button>
+  );
+}
+
 function Sair() {
   const [conf, setConf] = useState(false);
   const r = useRef<HTMLFormElement>(null);
@@ -229,6 +269,7 @@ function QuemSou() {
         Entrou como
         <p className="mt-0.5 truncate text-[14px] font-medium text-papel">{sessao.nome}</p>
         <p className="truncate">{PERFIS[sessao.perfil].area}</p>
+        <Tema />
         <Sair />
       </div>
     );
@@ -261,6 +302,7 @@ function QuemSou() {
             ))}
         </select>
       </label>
+      <Tema />
       <Sair />
     </div>
   );
@@ -286,9 +328,30 @@ function Aviso() {
   useEffect(() => {
     if (!a) return;
     setVis(true);
-    const t = setTimeout(() => setVis(false), a.tom === "erro" ? 6500 : 3200);
+    // com Desfazer, o aviso fica mais tempo: dá para ler, pensar e voltar atrás
+    const t = setTimeout(() => setVis(false), a.tom === "erro" || a.desfazer ? 6500 : 3200);
     return () => clearTimeout(t);
   }, [a]);
+  const desfazer = a && vis ? a.desfazer : undefined;
+  const voltar = useCallback(() => {
+    if (!desfazer) return;
+    setVis(false);
+    desfazer();
+    acao().avisar("Desfeito.");
+  }, [desfazer]);
+  // Ctrl+Z (⌘Z no Mac) desfaz enquanto o aviso está na tela, fora de um campo de texto
+  useEffect(() => {
+    if (!desfazer) return;
+    const tecla = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== "z" || e.shiftKey) return;
+      const alvo = e.target as HTMLElement | null;
+      if (alvo?.closest("input, textarea, select, [contenteditable]")) return;
+      e.preventDefault();
+      voltar();
+    };
+    document.addEventListener("keydown", tecla);
+    return () => document.removeEventListener("keydown", tecla);
+  }, [desfazer, voltar]);
   // a gaveta aberta fica na camada de cima da página: o aviso entra nessa camada depois dela, por cima
   useEffect(() => {
     const el = r.current;
@@ -305,9 +368,31 @@ function Aviso() {
     >
       {a && vis && (
         <div className="flex justify-center px-4">
-          <div className={cx("flex items-center gap-2 rounded-full px-5 py-2.5 text-papel shadow-[var(--shadow-flutua)]", a.tom === "erro" ? "bg-erro" : "bg-carvao")}>
-            {a.tom === "erro" ? <TriangleAlert size={16} aria-hidden /> : a.tom === "dica" ? <Info size={16} aria-hidden /> : <Check size={16} aria-hidden />}
-            {a.texto}
+          <div
+            className={cx(
+              "escuro revela flex max-w-full items-center gap-2 rounded-full py-2.5 pl-5 text-papel shadow-[var(--shadow-flutua)]",
+              a.tom === "erro" ? "bg-erro" : "bg-carvao",
+              desfazer ? "pr-1.5" : "pr-5",
+            )}
+          >
+            {a.tom === "erro" ? (
+              <TriangleAlert size={16} aria-hidden className="shrink-0" />
+            ) : a.tom === "dica" ? (
+              <Info size={16} aria-hidden className="shrink-0" />
+            ) : (
+              <Check size={16} aria-hidden className="shrink-0" />
+            )}
+            <span className="min-w-0">{a.texto}</span>
+            {desfazer && (
+              <button
+                type="button"
+                onClick={voltar}
+                title="Ctrl+Z"
+                className="pointer-events-auto -my-1.5 ml-1 min-h-11 shrink-0 rounded-full px-4 font-semibold underline decoration-nevoa underline-offset-4 hover:bg-tecido"
+              >
+                Desfazer
+              </button>
+            )}
           </div>
         </div>
       )}

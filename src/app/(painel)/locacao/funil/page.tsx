@@ -82,6 +82,12 @@ export default function CaptacaoLocacao() {
     if (ed?.id === f.id) setEd({ ...ed, etapa, desde: n.desde });
     registrar("Locação", `${f.imovel} foi para ${colunas.find((c) => c.id === etapa)?.nome.toLowerCase() ?? etapa}`);
   };
+  /** desfazer a mudança de coluna: o card volta inteiro, com a data em que tinha entrado na etapa */
+  const voltar = (f: FunilLocacao) => {
+    salvar("funil", f);
+    if (ed?.id === f.id) setEd({ ...ed, etapa: f.etapa, desde: f.desde });
+    registrar("Locação", `desfez: ${f.imovel} voltou para ${colunas.find((c) => c.id === f.etapa)?.nome.toLowerCase() ?? f.etapa}`);
+  };
 
   const noArAgora = () => {
     if (!ed) return;
@@ -148,6 +154,7 @@ export default function CaptacaoLocacao() {
             coluna={(f) => f.etapa}
             rotulo={(f) => `${f.imovel}, ${colunas.find((c) => c.id === colunaDoCard(colunas, f.etapa))?.nome ?? ""}`}
             onMover={mover}
+            onVoltar={voltar}
             onAbrir={setEd}
           >
             {(f) => (

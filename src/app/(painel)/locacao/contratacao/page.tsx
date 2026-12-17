@@ -306,6 +306,12 @@ export default function FunilContrato() {
     if (ed?.id === c.id) setEd({ ...ed, coluna, entrouEm: n.entrouEm });
     registrar("Locação", `${c.imovel} foi para ${nomeColuna(coluna).toLowerCase()}`);
   };
+  /** desfazer a mudança de coluna: o card volta inteiro, com a data em que tinha entrado na coluna */
+  const voltar = (c: ContratacaoLocacao) => {
+    salvar("contratacoes", c);
+    if (ed?.id === c.id) setEd({ ...ed, coluna: c.coluna, entrouEm: c.entrouEm });
+    registrar("Locação", `desfez: ${c.imovel} voltou para ${nomeColuna(c.coluna).toLowerCase()}`);
+  };
 
   const parecerDo = (aceita: boolean, obs: string) => {
     if (!ed) return false;
@@ -464,6 +470,7 @@ export default function FunilContrato() {
         coluna={(c) => c.coluna}
         rotulo={(c) => `${c.imovel}, ${nomeColuna(c.coluna)}`}
         onMover={mover}
+        onVoltar={voltar}
         onAbrir={(c) => {
           setAba("proposta");
           setEd(c);

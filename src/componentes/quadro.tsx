@@ -26,6 +26,7 @@ export function Kanban<T>({
   coluna,
   rotulo,
   onMover,
+  onVoltar,
   onAbrir,
   children,
 }: {
@@ -35,6 +36,8 @@ export function Kanban<T>({
   coluna: (t: T) => string | undefined;
   rotulo: (t: T) => string;
   onMover: (t: T, coluna: string) => void;
+  /** Desfazer da mudança de coluna: grava o card como estava antes (sem ele, move de volta) */
+  onVoltar?: (t: T) => void;
   onAbrir: (t: T) => void;
   /** o conteúdo do card */
   children: (t: T) => ReactNode;
@@ -44,8 +47,19 @@ export function Kanban<T>({
   const [editar, setEditar] = useState(false);
   const podeEditar = usePosso("quadros", true);
   const mover = (t: T, para: string) => {
-    if (para === colunaDoCard(colunas, coluna(t))) return;
+    const de = colunaDoCard(colunas, coluna(t));
+    if (para === de) return;
     onMover(t, para);
+    // mudar de coluna é leve e frequente: em vez de perguntar antes, o aviso deixa desfazer
+    const nome = colunas.find((c) => c.id === para)?.nome ?? para;
+    // o rótulo do card termina com a coluna em que estava ("Ap. 703, Análise"): no aviso, só o nome
+    const daColuna = `, ${colunas.find((c) => c.id === de)?.nome ?? ""}`;
+    const quem = rotulo(t).endsWith(daColuna) ? rotulo(t).slice(0, -daColuna.length) : rotulo(t);
+    acao().avisar(`${quem} foi para ${nome}.`, "ok", () => {
+      if (onVoltar) onVoltar(t);
+      else onMover(t, de);
+      requestAnimationFrame(() => document.getElementById(`card-${chave(t)}`)?.focus());
+    });
     // o card muda de coluna e é montado de novo: o foco vai junto
     requestAnimationFrame(() => document.getElementById(`card-${chave(t)}`)?.focus());
   };

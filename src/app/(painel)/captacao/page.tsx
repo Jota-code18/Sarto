@@ -181,6 +181,12 @@ export default function Pagina() {
     if (ed?.id === c.id) setEd({ ...ed, etapa });
     registrar("Captação", `${nomeDe(c)} foi para ${colunas.find((x) => x.id === etapa)?.nome.toLowerCase() ?? etapa}`);
   };
+  /** desfazer a mudança de coluna: o card volta inteiro, como estava */
+  const voltar = (c: Captacao) => {
+    salvar("captacoes", c);
+    if (ed?.id === c.id) setEd({ ...ed, etapa: c.etapa });
+    registrar("Captação", `desfez: ${nomeDe(c)} voltou para ${colunas.find((x) => x.id === c.etapa)?.nome.toLowerCase() ?? c.etapa}`);
+  };
 
   /** Fim da captação: fica no registro e, se é para vender, abre o card no quadro de pós-captação */
   const registrarCaptacao = () => {
@@ -347,6 +353,7 @@ export default function Pagina() {
           coluna={(c) => c.etapa}
           rotulo={(c) => `${nomeDe(c)}, ${colunas.find((x) => x.id === colunaDoCard(colunas, c.etapa))?.nome ?? ""}`}
           onMover={mover}
+          onVoltar={voltar}
           onAbrir={(c) => abrir(c)}
         >
           {(c) => {

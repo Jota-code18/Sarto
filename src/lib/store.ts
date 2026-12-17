@@ -39,7 +39,7 @@ interface Estado {
   sessao: Sessao | null;
   /** e-mail de quem entrou por último neste navegador: outra pessoa entrando não herda a cópia */
   dono: string | null;
-  aviso: { texto: string; tom: "ok" | "erro" | "dica"; n: number } | null;
+  aviso: { texto: string; tom: "ok" | "erro" | "dica"; n: number; desfazer?: () => void } | null;
   banco: EstadoBanco;
   /** até quando esta cópia está em dia com o banco; a próxima leitura pede só o que veio depois */
   marca: string | null;
@@ -52,8 +52,8 @@ interface Estado {
   setPerfil: (p: Perfil) => void;
   setUsuario: (id: string) => void;
   setSessao: (s: Sessao | null) => void;
-  /** dica: orientação de uso, sem ser sucesso nem erro */
-  avisar: (texto: string, tom?: "ok" | "erro" | "dica") => void;
+  /** dica: orientação de uso, sem ser sucesso nem erro; desfazer: o aviso ganha o botão Desfazer (e Ctrl+Z) */
+  avisar: (texto: string, tom?: "ok" | "erro" | "dica", desfazer?: () => void) => void;
   registrar: (area: string, texto: string) => void;
   feito: () => Feito;
   apagarTudo: () => void;
@@ -264,7 +264,7 @@ export const useSarto = create<Estado>()(
           const u = s.sessao ? undefined : s.dados.usuarios.find((x) => x.id === id && x.ativo);
           return u ? { usuarioId: u.id, perfil: u.perfil } : {};
         }),
-      avisar: (texto, tom = "ok") => set({ aviso: { texto, tom, n: Date.now() } }),
+      avisar: (texto, tom = "ok", desfazer) => set({ aviso: { texto, tom, n: Date.now(), desfazer } }),
       registrar: (area, texto) => {
         set((s) => ({
           dados: {
