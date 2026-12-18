@@ -15,7 +15,9 @@ const CONTA_ACRESCIMO_PAGO = "multas-juros-pagos";
 const CONTA_ACRESCIMO_RECEBIDO = "juros-multas-recebidos";
 const CONTA_DESCONTO_OBTIDO = "descontos-obtidos";
 const CONTA_DESCONTO_CONCEDIDO = "descontos-concedidos";
-const CONTA_SALDOS_INICIAIS = "saldos-iniciais";
+export const CONTA_SALDOS_INICIAIS = "saldos-iniciais";
+export const CONTA_A_CLASSIFICAR = "a-classificar";
+const PREFIXO_CLASSIFICAR = "classificar:";
 
 const DIA = /^\d{4}-\d{2}-\d{2}$/;
 const MES = /^\d{4}-\d{2}$/;
@@ -242,6 +244,70 @@ export function estornar(e: Evento, x: Base, contas: Conta[], fechadoAte?: strin
       partidas: e.partidas.map((p) => ({ contaId: p.contaId, valor: -p.valor })),
       ...(e.tituloId ? { tituloId: e.tituloId } : {}),
       estorna: e.id,
+      por: x.por,
+    },
+    contas,
+    fechadoAte,
+  );
+}
+
+/** Quanto do evento ficou em "a classificar": positivo saiu do banco, negativo entrou; 0 quando nada */
+const aClassificarEm = (e: Evento) => e.partidas.filter((p) => p.contaId === CONTA_A_CLASSIFICAR).reduce((a, p) => a + p.valor, 0);
+
+/** O movimento que esta classificação resolve (a chave guarda o id dele) */
+const movimentoDe = (e: Evento) => (e.chave?.startsWith(PREFIXO_CLASSIFICAR) ? e.chave.slice(PREFIXO_CLASSIFICAR.length).split(":")[0] : undefined);
+
+/** A categoria serve para o movimento: saída nunca vira receita, entrada nunca vira despesa; banco, cartão e abertura não */
+export function podeClassificarEm(c: Conta, valor: number): boolean {
+  if (!c.ativa || c.id === CONTA_A_CLASSIFICAR || c.id === CONTA_SALDOS_INICIAIS) return false;
+  if (c.tipo !== "comum" && c.tipo !== "terceiros" && c.tipo !== "emprestimo") return false;
+  return valor > 0 ? c.natureza !== "receita" : c.natureza !== "despesa";
+}
+
+export interface Classificacao {
+  contaId: string;
+  /** o lançamento que classificou: estornar ele devolve o movimento para "a classificar" */
+  eventoId: string;
+}
+
+/** Cada movimento que passou por "a classificar": a categoria em que ficou, ou null enquanto falta */
+export function classificacoes(eventos: Evento[]): Map<string, Classificacao | null> {
+  const estornados = new Set(eventos.flatMap((e) => (e.estorna ? [e.estorna] : [])));
+  const feitas = new Map<string, Classificacao>();
+  for (const e of eventos) {
+    const de = movimentoDe(e);
+    const conta = e.partidas.find((p) => p.contaId !== CONTA_A_CLASSIFICAR)?.contaId;
+    if (de && conta && !estornados.has(e.id)) feitas.set(de, { contaId: conta, eventoId: e.id });
+  }
+  const r = new Map<string, Classificacao | null>();
+  for (const e of eventos) if (e.tipo !== "estorno" && !movimentoDe(e) && !estornados.has(e.id) && aClassificarEm(e) !== 0) r.set(e.id, feitas.get(e.id) ?? null);
+  return r;
+}
+
+/**
+ * Tira um movimento do extrato de "a classificar" e põe na categoria: o banco não muda, só o que o
+ * dinheiro foi. Conta no mês do movimento (ou no primeiro aberto, marcado). A chave leva o pedido,
+ * então repetir o mesmo pedido não lança duas vezes, e um estorno deixa classificar de novo.
+ */
+export function classificar(e: Evento, para: { contaId: string; area: Area; descricao?: string }, x: Base & { pedido: string }, contas: Conta[], fechadoAte?: string): Evento {
+  const valor = aClassificarEm(e);
+  if (!valor || movimentoDe(e) || e.tipo === "estorno") throw new LancamentoInvalido("Este movimento não está a classificar");
+  const c = contas.find((k) => k.id === para.contaId);
+  if (!c || !podeClassificarEm(c, valor)) throw new LancamentoInvalido(valor > 0 ? "Escolha uma categoria de saída" : "Escolha uma categoria de entrada");
+  const aberto = !fechadoAte || e.data.slice(0, 7) > fechadoAte;
+  return pronto(
+    {
+      id: x.id ?? novoId(),
+      tipo: "ajuste",
+      data: aberto ? e.data : x.data,
+      ...mesQueConta(e.referente ?? e.competencia, fechadoAte),
+      descricao: para.descricao ?? e.descricao,
+      area: para.area,
+      partidas: [
+        { contaId: c.id, valor },
+        { contaId: CONTA_A_CLASSIFICAR, valor: -valor },
+      ],
+      chave: `${PREFIXO_CLASSIFICAR}${e.id}:${x.pedido}`,
       por: x.por,
     },
     contas,

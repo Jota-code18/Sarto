@@ -15,6 +15,8 @@ export const PLANO: Conta[] = [
   // dinheiro de outra pessoa guardado pela Sarto
   c("repassar-proprietarios", "Valores a repassar: proprietários", "passivo", "Valores a repassar", "terceiros"),
   c("sinal-a-repassar", "Sinal de venda a repassar", "passivo", "Valores a repassar", "terceiros"),
+  // o que veio do extrato sem categoria: sai daqui pela ação Classificar
+  c("a-classificar", "Movimentos do banco a classificar", "ativo", "A classificar"),
   // sócios
   c("saldos-iniciais", "Saldos iniciais", "patrimonio", "Patrimônio"),
   c("aporte-socios", "Aporte de sócio", "patrimonio", "Patrimônio"),

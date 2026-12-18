@@ -13,6 +13,7 @@ const TETO = 1_000_000_000_00; // R$ 1 bilhão em centavos: acima disso é erro 
 const ID = /^[A-Za-z0-9_.:-]{1,80}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MES = /^\d{4}-(0[1-9]|1[0-2])$/;
+const MAX_CLASSIFICAR = 100;
 
 type Pedido =
   | {
@@ -31,6 +32,7 @@ type Pedido =
   | { acao: "aprovar" | "cancelar"; id: string }
   | { acao: "pagar"; id: string; contaId: string; data: string; juros: number; multa: number; desconto: number; pedido: string }
   | { acao: "estornar"; eventoId: string }
+  | { acao: "classificar"; eventos: string[]; contaId: string; area: Area; descricao?: string; pedido: string }
   | { acao: "transferir"; de: string; para: string; valor: number; data: string; pedido: string; descricao?: string }
   | {
       acao: "compromisso";
@@ -126,6 +128,19 @@ export function lerPedido(x: unknown): Lido {
       if (!data) return { erro: "Data inválida" };
       if (descricao === null) return { erro: "Descrição comprida demais" };
       return { acao: "transferir", de, para, valor, data, pedido, ...(descricao ? { descricao } : {}) };
+    }
+    case "classificar": {
+      // vários de uma vez: os movimentos iguais do extrato (a mesma tarifa, o mesmo Pix) vão juntos
+      const eventos = Array.isArray(x.eventos) ? x.eventos.filter((v): v is string => typeof v === "string" && UUID.test(v)) : [];
+      const contaId = id(x.contaId);
+      const a = area(x.area);
+      const descricao = opcional(x.descricao, 200);
+      const pedido = typeof x.pedido === "string" && UUID.test(x.pedido) ? x.pedido : null;
+      if (!pedido || !a || !Array.isArray(x.eventos) || !eventos.length || eventos.length !== x.eventos.length || eventos.length > MAX_CLASSIFICAR)
+        return { erro: "Pedido inválido" };
+      if (!contaId) return { erro: "Escolha a categoria" };
+      if (descricao === null) return { erro: "Descrição comprida demais" };
+      return { acao: "classificar", eventos: [...new Set(eventos)], contaId, area: a, pedido, ...(descricao ? { descricao } : {}) };
     }
     case "estornar":
       return typeof x.eventoId === "string" && UUID.test(x.eventoId) ? { acao: "estornar", eventoId: x.eventoId } : { erro: "Pedido inválido" };
