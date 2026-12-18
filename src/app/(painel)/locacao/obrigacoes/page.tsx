@@ -1,11 +1,13 @@
 "use client";
 import { Download } from "lucide-react";
 import { useMemo, useState } from "react";
-import { Botao, Cabecalho, Escolha, estiloBotao, Numero, Numeros, Vazio, Tabela } from "@/componentes/ui";
+import { useBusca } from "@/componentes/busca";
+import { Botao, Busca, Cabecalho, Escolha, estiloBotao, Numero, Numeros, Vazio, Tabela } from "@/componentes/ui";
 import { hoje } from "@/lib/datas";
 import { entraNaDimob, linhasDimob, planilhaDimob } from "@/lib/dimob";
 import { arred, baixarArquivo, brl, csv, mascaraDoc, semAcento } from "@/lib/formato";
 import { useSarto } from "@/lib/store";
+import { bate } from "@/lib/busca";
 
 export default function Obrigacoes() {
   const { dados } = useSarto();
@@ -24,6 +26,8 @@ export default function Obrigacoes() {
     return [...m.values()].sort((a, b) => a.nome.localeCompare(b.nome));
   }, [linhas]);
   const faltas = linhas.filter((l) => l.pendencias.length);
+  const [q, setQ] = useBusca("/locacao/obrigacoes");
+  const donosVistos = donos.filter((d) => bate(q, d.nome, d.doc));
 
   const dimob = () => baixarArquivo(`dimob-${ano}.csv`, csv(planilhaDimob(linhas)), "text/csv;charset=utf-8");
 
@@ -79,8 +83,15 @@ export default function Obrigacoes() {
           {fora.length === 1 ? "1 contrato ativo está" : `${fora.length} contratos ativos estão`} fora da DIMOB (intermediação ou desmarcado no contrato).
         </p>
       )}
+      {donos.length > 0 && (
+        <div className="mb-4">
+          <Busca valor={q} onMuda={setQ} placeholder="Proprietário ou CPF/CNPJ" />
+        </div>
+      )}
       {donos.length === 0 ? (
         <Vazio>Nenhum aluguel recebido em {ano}.</Vazio>
+      ) : donosVistos.length === 0 ? (
+        <Vazio>Nenhum proprietário com “{q}”.</Vazio>
       ) : (
         <Tabela className="md:min-w-[640px]">
           <thead>
@@ -94,7 +105,7 @@ export default function Obrigacoes() {
             </tr>
           </thead>
           <tbody>
-            {donos.map((d) => (
+            {donosVistos.map((d) => (
               <tr key={d.nome}>
                 <td className="font-medium">{d.nome}</td>
                 <td>{mascaraDoc(d.doc) || "—"}</td>

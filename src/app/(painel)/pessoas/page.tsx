@@ -7,14 +7,16 @@ import { FichaRH, fichaVazia, usePosso } from "@/componentes/ficha";
 import { Formulario, type GrupoDef, obrigatoriosVazios } from "@/componentes/formulario";
 import { DocumentosDaPessoa } from "@/componentes/documentos";
 import { Abas, Botao, Busca, Cabecalho, Confirmar, Gaveta, Nota, Selo, Vazio } from "@/componentes/ui";
+import { useBusca } from "@/componentes/busca";
 import { documentosDaPessoa } from "@/lib/documentos";
 import { apagarAnexos } from "@/lib/arquivos";
 import { hoje } from "@/lib/datas";
-import { mascaraDoc, mascaraTel, novoId, semAcento, soDigitos } from "@/lib/formato";
+import { mascaraDoc, mascaraTel, novoId, semAcento } from "@/lib/formato";
 import { administraUsuarios } from "@/lib/permissao";
 import { ABAS_PESSOAS, type AbaPessoa, juntarPessoas, type LinhaPessoa, mesmoDocumento, pessoaNova, TIPOS_PESSOA } from "@/lib/pessoas";
 import { acao, useSarto } from "@/lib/store";
 import type { Ficha, PessoaSarto, TipoPessoa } from "@/lib/tipos";
+import { bate } from "@/lib/busca";
 
 const interno = (v: Record<string, unknown>) => ((v.tipos as TipoPessoa[] | undefined) ?? []).includes("interno");
 const GRUPOS: GrupoDef[] = [
@@ -75,7 +77,7 @@ export default function Pessoas() {
   const veRH = usePosso("fichas", true);
   const contas = useContas();
   const [aba, setAba] = useState<AbaPessoa>("interno");
-  const [busca, setBusca] = useState("");
+  const [busca, setBusca] = useBusca("/pessoas");
   const [ver, setVer] = useState<LinhaPessoa | null>(null);
   const [ed, setEd] = useState<PessoaSarto | null>(null);
   const [ficha, setFicha] = useState<Ficha | null>(null);
@@ -84,9 +86,8 @@ export default function Pessoas() {
   const todas = juntarPessoas(dados);
   const termo = semAcento(busca.trim());
   const daAba = todas.filter((l) => l.tipos.includes(aba));
-  const lista = termo
-    ? daAba.filter((l) => semAcento(`${l.nome} ${l.email} ${l.funcao}`).includes(termo) || (soDigitos(busca) && soDigitos(l.doc).includes(soDigitos(busca))))
-    : daAba;
+  // com busca, procura em todas as abas: quem procura um nome não sabe em que aba a pessoa está
+  const lista = termo ? todas.filter((l) => bate(busca, l.nome, l.email, l.funcao, l.doc, l.tel)) : daAba;
 
   const editar = (p: PessoaSarto) => {
     setVer(null);
@@ -125,7 +126,7 @@ export default function Pessoas() {
         <Busca valor={busca} onMuda={setBusca} placeholder="Buscar por nome, CPF ou e-mail" />
       </div>
       {lista.length === 0 ? (
-        <Vazio>{busca ? "Ninguém com essa busca nesta aba." : VAZIO[aba]}</Vazio>
+        <Vazio>{busca ? `Ninguém com “${busca}”.` : VAZIO[aba]}</Vazio>
       ) : (
         <ul className="divide-y divide-linha border-y border-linha">
           {lista.map((l) => {

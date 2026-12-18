@@ -3,6 +3,7 @@ import { Download, MessageCircle, Plus, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Formulario, type GrupoDef, obrigatoriosVazios } from "@/componentes/formulario";
 import { Abas, Botao, Busca, Cabecalho, Confirmar, Escolha, estiloBotao, Gaveta, Nota, Numero, Numeros, Selo, type Tom, Vazio, Tabela } from "@/componentes/ui";
+import { useBusca } from "@/componentes/busca";
 import { leadRepetido } from "@/lib/comercial";
 import { br, competencia, hoje, prazo } from "@/lib/datas";
 import { baixarArquivo, csv, linkWhats, mascaraTel, novoId, semAcento } from "@/lib/formato";
@@ -46,7 +47,7 @@ export default function Leads() {
   const [ed, setEd] = useState<Lead | null>(null);
   const [apagar, setApagar] = useState(false);
   const [aba, setAba] = useState<"abertos" | "todos" | "jetimob">("abertos");
-  const [q, setQ] = useState("");
+  const [q, setQ] = useBusca("/leads");
   const [cor, setCor] = useState("");
 
   const grupos: GrupoDef[] = useMemo(

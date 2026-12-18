@@ -2,13 +2,15 @@
 import { ChevronLeft, ChevronRight, MessageCircle } from "lucide-react";
 import { useState } from "react";
 import { Formulario } from "@/componentes/formulario";
-import { Abas, Botao, Cabecalho, Copiar, estiloBotao, Gaveta, Nota, Numero, Numeros, Selo, type Tom, Vazio, Tabela } from "@/componentes/ui";
+import { useBusca } from "@/componentes/busca";
+import { Abas, Botao, Busca, Cabecalho, Copiar, estiloBotao, Gaveta, Nota, Numero, Numeros, Selo, type Tom, Vazio, Tabela } from "@/componentes/ui";
 import { agora, br, brCompLongo, competencia, hoje, maisComp } from "@/lib/datas";
 import { arred, brl, linkWhats, novoId, num } from "@/lib/formato";
 import { acrescimos, calcularRepasse, gerarCobrancas, situacao, textoCobranca, totalCobranca } from "@/lib/locacao";
 import { pode } from "@/lib/regras";
 import { acao, useSarto } from "@/lib/store";
 import type { Cobranca } from "@/lib/tipos";
+import { bate, daPessoa } from "@/lib/busca";
 
 const SIT: Record<ReturnType<typeof situacao>, { nome: string; tom: Tom }> = {
   paga: { nome: "Paga", tom: "ok" },
@@ -30,7 +32,10 @@ export default function Cobrancas() {
   const atrasos = dados.cobrancas.filter((c) => situacao(c) === "atrasada").sort((a, b) => a.vencimento.localeCompare(b.vencimento));
   const reps = dados.repasses.filter((r) => r.comp === comp).sort((a, b) => a.previsto.localeCompare(b.previsto));
   const faltaGerar = gerarCobrancas(dados.contratos, dados.cobrancas, comp, () => "x").length;
-  const lista = aba === "atrasos" ? atrasos : doMes;
+  const [q, setQ] = useBusca("/locacao/cobrancas");
+  const doK = (id: string) => [k(id)?.imovel, k(id)?.codigo, ...daPessoa(k(id)?.inquilino), ...daPessoa(k(id)?.proprietario)];
+  const lista = (aba === "atrasos" ? atrasos : doMes).filter((c) => bate(q, ...doK(c.contratoId)));
+  const repsVistos = reps.filter((r) => bate(q, ...doK(r.contratoId)));
   const soma = (xs: Cobranca[]) => xs.reduce((a, c) => a + totalCobranca(c), 0);
 
   const abrirBaixa = (c: Cobranca) => {
@@ -108,10 +113,13 @@ export default function Cobrancas() {
           { id: "repasses", nome: "Repasses do mês", n: reps.length },
         ]}
       />
+      <div className="mb-4">
+        <Busca valor={q} onMuda={setQ} placeholder="Imóvel, inquilino ou proprietário" />
+      </div>
 
       {aba !== "repasses" &&
         (lista.length === 0 ? (
-          <Vazio>{aba === "atrasos" ? "Ninguém em atraso." : "Nenhuma cobrança neste mês."}</Vazio>
+          <Vazio>{q ? `Nenhuma cobrança com “${q}”.` : aba === "atrasos" ? "Ninguém em atraso." : "Nenhuma cobrança neste mês."}</Vazio>
         ) : (
           <Tabela className="md:min-w-[880px]">
             <thead>
@@ -176,8 +184,8 @@ export default function Cobrancas() {
         ))}
 
       {aba === "repasses" &&
-        (reps.length === 0 ? (
-          <Vazio>O repasse nasce quando a cobrança do mês recebe baixa.</Vazio>
+        (repsVistos.length === 0 ? (
+          <Vazio>{q ? `Nenhum repasse com “${q}”.` : "O repasse nasce quando a cobrança do mês recebe baixa."}</Vazio>
         ) : (
           <Tabela className="md:min-w-[880px]">
             <thead>
@@ -193,7 +201,7 @@ export default function Cobrancas() {
               </tr>
             </thead>
             <tbody>
-              {reps.map((r) => {
+              {repsVistos.map((r) => {
                 const ct = k(r.contratoId);
                 return (
                   <tr key={r.id}>

@@ -2,7 +2,9 @@
 import { Plus, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Formulario } from "@/componentes/formulario";
-import { Barras, Botao, Cabecalho, Cartao, Gaveta, Nota, Numero, Numeros, Selo, Vazio, Tabela } from "@/componentes/ui";
+import { useBusca } from "@/componentes/busca";
+import { Barras, Botao, Busca, Cabecalho, Cartao, Gaveta, Nota, Numero, Numeros, Selo, Vazio, Tabela } from "@/componentes/ui";
+import { bate } from "@/lib/busca";
 import { brComp, competencia, hoje } from "@/lib/datas";
 import { brl, novoId } from "@/lib/formato";
 import { acao, useSarto } from "@/lib/store";
@@ -62,6 +64,8 @@ export default function Custos() {
       .catch(() => setClickup({ ligado: true, conectado: false, erro: "sem resposta" }));
   }, []);
   const integ = [...INTEG, linhaClickup(clickup)];
+  const [q, setQ] = useBusca("/custos");
+  const integVista = integ.filter((i) => bate(q, i.nome, i.faz, i.falta, ST[i.st].n));
   const comp = competencia(hoje());
   const mes = dados.custos.filter((c) => c.comp === comp);
   const total = mes.reduce((a, c) => a + c.valor, 0);
@@ -86,18 +90,23 @@ export default function Custos() {
           <Nota tom="erro">O custo do mês passou do limite combinado.</Nota>
         </div>
       )}
+      <div className="mb-4">
+        <Busca valor={q} onMuda={setQ} placeholder="Custo ou integração" />
+      </div>
       <div className="grid gap-5 lg:grid-cols-[1fr_1.6fr]">
         <Cartao titulo="Por módulo" className="self-start">
           {mes.length === 0 ? <Vazio>Nenhum custo lançado neste mês.</Vazio> : <Barras dados={por} />}
           <ul className="mt-4 divide-y divide-linha text-[13px]">
-            {mes.map((c) => (
-              <li key={c.id} className="flex justify-between py-1.5">
-                <button type="button" className="text-left hover:underline" onClick={() => setEd(c)}>
-                  {c.modulo}: {c.descricao}
-                </button>
-                <span className="tabular-nums">{brl(c.valor)}</span>
-              </li>
-            ))}
+            {mes
+              .filter((c) => bate(q, c.modulo, c.descricao))
+              .map((c) => (
+                <li key={c.id} className="flex justify-between py-1.5">
+                  <button type="button" className="text-left hover:underline" onClick={() => setEd(c)}>
+                    {c.modulo}: {c.descricao}
+                  </button>
+                  <span className="tabular-nums">{brl(c.valor)}</span>
+                </li>
+              ))}
           </ul>
         </Cartao>
         <Tabela className="md:min-w-[600px]">
@@ -110,7 +119,14 @@ export default function Custos() {
             </tr>
           </thead>
           <tbody>
-            {integ.map((i) => (
+            {integVista.length === 0 && (
+              <tr>
+                <td colSpan={4} className="text-cinza">
+                  Nenhuma integração com “{q}”.
+                </td>
+              </tr>
+            )}
+            {integVista.map((i) => (
               <tr key={i.nome}>
                 <td className="font-medium">{i.nome}</td>
                 <td>{i.faz}</td>

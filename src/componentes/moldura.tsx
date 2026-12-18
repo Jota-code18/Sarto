@@ -50,6 +50,7 @@ import { PERFIS } from "@/lib/regras";
 import { acao, aoMudarEmOutraAba, enviar, esquecerEsteAparelho, leadsSoAqui, nomeAtual, useSarto } from "@/lib/store";
 import { MENU, podeVer, vePagina } from "@/lib/telas";
 import type { Perfil, Sessao } from "@/lib/tipos";
+import { BuscaGeral } from "./busca";
 import { Logo } from "./logo";
 import { TrocarSenha } from "./senha";
 import { Botao, Confirmar, cx, useNasce } from "./ui";
@@ -481,6 +482,11 @@ export function Moldura({ children }: { children: React.ReactNode }) {
         <Link href="/" className="block px-5 pb-1 pt-6" aria-label="Painel Sarto, início">
           <Logo className="h-9" />
         </Link>
+        {pronto && (
+          <div className="px-5 pt-3 pb-2">
+            <BuscaGeral />
+          </div>
+        )}
         {pronto && <Navegacao />}
         {pronto && <QuemSou />}
       </aside>
@@ -489,6 +495,7 @@ export function Moldura({ children }: { children: React.ReactNode }) {
         <Link href="/" aria-label="Painel Sarto, início" className="flex min-h-13 items-center">
           <Logo className="h-7" />
         </Link>
+        {pronto && <BuscaGeral compacto />}
       </div>
       {menu && pronto && (
         <div

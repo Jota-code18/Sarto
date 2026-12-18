@@ -1,8 +1,8 @@
 "use client";
 import { Download } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
 import { Botao, Busca, Cabecalho, Numero, Numeros, Tabela, Vazio } from "@/componentes/ui";
+import { useBusca } from "@/componentes/busca";
 import { br } from "@/lib/datas";
 import { baixarArquivo, brl, brlInteiro, csv, semAcento } from "@/lib/formato";
 import { useSarto } from "@/lib/store";
@@ -10,7 +10,7 @@ import { useSarto } from "@/lib/store";
 /** Vendas finalizadas na assinatura, no funil de contrato de venda */
 export default function Vendidos() {
   const { dados } = useSarto();
-  const [busca, setBusca] = useState("");
+  const [busca, setBusca] = useBusca("/vendidos");
   const nomeCor = (id: string) => dados.corretores.find((c) => c.id === id)?.nome ?? "";
   const todas = dados.vendas.filter((v) => v.finalizada).sort((x, y) => (y.finalizada?.em ?? "").localeCompare(x.finalizada?.em ?? ""));
   const lista = todas.filter((v) => !busca || semAcento(`${v.imovel} ${v.imovelCod} ${v.vendedor.nome} ${v.comprador.nome} ${nomeCor(v.corretorId)}`).includes(semAcento(busca)));

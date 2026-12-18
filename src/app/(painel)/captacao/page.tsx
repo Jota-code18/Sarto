@@ -9,6 +9,7 @@ import { Finalizar, Kanban, SeletorColuna, useColunas } from "@/componentes/quad
 import { AbaDossie } from "@/componentes/dossie";
 import { Abas, autoCertidoes, Botao, Busca, Cabecalho, Confirmar, Copiar, cx, estiloBotao, Fita, Gaveta, Itens, Nota, Selo, Tabela, Vazio } from "@/componentes/ui";
 import { useFotos, useParam } from "@/componentes/uso";
+import { useBusca } from "@/componentes/busca";
 import { apagar, apagarAnexos, guardar, reduzirFoto, conferir } from "@/lib/arquivos";
 import { cobrarCertidoes, comCertidoes, montarDossie, parteDoNegocio } from "@/lib/certidoes";
 import { ETAPAS_CAPTACAO, faltando, TIPOS_IMOVEL } from "@/lib/comercial";
@@ -153,7 +154,7 @@ export default function Pagina() {
   const [puxar, setPuxar] = useState(false);
   const [busca, setBusca] = useState("");
   const [vista, setVista] = useState<"quadro" | "registro">(() => (dados.captacoes.find((c) => c.id === p)?.finalizada ? "registro" : "quadro"));
-  const [filtro, setFiltro] = useState("");
+  const [filtro, setFiltro] = useBusca("/captacao");
   const colunas = useColunas("captacao");
   // o card de um registro incompleto ganha os campos vazios em vez de derrubar a tela
   const noQuadro = dados.captacoes.filter((c) => !c.finalizada).map((c) => ({ ...nova(""), ...c }));
