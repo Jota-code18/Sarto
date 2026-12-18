@@ -22,7 +22,7 @@ Achou uma falha? Não abra issue pública. Use "Report a vulnerability" na aba S
 | `/api/usuarios` ou `/admin` abertos                                 | `/api/conta/usuarios` exige sessão de sócio ou administrativo, conferida no servidor; teste e2e        |
 | Mudar o ID na URL                                                   | A API só devolve coletas do próprio painel; no banco, política por perfil testada                      |
 | Chave de API no navegador                                           | Chaves só no servidor; o CI procura chave e nome de variável secreta no pacote do navegador            |
-| Senha vazada de outro site                                          | Senha de 10 a 72 caracteres, sem o e-mail, e trava de tentativas. MFA para sócios é o próximo passo    |
+| Senha vazada de outro site                                          | Senha de 10 a 72 caracteres, sem o e-mail; cada erro atrasa a resposta e o Supabase limita por endereço. MFA para sócios é o próximo passo |
 | Continuar logado depois de trocar a senha                           | Trocar a senha encerra as outras sessões no Supabase; teste e2e                                        |
 | Ver o código pelo navegador                                         | Sem mapa de código em produção. O repositório é público: tornar privado é decisão pendente             |
 | Quebrar formulário para ver erro do banco                           | Erro interno não vai para a tela; rotas devolvem mensagem curta                                        |
@@ -50,5 +50,5 @@ Achou uma falha? Não abra issue pública. Use "Report a vulnerability" na aba S
 - Sem o banco ligado, os cadastros ficam no navegador, sem cifra. Com o banco, o navegador guarda só uma cópia, e os leads continuam só no aparelho até irem para o JetImob.
 - Sem contas criadas, quem fez cada mudança no banco é o nome escolhido no painel. Com login, é o nome da conta.
 - Uma sessão derrubada pode valer por até 1 minuto: o servidor guarda por 1 minuto quem é cada token.
-- A trava de tentativas vale por instância do servidor.
+- Senha errada não trava a entrada (decisão do dono em 18/12/2026, porque o escritório sai pela mesma internet). Sobram o atraso de 0,9 s por erro e o limite de login do Supabase por endereço; sem contas criadas, na senha única do painel, só o atraso. O "esqueci minha senha" e o link de senha nova continuam com trava, que vale por instância do servidor.
 - `style-src` aceita estilo embutido, exigido pelas barras e gráficos.

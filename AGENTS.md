@@ -35,7 +35,7 @@ Corrigiu um erro? Deixe um teste que falharia sem a correção. Não desligue re
 
 Vale para login individual, IA no WhatsApp, Asaas e qualquer rota nova. Ver também SECURITY.md.
 
-- **Login:** a mesma mensagem para e-mail inexistente e senha errada. Limite de tentativas. MFA para sócios. Trocar a senha derruba as outras sessões.
+- **Login:** a mesma mensagem para e-mail inexistente e senha errada. Senha errada não trava a entrada (decisão do dono em 18/12/2026): cada erro atrasa a resposta e o Supabase limita as tentativas por endereço. MFA para sócios. Trocar a senha derruba as outras sessões.
 - **Permissão no servidor:** tela escondida não é proteção. Toda leitura e gravação passa pela política do banco (RLS) ou pela rota, nunca só pelo menu. Nada de `/admin` aberto.
 - **ID na URL:** buscar sempre com o filtro de quem pede; nunca confiar que o ID é do usuário.
 - **Perfil e papel** nunca vêm do navegador. Rota que recebe JSON aceita só os campos esperados.
