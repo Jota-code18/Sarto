@@ -1,6 +1,7 @@
 import { competencia, type Dia, maisComp, maisDias } from "../datas";
 import { titulosAGerar } from "./compromissos";
 import { type Caixa, entrouSaiu, type MesPrevisto, previsao, type Resultado, resultadoDoMes, saldos, type Vencimentos, venceNoMes } from "./mes";
+import { type Classificacao, classificacoes } from "./lancamentos";
 import { ehBanco } from "./plano";
 import type { Area, Compromisso, Conta, Evento, Natureza, Titulo, TipoConta } from "./tipos";
 
@@ -49,6 +50,10 @@ export interface PainelMes extends Acesso {
   resultado: Resultado;
   previsao: MesPrevisto[] | null;
   compromissos: Compromisso[];
+  /** movimentos do extrato no caixa do mês: a categoria em que ficaram, ou null enquanto falta (só quem vê tudo) */
+  classificacao: Record<string, Classificacao | null>;
+  /** quantos movimentos, de todos os meses, ainda estão a classificar */
+  aClassificar: number;
 }
 
 const MESES_PREVISTOS = 6;
@@ -73,6 +78,9 @@ export function montarMes(l: Livro, mes: string, hoje: Dia, a: Acesso): PainelMe
   const categorias = ativas.filter((c) => c.tipo === "comum" || c.tipo === "terceiros").map(({ id, nome, natureza, grupo }) => ({ id, nome, natureza, grupo }));
   const saldoHoje = a.veTudo ? saldos(l.eventos, l.contas, hoje) : new Map<string, number>();
   const bancos = a.veTudo ? ativas.filter((c) => DINHEIRO.includes(c.tipo)).map((c) => ({ id: c.id, nome: c.nome, tipo: c.tipo, saldo: saldoHoje.get(c.id) ?? 0 })) : [];
+  const situacao = a.veTudo ? classificacoes(l.eventos) : new Map<string, Classificacao | null>();
+  const caixa = a.veTudo ? entrouSaiu(l.eventos, l.contas, mes) : null;
+  const doCaixa = new Set(caixa?.linhas.map((x) => x.eventoId));
   const emCaixa = bancos.filter((b) => ehBanco(b)).reduce((s, b) => s + b.saldo, 0);
   return {
     ...a,
@@ -81,10 +89,12 @@ export function montarMes(l: Livro, mes: string, hoje: Dia, a: Acesso): PainelMe
     ...(l.fechadoAte ? { fechadoAte: l.fechadoAte } : {}),
     categorias,
     bancos,
-    caixa: a.veTudo ? entrouSaiu(l.eventos, l.contas, mes) : null,
+    caixa,
     vence: venceNoMes(titulos, mes),
     resultado: resultadoDoMes(eventos, titulos, l.contas, mes, l.fechadoAte),
     previsao: a.veTudo ? previsao(l.compromissos, l.titulos, emCaixa, competencia(hoje), MESES_PREVISTOS) : null,
     compromissos,
+    classificacao: Object.fromEntries([...situacao].filter(([id]) => doCaixa.has(id))),
+    aClassificar: [...situacao.values()].filter((x) => x === null).length,
   };
 }

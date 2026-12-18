@@ -121,6 +121,48 @@ describe("pedidos à rota do financeiro", () => {
     expect(lerPedido({ ...tr, data: "2026-12-32" })).toEqual({ erro: "Data inválida" });
     expect(lerPedido({ ...tr, por: "Pedro" })).toEqual(tr);
   });
+
+  it("classificar: ids de movimento, até 100 de uma vez, sem repetir, e a categoria", () => {
+    const pedido = "0b8f7a52-6a1e-4d8e-9a59-2b3c4d5e6f70";
+    const m = "3b184c90-27c6-4b36-80d0-3d3b1bec4482";
+    const cl = { acao: "classificar", eventos: [m, m], contaId: "sistemas", area: "administrativo", pedido };
+    expect(lerPedido(cl)).toEqual({ ...cl, eventos: [m] });
+    expect(lerPedido({ ...cl, eventos: [m, "nao-e-id"] })).toEqual({ erro: "Pedido inválido" });
+    expect(lerPedido({ ...cl, eventos: [] })).toEqual({ erro: "Pedido inválido" });
+    expect(lerPedido({ ...cl, eventos: Array(101).fill(m) })).toEqual({ erro: "Pedido inválido" });
+    expect(lerPedido({ ...cl, contaId: "" })).toEqual({ erro: "Escolha a categoria" });
+    expect(lerPedido({ ...cl, area: "rh" })).toEqual({ erro: "Pedido inválido" });
+    expect(lerPedido({ ...cl, eventos: [m], descricao: " Tarifa " })).toEqual({ ...cl, eventos: [m], descricao: "Tarifa" });
+  });
+});
+
+describe("movimentos a classificar na tela do mês", () => {
+  const mov = (id: string, data: string, valor: number) => ({
+    id,
+    tipo: "ajuste" as const,
+    data,
+    competencia: data.slice(0, 7),
+    descricao: "Pix",
+    area: "administrativo" as const,
+    partidas: [
+      { contaId: "banco:a", valor: -valor },
+      { contaId: "a-classificar", valor },
+    ],
+    por: "Painel",
+  });
+  const eventos = [mov("nov", "2026-11-20", 100), mov("dez", "2026-12-03", 200)];
+
+  it("quem vê tudo recebe a situação dos movimentos do mês e quantos faltam ao todo", () => {
+    const p = montarMes({ contas: CONTAS, titulos: [], eventos, compromissos: [] }, "2026-12", "2026-12-18", acesso());
+    expect(p.classificacao).toEqual({ dez: null });
+    expect(p.aClassificar).toBe(2);
+  });
+
+  it("quem não vê tudo não recebe nada dos bancos", () => {
+    const p = montarMes({ contas: CONTAS, titulos: [], eventos, compromissos: [] }, "2026-12", "2026-12-18", acesso({ areas: ["locacao"], veTudo: false, aprova: [] }));
+    expect(p.classificacao).toEqual({});
+    expect(p.aClassificar).toBe(0);
+  });
 });
 
 describe("linhas do banco", () => {

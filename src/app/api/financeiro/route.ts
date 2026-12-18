@@ -2,7 +2,7 @@ import { aprovarTitulo, bancoLigado, cancelarTitulo, garantirContas, gravarCompr
 import { competencia, hoje } from "@/lib/datas";
 import { areasVisiveis, podeAprovar } from "@/lib/fin/acesso";
 import { partesDaVez } from "@/lib/fin/compromissos";
-import { baixar, estornar, LancamentoInvalido, transferir } from "@/lib/fin/lancamentos";
+import { baixar, classificacoes, classificar, estornar, LancamentoInvalido, transferir } from "@/lib/fin/lancamentos";
 import { type Acesso, type Livro, montarMes, titulosDoMes } from "@/lib/fin/painel";
 import { lerPedido } from "@/lib/fin/pedidos";
 import { PLANO } from "@/lib/fin/plano";
@@ -165,11 +165,28 @@ export async function POST(req: Request) {
         await registrar(q, `transferiu do ${nome(p.de)} para o ${nome(p.para)}`);
         return ok({ id });
       }
+      case "classificar": {
+        if (!q.acesso.veTudo) return semPermissao();
+        const situacao = classificacoes(l.eventos);
+        // o que já foi classificado (outra pessoa, ou parte de um envio que caiu no meio) fica de fora
+        const movimentos = l.eventos.filter((e) => p.eventos.includes(e.id) && situacao.get(e.id) === null);
+        if (!movimentos.length) return recusa(409, "Esses movimentos já foram classificados");
+        const dia = hoje();
+        // confere todos antes de gravar o primeiro
+        const novos = movimentos.map((e) =>
+          classificar(e, { contaId: p.contaId, area: p.area, descricao: p.descricao }, { data: dia, por: q.nome, pedido: p.pedido }, l.contas, l.fechadoAte),
+        );
+        for (const e of novos) await lancar(e);
+        const nome = l.contas.find((c) => c.id === p.contaId)?.nome ?? p.contaId;
+        await registrar(q, `classificou ${novos.length === 1 ? "1 movimento" : `${novos.length} movimentos`} do banco em ${nome}`);
+        return ok({ classificados: novos.length });
+      }
       case "estornar": {
         if (!q.acesso.veTudo) return semPermissao();
         const e = l.eventos.find((x) => x.id === p.eventoId);
         if (!e) return recusa(404, "Lançamento não encontrado");
         if (l.eventos.some((x) => x.estorna === e.id)) return recusa(409, "Este lançamento já foi estornado");
+        if (classificacoes(l.eventos).get(e.id)) return recusa(409, "Desfaça a classificação deste movimento antes de estornar");
         const id = await lancar(estornar(e, { data: hoje(), por: q.nome, chave: `estorno:${e.id}` }, l.contas, l.fechadoAte));
         await registrar(q, `estornou ${e.descricao || "um lançamento"}`);
         return ok({ id });

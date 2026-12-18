@@ -1,10 +1,11 @@
 "use client";
-import { ArrowLeftRight, Check, ChevronLeft, ChevronRight, Plus, Repeat, Undo2, X } from "lucide-react";
+import { ArrowLeftRight, Check, ChevronLeft, ChevronRight, Plus, Repeat, Tag, Undo2, X } from "lucide-react";
 import { useCallback, useEffect, useId, useState } from "react";
 import { useRascunho } from "@/componentes/rascunho";
 import { Abas, Botao, Cartao, Escolha, Esqueleto, Gaveta, Nota, Numero, Numeros, Segurar, Selo, Tabela, Vazio } from "@/componentes/ui";
 import { br, brComp, brCompLongo, brCurto, competencia, hoje, maisComp } from "@/lib/datas";
 import { reais } from "@/lib/fin/dinheiro";
+import { CONTA_A_CLASSIFICAR, CONTA_SALDOS_INICIAIS } from "@/lib/fin/lancamentos";
 import type { PainelMes } from "@/lib/fin/painel";
 import { AREAS, type Area, type Titulo } from "@/lib/fin/tipos";
 import { brl, lerValor } from "@/lib/formato";
@@ -65,6 +66,24 @@ interface EmTransferencia {
   descricao: string;
 }
 
+/** um movimento do extrato que ainda não tem categoria; os iguais do mês podem ir junto */
+interface EmClassificacao {
+  pedido: string;
+  eventoId: string;
+  data: string;
+  /** como no banco: negativo saiu */
+  valor: number;
+  original: string;
+  iguais: string[];
+  juntos: boolean;
+  contaId: string;
+  area: Area;
+  descricao: string;
+}
+
+type LinhaDoCaixa = NonNullable<PainelMes["caixa"]>["linhas"][number];
+const mesmoTexto = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
 interface EmPagamento {
   t: Titulo;
   pedido: string;
@@ -85,6 +104,8 @@ export function MesNovo() {
   const [salvas, setSalvas] = useState<NovaConta[]>([]);
   const [pg, setPg] = useState<EmPagamento | null>(null);
   const [tr, setTr] = useState<EmTransferencia | null>(null);
+  const [cl, setCl] = useState<EmClassificacao | null>(null);
+  const [soFalta, setSoFalta] = useState(false);
   const [ocupado, setOcupado] = useState(false);
   const [erroGaveta, setErroGaveta] = useState("");
   const avisoRascunho = useRascunho("fin-conta", ed, setEd, salvas);
@@ -153,6 +174,38 @@ export function MesNovo() {
     setErroGaveta("");
     setTr({ pedido: crypto.randomUUID(), de: contasDeBanco[0]?.id ?? "", para: contasDeBanco[1]?.id ?? "", valor: "", data: hoje(), descricao: "" });
   };
+  const situacao = p.classificacao;
+  const faltamNoMes = p.caixa ? new Set(p.caixa.linhas.filter((l) => situacao[l.eventoId] === null).map((l) => l.eventoId)).size : 0;
+  const linhasCaixa = p.caixa ? p.caixa.linhas.filter((l) => !soFalta || situacao[l.eventoId] === null) : [];
+  const abrirClassificacao = (l: LinhaDoCaixa) => {
+    setErroGaveta("");
+    // a mesma tarifa ou o mesmo Pix, no mesmo sentido, ainda sem categoria
+    const iguais = new Set(
+      (p.caixa?.linhas ?? [])
+        .filter((x) => x.eventoId !== l.eventoId && situacao[x.eventoId] === null && x.valor < 0 === l.valor < 0 && mesmoTexto(x.descricao, l.descricao))
+        .map((x) => x.eventoId),
+    );
+    setCl({
+      pedido: crypto.randomUUID(),
+      eventoId: l.eventoId,
+      data: l.data,
+      valor: l.valor,
+      original: l.descricao,
+      iguais: [...iguais],
+      juntos: iguais.size > 0,
+      contaId: "",
+      area: "administrativo",
+      descricao: "",
+    });
+  };
+  // saída não vira receita e entrada não vira despesa; empréstimo serve para a parcela paga
+  const categoriasDoMovimento = cl
+    ? [
+        ...p.categorias.filter((c) => c.id !== CONTA_A_CLASSIFICAR && c.id !== CONTA_SALDOS_INICIAIS && c.natureza !== (cl.valor < 0 ? "receita" : "despesa")),
+        ...p.bancos.filter((b) => b.tipo === "emprestimo").map((b) => ({ id: b.id, nome: b.nome, grupo: "Empréstimos" })),
+      ]
+    : [];
+  const gruposDoMovimento = [...new Set(categoriasDoMovimento.map((c) => c.grupo))];
   const vazio =
     !p.vence.pagar.length && !p.vence.receber.length && !p.vence.atrasados.length && !p.resultado.receitas.length && !p.resultado.despesas.length && !p.caixa?.linhas.length;
   const nomeConta = (id: string) => p.bancos.find((b) => b.id === id)?.nome ?? p.categorias.find((c) => c.id === id)?.nome ?? id;
@@ -253,6 +306,13 @@ export function MesNovo() {
     setErroGaveta("");
     const corpo = { acao: "transferir", pedido: tr.pedido, de: tr.de, para: tr.para, valor: paraCentavos(tr.valor), data: tr.data, descricao: tr.descricao };
     if (await enviar(corpo, "Transferência lançada", setErroGaveta)) setTr(null);
+  }
+  async function classificarAgora() {
+    if (!cl) return;
+    setErroGaveta("");
+    const eventos = cl.juntos ? [cl.eventoId, ...cl.iguais] : [cl.eventoId];
+    const corpo = { acao: "classificar", pedido: cl.pedido, eventos, contaId: cl.contaId, area: cl.area, descricao: cl.descricao.trim() || undefined };
+    if (await enviar(corpo, eventos.length > 1 ? `${eventos.length} movimentos classificados` : "Movimento classificado", setErroGaveta)) setCl(null);
   }
   const totalPg = pg ? pg.t.valor + paraCentavos(pg.juros) + paraCentavos(pg.multa) - paraCentavos(pg.desconto) : 0;
 
@@ -374,6 +434,21 @@ export function MesNovo() {
                   : ""}
                 .
               </p>
+              {p.aClassificar > 0 && (
+                <div className="mb-3 space-y-2">
+                  <Nota tom="alerta">
+                    {p.aClassificar === 1 ? "1 movimento do banco está sem categoria" : `${p.aClassificar} movimentos do banco estão sem categoria`} e ainda não entra
+                    {p.aClassificar === 1 ? "" : "m"} no resultado.{" "}
+                    {faltamNoMes ? `Neste mês: ${faltamNoMes}. Classifique cada um; os iguais podem ir juntos.` : "Nenhum neste mês: veja os meses anteriores."}
+                  </Nota>
+                  {faltamNoMes > 0 && (
+                    <label className="flex min-h-11 w-fit cursor-pointer items-center gap-2 text-[13px]">
+                      <input type="checkbox" className="size-4 accent-carvao" checked={soFalta} onChange={(e) => setSoFalta(e.target.checked)} />
+                      Mostrar só os sem categoria ({faltamNoMes})
+                    </label>
+                  )}
+                </div>
+              )}
               <Tabela>
                 <thead>
                   <tr>
@@ -387,26 +462,48 @@ export function MesNovo() {
                   </tr>
                 </thead>
                 <tbody>
-                  {p.caixa.linhas.map((l) => (
+                  {linhasCaixa.map((l) => (
                     <tr key={`${l.eventoId}-${l.contaId}`}>
                       <td>{brCurto(l.data)}</td>
                       <td className="break-words">
                         {l.descricao || "—"} {l.transferencia && <Selo>transferência</Selo>} {l.terceiros && <Selo>terceiros</Selo>}{" "}
-                        {l.referente && <Selo tom="alerta">ref. {brComp(l.referente)}</Selo>}
+                        {l.referente && <Selo tom="alerta">ref. {brComp(l.referente)}</Selo>} {situacao[l.eventoId] === null && <Selo tom="alerta">sem categoria</Selo>}
+                        {situacao[l.eventoId] && <span className="block text-[12px] text-cinza">em {nomeConta(situacao[l.eventoId]?.contaId ?? "")}</span>}
                       </td>
                       <td>{nomeConta(l.contaId)}</td>
                       <td className={`text-right ${l.valor < 0 ? "text-erro" : "text-ok"}`}>{dinheiro(l.valor)}</td>
                       <td className="text-right">
-                        <Segurar
-                          pequeno
-                          tom="texto"
-                          icone={Undo2}
-                          aria-label={`Estornar ${l.descricao || "o lançamento"}`}
-                          disabled={ocupado}
-                          onConfirma={() => void enviar({ acao: "estornar", eventoId: l.eventoId }, "Lançamento estornado", (m) => avisar(m, "erro"))}
-                        >
-                          Estornar
-                        </Segurar>
+                        {situacao[l.eventoId] === null ? (
+                          <Botao pequeno icone={Tag} disabled={ocupado} onClick={() => abrirClassificacao(l)} aria-label={`Classificar ${l.descricao || "o movimento"}`}>
+                            Classificar
+                          </Botao>
+                        ) : situacao[l.eventoId] ? (
+                          <Segurar
+                            pequeno
+                            tom="texto"
+                            icone={Undo2}
+                            aria-label={`Desfazer a categoria de ${l.descricao || "o movimento"}`}
+                            disabled={ocupado}
+                            onConfirma={() =>
+                              void enviar({ acao: "estornar", eventoId: situacao[l.eventoId]?.eventoId }, "Categoria desfeita: o movimento voltou para sem categoria", (m) =>
+                                avisar(m, "erro"),
+                              )
+                            }
+                          >
+                            Desfazer
+                          </Segurar>
+                        ) : (
+                          <Segurar
+                            pequeno
+                            tom="texto"
+                            icone={Undo2}
+                            aria-label={`Estornar ${l.descricao || "o lançamento"}`}
+                            disabled={ocupado}
+                            onConfirma={() => void enviar({ acao: "estornar", eventoId: l.eventoId }, "Lançamento estornado", (m) => avisar(m, "erro"))}
+                          >
+                            Estornar
+                          </Segurar>
+                        )}
                       </td>
                     </tr>
                   ))}
@@ -758,6 +855,76 @@ export function MesNovo() {
                 value={tr.descricao}
                 onChange={(e) => setTr({ ...tr, descricao: e.target.value })}
               />,
+            )}
+          </div>
+        )}
+      </Gaveta>
+
+      <Gaveta
+        aberta={!!cl}
+        titulo="Classificar movimento"
+        sub={cl ? `${br(cl.data)} · ${cl.original || "Sem descrição"} · ${cl.valor < 0 ? "saiu" : "entrou"} ${dinheiro(Math.abs(cl.valor))}` : undefined}
+        onFecha={() => setCl(null)}
+        rodape={
+          <Botao tom="cheio" icone={Check} carregando={ocupado} disabled={!cl?.contaId} onClick={() => void classificarAgora()}>
+            {cl?.juntos && cl.iguais.length ? `Classificar ${cl.iguais.length + 1} movimentos` : "Classificar"}
+          </Botao>
+        }
+      >
+        {cl && (
+          <div className="space-y-4">
+            {erroGaveta && <Nota tom="erro">{erroGaveta}</Nota>}
+            {campo(
+              `${ids}cc`,
+              cl.valor < 0 ? "Para onde foi o dinheiro" : "De onde veio o dinheiro",
+              <select id={`${ids}cc`} className="campo" value={cl.contaId} onChange={(e) => setCl({ ...cl, contaId: e.target.value })}>
+                <option value="">Escolha a categoria</option>
+                {gruposDoMovimento.map((g) => (
+                  <optgroup key={g} label={g}>
+                    {categoriasDoMovimento
+                      .filter((c) => c.grupo === g)
+                      .map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.nome}
+                        </option>
+                      ))}
+                  </optgroup>
+                ))}
+              </select>,
+              "O banco não muda: o valor só sai de “sem categoria” e entra no resultado do mês do movimento.",
+            )}
+            {campo(
+              `${ids}ca`,
+              "Área",
+              <select id={`${ids}ca`} className="campo" value={cl.area} onChange={(e) => setCl({ ...cl, area: e.target.value as Area })}>
+                {AREAS.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.nome}
+                  </option>
+                ))}
+              </select>,
+            )}
+            {campo(
+              `${ids}cd`,
+              "Nome no financeiro (opcional)",
+              <input
+                id={`${ids}cd`}
+                className="campo"
+                maxLength={200}
+                placeholder={cl.original || "Ex.: tarifa do Pix"}
+                value={cl.descricao}
+                onChange={(e) => setCl({ ...cl, descricao: e.target.value })}
+              />,
+              "Vazio, fica o texto do extrato.",
+            )}
+            {cl.iguais.length > 0 && (
+              <label className="flex min-h-11 cursor-pointer items-start gap-2 text-[13px]">
+                <input type="checkbox" className="mt-0.5 size-4 accent-carvao" checked={cl.juntos} onChange={(e) => setCl({ ...cl, juntos: e.target.checked })} />
+                <span>
+                  Classificar junto {cl.iguais.length === 1 ? "o outro movimento" : `os outros ${cl.iguais.length} movimentos`} deste mês com o mesmo texto do extrato e no mesmo
+                  sentido
+                </span>
+              </label>
             )}
           </div>
         )}
