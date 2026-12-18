@@ -2,11 +2,13 @@
 import { Plus } from "lucide-react";
 import { useState } from "react";
 import { Formulario, type GrupoDef } from "@/componentes/formulario";
-import { Abas, Botao, Cabecalho, Copiar, Gaveta, Nota, Selo, type Tom, Vazio, Tabela } from "@/componentes/ui";
+import { useBusca } from "@/componentes/busca";
+import { Abas, Botao, Busca, Cabecalho, Copiar, Gaveta, Nota, Selo, type Tom, Vazio, Tabela } from "@/componentes/ui";
 import { br, hoje, prazo } from "@/lib/datas";
 import { brl, novoId } from "@/lib/formato";
 import { acao, useSarto } from "@/lib/store";
 import type { Chamado, MultaProposta } from "@/lib/tipos";
+import { bate } from "@/lib/busca";
 
 const ST: Record<Chamado["status"], { nome: string; tom: Tom }> = {
   aberto: { nome: "Aberto", tom: "alerta" },
@@ -36,6 +38,10 @@ export default function Atendimento() {
   const [mu, setMu] = useState<MultaProposta | null>(null);
   const contratos = dados.contratos.filter((c) => c.status !== "encerrado").map((c) => ({ id: c.id, nome: `${c.imovel}, ${c.inquilino.nome}` }));
   const k = (id: string) => dados.contratos.find((c) => c.id === id);
+  const [q, setQ] = useBusca("/locacao/atendimento");
+  const doK = (id: string) => [k(id)?.imovel, k(id)?.codigo, k(id)?.inquilino?.nome, k(id)?.proprietario?.nome];
+  const chamados = dados.chamados.filter((c) => bate(q, c.titulo, c.descricao, c.quemPaga, ST[c.status].nome, ...doK(c.contratoId)));
+  const multas = dados.multas.filter((m) => bate(q, m.motivo, m.clausula, ...doK(m.contratoId)));
 
   const gCh: GrupoDef[] = [
     {
@@ -87,9 +93,14 @@ export default function Atendimento() {
           { id: "respostas", nome: "Respostas prontas" },
         ]}
       />
+      {aba !== "respostas" && (dados.chamados.length > 0 || dados.multas.length > 0) && (
+        <div className="mb-4">
+          <Busca valor={q} onMuda={setQ} placeholder="Problema, imóvel ou inquilino" />
+        </div>
+      )}
       {aba === "chamados" &&
-        (dados.chamados.length === 0 ? (
-          <Vazio>Nenhum chamado.</Vazio>
+        (chamados.length === 0 ? (
+          <Vazio>{q ? `Nenhum chamado com “${q}”.` : "Nenhum chamado."}</Vazio>
         ) : (
           <Tabela className="md:min-w-[720px]">
             <thead>
@@ -103,7 +114,7 @@ export default function Atendimento() {
               </tr>
             </thead>
             <tbody>
-              {[...dados.chamados]
+              {[...chamados]
                 .sort((a, b) => Number(a.status === "concluido") - Number(b.status === "concluido"))
                 .map((c) => (
                   <tr key={c.id} className="clica">
@@ -126,11 +137,11 @@ export default function Atendimento() {
         ))}
       {aba === "multas" && (
         <>
-          {dados.multas.length === 0 ? (
-            <Vazio>Nenhuma multa.</Vazio>
+          {multas.length === 0 ? (
+            <Vazio>{q ? `Nenhuma multa com “${q}”.` : "Nenhuma multa."}</Vazio>
           ) : (
             <ul className="divide-y divide-linha border-y border-linha">
-              {dados.multas.map((m) => (
+              {multas.map((m) => (
                 <li key={m.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
                   <div>
                     <p className="font-medium">

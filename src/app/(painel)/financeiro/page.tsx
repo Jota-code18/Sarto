@@ -8,6 +8,7 @@ import { useParam } from "@/componentes/uso";
 import { Dinheiro, Formulario, Secao as SecaoForm } from "@/componentes/formulario";
 import { Abas, Anexar, Botao, Busca, Cabecalho, Confirmar, cx, Gaveta, Nota, Numero, Numeros, Selo, Tabela, type Tom, Vazio } from "@/componentes/ui";
 import { NotaDaReceita } from "@/componentes/notaFiscal";
+import { useBusca } from "@/componentes/busca";
 import { apagarAnexos } from "@/lib/arquivos";
 import { br, brComp, brCompLongo, brHora, competencia, diaNoMes, hoje, maisComp, maisDias, prazo } from "@/lib/datas";
 import { ehDeTerceiros, extratoDaConta, resultadoDoCaixa, SEM_CONTA } from "@/lib/caixa";
@@ -72,6 +73,7 @@ import { pode } from "@/lib/regras";
 import { dividirPrimeiroAluguel, PRIMEIRO_ALUGUEL, repassesDoPrimeiro } from "@/lib/repasses";
 import { acao, useSarto } from "@/lib/store";
 import type { ContaPagar, Frequencia, Lancamento, Secao } from "@/lib/tipos";
+import { bate } from "@/lib/busca";
 import { AbaCaixa, AbaDre, AbaResultado } from "./caixa";
 import { MesNovo } from "./mes";
 import { PlanoDeContas } from "./plano";
@@ -171,7 +173,7 @@ export default function Financeiro() {
   const [comp, setComp] = useState(competencia(hoje()));
   const [aba, setAba] = useState<Aba>("contas");
   const [filtro, setFiltro] = useState<Filtro>(pf === "descontar" ? "descontar" : "abertas");
-  const [busca, setBusca] = useState("");
+  const [busca, setBusca] = useBusca("/financeiro");
   const [cp, setCp] = useState<Edicao | null>(null);
   const [la, setLa] = useState<(Lancamento & { sai: boolean }) | null>(null);
   const [apaga, setApaga] = useState(false);
@@ -232,9 +234,10 @@ export default function Financeiro() {
   /** as categorias do que está na tela, para o filtro */
   const categoriasDe = (xs: { categoria: string }[]) =>
     [...new Set([...xs.map((x) => x.categoria).filter(Boolean), ...(categoria ? [categoria] : [])])].sort((a, b) => a.localeCompare(b, "pt-BR"));
-  const lista = doFiltro
+  // com busca, procura em todas as contas da seção, pagas ou não: o filtro de cima não esconde o que se procura
+  const lista = (termo ? contas : doFiltro)
     .filter((c) => !categoria || c.categoria === categoria)
-    .filter((c) => !termo || semAcento([c.fornecedor, c.descricao, c.categoria, c.documento, nomeCorretor(c.corretorId)].join(" ")).includes(termo))
+    .filter((c) => !termo || bate(busca, c.fornecedor, c.descricao, c.categoria, c.documento, c.obs, nomeCorretor(c.corretorId)))
     .sort((a, b) => (a.pagoEm && b.pagoEm ? b.pagoEm.localeCompare(a.pagoEm) : a.vencimento.localeCompare(b.vencimento)));
 
   /** quem é: o escolhido na tela, o corretor do nome, o tipo da pessoa ligada ou o palpite da categoria */

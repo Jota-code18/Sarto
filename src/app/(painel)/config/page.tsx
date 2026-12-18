@@ -3,7 +3,8 @@ import { Download, Undo2, Upload } from "lucide-react";
 import { useState } from "react";
 import { type CampoDef, Formulario, type GrupoDef } from "@/componentes/formulario";
 import { TrocarSenha } from "@/componentes/senha";
-import { Botao, Cabecalho, Cartao, Confirmar, estiloBotao } from "@/componentes/ui";
+import { useBusca } from "@/componentes/busca";
+import { Botao, Busca, Cabecalho, Cartao, Confirmar, estiloBotao } from "@/componentes/ui";
 import { TIPOS_CERT } from "@/lib/certidoes";
 import { REGIMES } from "@/lib/nfse";
 import { brHora, hoje } from "@/lib/datas";
@@ -12,6 +13,7 @@ import { A_CONFIRMAR, pode } from "@/lib/regras";
 import { acao, exportarTudo, useSarto } from "@/lib/store";
 import { gestor } from "@/lib/telas";
 import type { Regras } from "@/lib/tipos";
+import { bate } from "@/lib/busca";
 
 const c = (k: keyof Regras | string, nome: string, tipo: CampoDef["tipo"], col: CampoDef["col"] = 2): CampoDef => ({
   k,
@@ -141,6 +143,8 @@ export default function Config() {
   const [f, setF] = useState(regras);
   const [conf, setConf] = useState<"" | "zero" | "importar">("");
   const [arq, setArq] = useState<unknown>(null);
+  const [q, setQ] = useBusca("/config");
+  const historico = (q.trim() ? dados.logs.filter((l) => bate(q, l.quem, l.texto, l.area)) : dados.logs).slice(0, 80);
   const mudou = JSON.stringify(f) !== JSON.stringify(regras);
   const backup = () => baixarArquivo(`backup-sarto-${hoje()}.json`, exportarTudo(), "application/json");
 
@@ -275,13 +279,19 @@ export default function Config() {
             {dados.logs.length === 0 ? (
               <p className="text-[13px] text-cinza">Vazio.</p>
             ) : (
-              <ul className="max-h-72 space-y-1.5 overflow-y-auto text-[13px]">
-                {dados.logs.slice(0, 80).map((l) => (
-                  <li key={l.id}>
-                    <span className="tabular-nums text-cinza">{brHora(l.em)}</span> {l.quem} {l.texto}
-                  </li>
-                ))}
-              </ul>
+              <>
+                <div className="mb-3">
+                  <Busca valor={q} onMuda={setQ} placeholder="Quem ou o quê" />
+                </div>
+                {historico.length === 0 && <p className="text-[13px] text-cinza">Nada com “{q}” no histórico.</p>}
+                <ul className="max-h-72 space-y-1.5 overflow-y-auto text-[13px]">
+                  {historico.map((l) => (
+                    <li key={l.id}>
+                      <span className="tabular-nums text-cinza">{brHora(l.em)}</span> {l.quem} {l.texto}
+                    </li>
+                  ))}
+                </ul>
+              </>
             )}
           </Cartao>
         </div>

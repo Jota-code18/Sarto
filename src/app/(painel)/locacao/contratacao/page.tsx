@@ -10,7 +10,8 @@ import { FimDoContrato, Pareceres, PastaDrive } from "@/componentes/contrato";
 import { ChecklistDocumentos } from "@/componentes/documentos";
 import { CAMPOS_PESSOA, Formulario, type GrupoDef } from "@/componentes/formulario";
 import { Kanban, SeletorColuna, useColunas } from "@/componentes/quadro";
-import { Abas, autoCertidoes, Botao, Cabecalho, Confirmar, Copiar, Fita, Gaveta, type ItemAuto, Itens, Nota, Selo, Vazio } from "@/componentes/ui";
+import { useBusca } from "@/componentes/busca";
+import { Abas, autoCertidoes, Botao, Busca, Cabecalho, Confirmar, Copiar, Fita, Gaveta, type ItemAuto, Itens, Nota, Selo, Vazio } from "@/componentes/ui";
 import { useParam } from "@/componentes/uso";
 import { condicoesDe } from "@/lib/condicoes";
 import { comAssinaturas } from "@/lib/assinaturas";
@@ -44,6 +45,7 @@ import { quemPode } from "@/lib/regras";
 import { acao, useSarto } from "@/lib/store";
 import type { ContratacaoLocacao, Feito, Operacao } from "@/lib/tipos";
 import { completarComJetimob, type ImovelJetimob, imovelPorCodigo } from "@/lib/jetimob";
+import { bate, daPessoa } from "@/lib/busca";
 
 const GARANTIAS = Object.entries(NOMES_GARANTIA).map(([id, nome]) => ({ id, nome }));
 const nova = (v: Record<string, unknown>) => abreContrato(v.operacao as Operacao | undefined);
@@ -224,6 +226,8 @@ export default function FunilContrato() {
     }
   };
   const [apaga, setApaga] = useState(false);
+  const [q, setQ] = useBusca("/locacao/contratacao");
+  const vistos = cards.filter((c) => bate(q, c.imovel, c.codigo, c.bairro, c.garantia, c.obs, ...daPessoa(c.proprietario), ...daPessoa(c.inquilino)));
   const existe = !!ed && dados.contratacoes.some((c) => c.id === ed.id);
   const nomeColuna = (id: string) => colunas.find((c) => c.id === colunaDoCard(colunas, id))?.nome ?? "";
 
@@ -463,9 +467,15 @@ export default function FunilContrato() {
         </Botao>
       </Cabecalho>
       {cards.length === 0 && <Vazio>Nenhuma proposta fechada. O card nasce na captação de locação (aba No ar) ou em Nova proposta.</Vazio>}
+      {cards.length > 0 && (
+        <div className="mb-4">
+          <Busca valor={q} onMuda={setQ} placeholder="Imóvel, código, inquilino ou proprietário" />
+        </div>
+      )}
+      {cards.length > 0 && vistos.length === 0 && <Vazio>Nenhum card com “{q}”.</Vazio>}
       <Kanban
         quadro="contratoLocacao"
-        itens={cards}
+        itens={vistos}
         chave={(c) => c.id}
         coluna={(c) => c.coluna}
         rotulo={(c) => `${c.imovel}, ${nomeColuna(c.coluna)}`}

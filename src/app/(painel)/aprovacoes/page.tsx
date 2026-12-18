@@ -1,7 +1,9 @@
 "use client";
 import { Check, X } from "lucide-react";
 import Link from "next/link";
-import { Botao, Cabecalho, Cartao, Selo, Vazio, Tabela } from "@/componentes/ui";
+import { useBusca } from "@/componentes/busca";
+import { Botao, Busca, Cabecalho, Cartao, Selo, Vazio, Tabela } from "@/componentes/ui";
+import { bate, daPessoa } from "@/lib/busca";
 import { br, prazo } from "@/lib/datas";
 import { nomeConta } from "@/lib/financeiro";
 import { brl, num } from "@/lib/formato";
@@ -13,6 +15,7 @@ import { acao, useSarto } from "@/lib/store";
 export default function Aprovacoes() {
   const { dados, regras, perfil } = useSarto();
   const { mudar, registrar, avisar, feito } = acao();
+  const [q, setQ] = useBusca("/aprovacoes");
   const aprovarConta = (id: string) => {
     const c = dados.contasPagar.find((x) => x.id === id);
     if (!c) return;
@@ -21,11 +24,17 @@ export default function Aprovacoes() {
     avisar("Pagamento aprovado");
   };
   const contrato = (id: string) => dados.contratos.find((c) => c.id === id);
-  const repasses = dados.repasses.filter((r) => r.status === "calculado");
-  const multas = dados.multas.filter((m) => m.status === "proposta");
-  const comissoes = dados.vendas.filter((v) => v.comissaoStatus === "enviada");
-  const contasPagar = dados.contasPagar.filter((c) => !c.pagoEm && c.tipo !== "receber" && !c.aprovada).sort((a, b) => a.vencimento.localeCompare(b.vencimento));
-  const outras = pendenciasDe(perfil, dados, regras).filter((p) => p.aprovar && p.href !== "/aprovacoes");
+  const doContrato = (id: string) => {
+    const k = contrato(id);
+    return k ? [k.codigo, k.imovel, ...daPessoa(k.proprietario), ...daPessoa(k.inquilino)] : [];
+  };
+  const repasses = dados.repasses.filter((r) => r.status === "calculado" && bate(q, ...doContrato(r.contratoId)));
+  const multas = dados.multas.filter((m) => m.status === "proposta" && bate(q, m.motivo, m.clausula, ...doContrato(m.contratoId)));
+  const comissoes = dados.vendas.filter((v) => v.comissaoStatus === "enviada" && bate(q, v.imovel, v.imovelCod, ...daPessoa(v.vendedor), ...daPessoa(v.comprador)));
+  const contasPagar = dados.contasPagar
+    .filter((c) => !c.pagoEm && c.tipo !== "receber" && !c.aprovada && bate(q, c.fornecedor, c.descricao, c.categoria, c.documento))
+    .sort((a, b) => a.vencimento.localeCompare(b.vencimento));
+  const outras = pendenciasDe(perfil, dados, regras).filter((p) => p.aprovar && p.href !== "/aprovacoes" && bate(q, p.texto));
   const totalRep = repasses.reduce((a, r) => a + r.liquido, 0);
 
   const aprovarRepasse = (id: string) => {
@@ -39,6 +48,9 @@ export default function Aprovacoes() {
   return (
     <>
       <Cabecalho area="GESTÃO APROVAÇÕES" titulo="Aprovações" texto="Dinheiro, contrato e conteúdo só andam com o sim de quem responde por eles." />
+      <div className="mb-5">
+        <Busca valor={q} onMuda={setQ} placeholder="Imóvel, pessoa ou fornecedor" />
+      </div>
       <div className="space-y-5">
         <Cartao
           titulo={`Repasses (${repasses.length})`}
@@ -276,7 +288,7 @@ export default function Aprovacoes() {
             </ul>
           </Cartao>
         )}
-        {repasses.length + comissoes.length + contasPagar.length + multas.length + outras.length === 0 && <Vazio>Tudo aprovado.</Vazio>}
+        {repasses.length + comissoes.length + contasPagar.length + multas.length + outras.length === 0 && <Vazio>{q ? `Nada para aprovar com “${q}”.` : "Tudo aprovado."}</Vazio>}
       </div>
     </>
   );

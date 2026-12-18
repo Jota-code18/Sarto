@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Botao, Busca, Cabecalho, Esqueleto, Gaveta, Nota, Segurar, Vazio } from "@/componentes/ui";
+import { useBusca } from "@/componentes/busca";
 import { br } from "@/lib/datas";
 import { DONOS_SENHA, type DonoSenha, deQuem, donosNaLista, filtrarSenhas, LIMITES, SETORES, type SenhaItem, TIPOS_SENHA, type TipoSenha } from "@/lib/senhas";
 import { acao } from "@/lib/store";
@@ -89,7 +90,7 @@ export default function Senhas() {
   const [tipo, setTipo] = useState<TipoSenha | "">("");
   const [dono, setDono] = useState("");
   const [erro, setErro] = useState("");
-  const [q, setQ] = useState("");
+  const [q, setQ] = useBusca("/senhas");
   const [ed, setEd] = useState<Ficha | null>(null);
   const [salvando, setSalvando] = useState(false);
   const [apagando, setApagando] = useState(false);

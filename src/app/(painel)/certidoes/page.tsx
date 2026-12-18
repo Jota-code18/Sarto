@@ -1,10 +1,12 @@
 "use client";
 import { useState } from "react";
 import { GavetaDossie, RISCO } from "@/componentes/dossie";
-import { Cabecalho, Cartao, Fita, Numero, Numeros, Selo, Vazio } from "@/componentes/ui";
+import { useBusca } from "@/componentes/busca";
+import { Busca, Cabecalho, Cartao, Fita, Numero, Numeros, Selo, Vazio } from "@/componentes/ui";
 import { useParam } from "@/componentes/uso";
 import { ondeFicaODossie, resumoDossie, type SituacaoCert, situacaoCert, TIPOS_CERT, tipoCert } from "@/lib/certidoes";
 import { prazo } from "@/lib/datas";
+import { bate } from "@/lib/busca";
 import { useSarto } from "@/lib/store";
 
 const ORIGEM = { venda: "Venda", captacao: "Captação", locacao: "Locação", avulso: "Avulso" } as const;
@@ -15,6 +17,8 @@ export default function Certidoes() {
   const pd = useParam("d");
   const [ab, setAb] = useState<string | null>(pd);
   const ds = dados.dossies.find((d) => d.id === ab);
+  const [q, setQ] = useBusca("/certidoes");
+  const lista = dados.dossies.filter((d) => bate(q, d.titulo, d.parecer, ORIGEM[d.origem], ...d.partes.flatMap((x) => [x.nome, x.doc, x.matricula, x.papel])));
   const todas = dados.dossies.flatMap((d) => d.certidoes.map((c) => ({ d, c, p: d.partes.find((x) => x.id === c.parteId) })));
   const sit = (s: SituacaoCert) => todas.filter((x) => situacaoCert(x.c) === s);
   const renovar = [...sit("vencida"), ...sit("vencendo")];
@@ -35,8 +39,10 @@ export default function Certidoes() {
 
       <div className="grid gap-6 lg:grid-cols-[1.4fr_1fr]">
         <section className="min-w-0 space-y-3">
+          {dados.dossies.length > 0 && <Busca valor={q} onMuda={setQ} placeholder="Dossiê, parte, CPF ou matrícula" />}
           {dados.dossies.length === 0 && <Vazio>Nenhum dossiê. Eles são abertos na aba Dossiê do card de captação, de locação, de venda ou do contrato.</Vazio>}
-          {dados.dossies.map((d) => {
+          {dados.dossies.length > 0 && lista.length === 0 && <Vazio>Nenhum dossiê com “{q}”.</Vazio>}
+          {lista.map((d) => {
             const r = resumoDossie(d.certidoes);
             return (
               <button key={d.id} type="button" onClick={() => setAb(d.id)} className="rounded-[var(--radius-cartao)] block w-full bg-linho p-5 text-left hover:bg-linha">

@@ -8,7 +8,27 @@ import { FimDoContrato, Pareceres, PastaDrive } from "@/componentes/contrato";
 import { AbaDossie } from "@/componentes/dossie";
 import { CAMPOS_PESSOA, Formulario, type GrupoDef } from "@/componentes/formulario";
 import { Finalizar, Kanban, SeletorColuna, useColunas } from "@/componentes/quadro";
-import { Abas, autoCertidoes, Botao, Cabecalho, Confirmar, Copiar, cx, estiloBotao, Fita, Gaveta, Itens, Nota, Numero, Numeros, Selo, Vazio, Tabela } from "@/componentes/ui";
+import { useBusca } from "@/componentes/busca";
+import {
+  Abas,
+  autoCertidoes,
+  Botao,
+  Busca,
+  Cabecalho,
+  Confirmar,
+  Copiar,
+  cx,
+  estiloBotao,
+  Fita,
+  Gaveta,
+  Itens,
+  Nota,
+  Numero,
+  Numeros,
+  Selo,
+  Vazio,
+  Tabela,
+} from "@/componentes/ui";
 import { useParam } from "@/componentes/uso";
 import { cobrarCertidoes, comCertidoes, montarDossie, parteDoNegocio, resumoDossie } from "@/lib/certidoes";
 import { agora, br, brHora, competencia, hoje } from "@/lib/datas";
@@ -34,6 +54,7 @@ import { contasDaVenda } from "@/lib/repasses";
 import { acao, useSarto } from "@/lib/store";
 import type { ItemAuto } from "@/componentes/ui";
 import type { Venda } from "@/lib/tipos";
+import { bate, daPessoa } from "@/lib/busca";
 
 const vazia = { nome: "", doc: "", tel: "", email: "" };
 
@@ -229,6 +250,8 @@ export function PainelVendas({ fase }: { fase: "pos" | "contrato" }) {
   // o card de um registro incompleto ganha os campos vazios em vez de derrubar a tela
   const todas = dados.vendas.filter((v) => !v.finalizada).map((v) => ({ ...base(), ...v }));
   const abertas = todas.filter((v) => emContrato(v) === (fase === "contrato"));
+  const [q, setQ] = useBusca(fase === "pos" ? "/pos-venda" : "/pos-venda/contrato");
+  const vistas = abertas.filter((v) => bate(q, v.imovel, v.imovelCod, v.banco, v.obs, nomeCor(v.corretorId), ...daPessoa(v.vendedor), ...daPessoa(v.comprador)));
   const mes = dados.vendas.filter((v) => v.criadaEm.startsWith(competencia(hoje())));
   const textoAvisos = ed
     ? `${ed.imovel}: está em ${nomeColuna(ed)}.${ed.finalizada ? "" : ` No checklist, a vez é de ${ETAPAS_VENDA[ed.etapa - 1].quem}: ${ETAPAS_VENDA[ed.etapa - 1].nome.toLowerCase()}.`}`
@@ -288,9 +311,15 @@ export function PainelVendas({ fase }: { fase: "pos" | "contrato" }) {
             : "Nenhuma venda fechada. O card chega aqui quando a proposta é aceita na pós-captação."}
         </Vazio>
       )}
+      {abertas.length > 0 && (
+        <div className="mb-4">
+          <Busca valor={q} onMuda={setQ} placeholder="Imóvel, código, comprador, vendedor ou corretor" />
+        </div>
+      )}
+      {abertas.length > 0 && vistas.length === 0 && <Vazio>Nenhum card com “{q}”.</Vazio>}
       <Kanban
         quadro={fase === "pos" ? "vendas" : "contratoVenda"}
-        itens={abertas}
+        itens={vistas}
         chave={(v) => v.id}
         coluna={colunaDe}
         rotulo={(v) => `${v.imovel}, ${nomeColuna(v)}`}

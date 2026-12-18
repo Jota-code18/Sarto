@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Formulario } from "@/componentes/formulario";
 import { Abas, Botao, Busca, Cabecalho, Cartao, Copiar, Escolha, Esqueleto, estiloBotao, Gaveta, ListaInfo, Nota, Numero, Numeros, Selo, Vazio } from "@/componentes/ui";
 import { useCarteira, useParam } from "@/componentes/uso";
+import { useBusca } from "@/componentes/busca";
 import { br, brHora, hoje } from "@/lib/datas";
 import { baixarArquivo, brl, csv, num, semAcento } from "@/lib/formato";
 import { FAIXAS, type FaixaNota, idNota, juntarNotas, lerNotas, mostrarNota, naFaixa, noUltimoRelatorio, porImovel, type ResumoNota } from "@/lib/notas";
@@ -82,7 +83,7 @@ export default function Carteira() {
   const problemas = presenca.filter((p) => p.problema).sort((a, b) => Number(b.grave) - Number(a.grave));
   const pa = useParam("aba");
   const [aba, setAba] = useState<Aba>(pa === "fora" || pa === "portais" ? "fora" : "todos");
-  const [q, setQ] = useState("");
+  const [q, setQ] = useBusca("/carteira");
   const [tipo, setTipo] = useState("");
   const [op, setOp] = useState<Operacao>("");
   const [faixa, setFaixa] = useState<FaixaNota>("");

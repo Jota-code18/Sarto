@@ -2,10 +2,12 @@
 import { Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Formulario } from "@/componentes/formulario";
-import { Botao, Cabecalho, Copiar, Escolha, Fita, Gaveta, Vazio } from "@/componentes/ui";
+import { useBusca } from "@/componentes/busca";
+import { Botao, Busca, Cabecalho, Copiar, Escolha, Fita, Gaveta, Vazio } from "@/componentes/ui";
 import { novoId } from "@/lib/formato";
 import { acao, useSarto } from "@/lib/store";
 import type { Pendencia } from "@/lib/tipos";
+import { bate } from "@/lib/busca";
 
 const ST: Record<Pendencia["status"], string> = { pedir: "A pedir", pedido: "Pedido", recebido: "Recebido" };
 
@@ -17,7 +19,11 @@ export default function Pendencias() {
   const [ed, setEd] = useState<Pendencia | null>(null);
   const todos = dados.pendencias;
   const pessoas = [...new Set(todos.map((p) => p.quem))];
-  const lista = todos.filter((p) => (!quem || p.quem === quem) && (!st || (st === "recebido" ? p.status === "recebido" : p.status !== "recebido")));
+  const [busca, setBusca] = useBusca("/pendencias");
+  const lista = todos.filter(
+    (p) =>
+      (!quem || p.quem === quem) && (!st || (st === "recebido" ? p.status === "recebido" : p.status !== "recebido")) && bate(busca, p.item, p.area, p.quem, p.bloqueia, p.nota),
+  );
   const grupos = [...new Set(lista.map((p) => p.quem))];
   const msg = (q: string) =>
     `Olá, ${q.split(" ")[0]}. Para o painel da Sarto andar, preciso de:\n\n${todos
@@ -35,7 +41,8 @@ export default function Pendencias() {
       <div className="mb-6 max-w-xl">
         <Fita parte={todos.filter((p) => p.status === "recebido").length} total={todos.length} rotulo="Recebidos" />
       </div>
-      <div className="mb-5 flex flex-wrap gap-3">
+      <div className="mb-5 flex flex-wrap items-end gap-3">
+        <Busca valor={busca} onMuda={setBusca} placeholder="Item, área ou o que destrava" />
         <Escolha rotulo="Quem" valor={quem} onMuda={setQuem} opcoes={[{ id: "", nome: "Todos" }, ...pessoas.map((p) => ({ id: p, nome: p }))]} />
         <Escolha
           rotulo="Situação"
@@ -48,7 +55,7 @@ export default function Pendencias() {
           ]}
         />
       </div>
-      {grupos.length === 0 && <Vazio>Nada aqui.</Vazio>}
+      {grupos.length === 0 && <Vazio>{busca ? `Nenhum item com “${busca}”.` : "Nada aqui."}</Vazio>}
       <div className="space-y-8">
         {grupos.map((g) => (
           <section key={g}>

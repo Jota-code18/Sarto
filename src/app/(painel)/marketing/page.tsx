@@ -2,12 +2,14 @@
 import { ChevronLeft, ChevronRight, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Formulario, type GrupoDef } from "@/componentes/formulario";
-import { Abas, Botao, Cabecalho, Cartao, Colunas, Confirmar, Copiar, cx, Gaveta, Nota, Numero, Numeros, Selo, type Tom, Vazio, Tabela, Quadro } from "@/componentes/ui";
+import { useBusca } from "@/componentes/busca";
+import { Abas, Botao, Busca, Cabecalho, Cartao, Colunas, Confirmar, Copiar, cx, Gaveta, Nota, Numero, Numeros, Selo, type Tom, Vazio, Tabela, Quadro } from "@/componentes/ui";
 import { br, brComp, brCurto, competencia, DIAS, hoje, maisComp, maisDias, paraData, segundaDe } from "@/lib/datas";
 import { brl, num, novoId } from "@/lib/formato";
 import { pode, quemPode } from "@/lib/regras";
 import { acao, useSarto } from "@/lib/store";
 import type { MetricaMkt, Post } from "@/lib/tipos";
+import { bate } from "@/lib/busca";
 
 const TIPO: Record<Post["tipo"], string> = { imovel: "Imóvel", vendido: "Vendido", institucional: "Institucional", curiosidade: "Curiosidade", video: "Vídeo" };
 const ST: Record<Post["status"], { nome: string; tom: Tom }> = {
@@ -36,6 +38,8 @@ export default function Marketing() {
   const [ed, setEd] = useState<Post | null>(null);
   const [me, setMe] = useState<MetricaMkt | null>(null);
   const [apaga, setApaga] = useState(false);
+  const [q, setQ] = useBusca("/marketing");
+  const achados = q.trim() ? dados.posts.filter((p) => bate(q, p.titulo, p.legenda, TIPO[p.tipo], ST[p.status].nome)).sort((a, b) => b.data.localeCompare(a.data)) : [];
 
   const dias = [0, 1, 2, 3, 4, 5, 6].map((n) => maisDias(seg, n));
   const fim = maisDias(seg, 6);
@@ -132,6 +136,29 @@ export default function Marketing() {
         ]}
       />
       {aba === "cronograma" && (
+        <div className="mb-4">
+          <Busca valor={q} onMuda={setQ} placeholder="Buscar post em qualquer semana" />
+        </div>
+      )}
+      {aba === "cronograma" && q.trim() !== "" && (
+        <div className="space-y-1.5">
+          {achados.length === 0 && <Vazio>Nenhum post com “{q}”.</Vazio>}
+          {achados.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              onClick={() => setEd(p)}
+              className="rounded-[var(--radius-cartao)] flex min-h-11 w-full flex-wrap items-center gap-x-3 gap-y-1 bg-linho p-3 text-left text-[14px] hover:bg-linha"
+            >
+              <span className="w-24 shrink-0 text-cinza tabular-nums">{br(p.data)}</span>
+              <span className="min-w-0 flex-1 font-medium">{p.titulo}</span>
+              <span className="text-[12px] uppercase text-cinza">{TIPO[p.tipo]}</span>
+              <Selo tom={ST[p.status].tom}>{ST[p.status].nome}</Selo>
+            </button>
+          ))}
+        </div>
+      )}
+      {aba === "cronograma" && !q.trim() && (
         <>
           <div className="mb-4 flex items-center gap-2">
             <Botao pequeno aria-label="Semana anterior" onClick={() => setSeg(maisDias(seg, -7))}>

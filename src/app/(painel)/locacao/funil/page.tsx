@@ -5,7 +5,8 @@ import { useEffect, useState } from "react";
 import { usePosso } from "@/componentes/ficha";
 import { CAMPOS_PESSOA, Formulario, type GrupoDef } from "@/componentes/formulario";
 import { Finalizar, Kanban, SeletorColuna, useColunas } from "@/componentes/quadro";
-import { Abas, Botao, Cabecalho, Confirmar, Fita, Gaveta, Itens, Nota, Selo, Tabela, Vazio } from "@/componentes/ui";
+import { useBusca } from "@/componentes/busca";
+import { Abas, Botao, Busca, Cabecalho, Confirmar, Fita, Gaveta, Itens, Nota, Selo, Tabela, Vazio } from "@/componentes/ui";
 import { useCarteira, useParam } from "@/componentes/uso";
 import { agora, br, hoje } from "@/lib/datas";
 import { brl, novoId } from "@/lib/formato";
@@ -13,6 +14,7 @@ import { ETAPAS_FUNIL, publicadosNoSite } from "@/lib/locacao";
 import { abertos as itensAbertos, colunaDoCard } from "@/lib/quadro";
 import { acao, useSarto } from "@/lib/store";
 import type { ContratacaoLocacao, FunilLocacao } from "@/lib/tipos";
+import { bate, daPessoa } from "@/lib/busca";
 
 const GRUPOS: GrupoDef[] = [
   {
@@ -52,8 +54,10 @@ export default function CaptacaoLocacao() {
   const [apaga, setApaga] = useState(false);
   const colunas = useColunas("captacaoLocacao");
   const cards = dados.funil.map((f) => ({ ...novo(""), ...f }));
-  const noQuadro = cards.filter((f) => !f.noAr);
-  const noAr = cards.filter((f) => f.noAr).sort((a, b) => (b.noAr?.em ?? "").localeCompare(a.noAr?.em ?? ""));
+  const [q, setQ] = useBusca("/locacao/funil");
+  const vistos = cards.filter((f) => bate(q, f.imovel, f.codigo, f.bairro, f.obs, ...daPessoa(f.proprietario), ...daPessoa(f.interessado)));
+  const noQuadro = vistos.filter((f) => !f.noAr);
+  const noAr = vistos.filter((f) => f.noAr).sort((a, b) => (b.noAr?.em ?? "").localeCompare(a.noAr?.em ?? ""));
   const emContrato = (f: FunilLocacao) => dados.contratacoes.find((c) => c.captacaoId === f.id);
   const abaixo = ed && ed.aluguel > 0 && ed.aluguel < regras.locacaoMinimo;
   const total = ETAPAS_FUNIL.reduce((a, e) => a + e.itens.length, 0);
@@ -144,9 +148,14 @@ export default function CaptacaoLocacao() {
           { id: "noar", nome: "No ar", n: noAr.length },
         ]}
       />
+      {cards.length > 0 && (
+        <div className="mb-4">
+          <Busca valor={q} onMuda={setQ} placeholder="Imóvel, código, bairro ou proprietário" />
+        </div>
+      )}
       {aba === "quadro" && (
         <>
-          {noQuadro.length === 0 && <Vazio>Nenhum imóvel em captação. Use Novo imóvel quando um proprietário quiser alugar.</Vazio>}
+          {noQuadro.length === 0 && <Vazio>{q ? `Nenhum imóvel com “${q}” no quadro.` : "Nenhum imóvel em captação. Use Novo imóvel quando um proprietário quiser alugar."}</Vazio>}
           <Kanban
             quadro="captacaoLocacao"
             itens={noQuadro}
@@ -174,7 +183,7 @@ export default function CaptacaoLocacao() {
       )}
       {aba === "noar" &&
         (noAr.length === 0 ? (
-          <Vazio>Nenhum imóvel no ar. Ele chega aqui quando a captação termina na última coluna do quadro.</Vazio>
+          <Vazio>{q ? `Nenhum imóvel no ar com “${q}”.` : "Nenhum imóvel no ar. Ele chega aqui quando a captação termina na última coluna do quadro."}</Vazio>
         ) : (
           <Tabela className="md:min-w-[640px]">
             <thead>

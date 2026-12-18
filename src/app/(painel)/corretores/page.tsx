@@ -4,7 +4,8 @@ import { Plus, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { FichaRH, fichaVazia, usePosso } from "@/componentes/ficha";
 import { Formulario, type GrupoDef, obrigatoriosVazios } from "@/componentes/formulario";
-import { Abas, Botao, Cabecalho, Confirmar, Copiar, Esqueleto, Fita, Gaveta, Itens, Nota, Numero, Numeros, Selo, Vazio } from "@/componentes/ui";
+import { useBusca } from "@/componentes/busca";
+import { Abas, Botao, Busca, Cabecalho, Confirmar, Copiar, Esqueleto, Fita, Gaveta, Itens, Nota, Numero, Numeros, Selo, Vazio } from "@/componentes/ui";
 import { apagarAnexos } from "@/lib/arquivos";
 import { CHECK_CORRETOR, TOTAL_CHECK_CORRETOR } from "@/lib/comercial";
 import { br, diasEntre, hoje } from "@/lib/datas";
@@ -12,6 +13,7 @@ import { brl, mascaraTel, novoId } from "@/lib/formato";
 import { acharNoJetimob, type CorretorJetimob, corretoresParaTrazer, type ImovelJetimob, soNumeros } from "@/lib/jetimob";
 import { acao, useSarto } from "@/lib/store";
 import type { Corretor, Ficha } from "@/lib/tipos";
+import { bate } from "@/lib/busca";
 
 const GRUPOS: GrupoDef[] = [
   {
@@ -155,6 +157,8 @@ export default function Corretores() {
   const [aba, setAba] = useState<"entrando" | "ativo" | "inativo">("entrando");
   const [apaga, setApaga] = useState(false);
   const por = (s: Corretor["status"]) => dados.corretores.filter((c) => c.status === s);
+  const [q, setQ] = useBusca("/corretores");
+  const daAba = por(aba).filter((c) => bate(q, c.nome, c.creci, c.tel, c.email, c.gestor, c.obs));
   const todos = CHECK_CORRETOR.flatMap((g) => g.itens);
   const pedido = (c: Corretor) =>
     `Olá, ${c.nome.split(" ")[0]}. Seja bem-vindo(a) à Sarto. Para concluir a sua entrada preciso de: documento com foto, comprovante de endereço, dados bancários, ${c.creci ? `cópia do CRECI ${c.creci}` : "número e cópia do CRECI"} e uma foto para os perfis.`;
@@ -207,11 +211,14 @@ export default function Corretores() {
           { id: "inativo", nome: "Inativos", n: por("inativo").length },
         ]}
       />
-      {por(aba).length === 0 ? (
-        <Vazio>Ninguém aqui.</Vazio>
+      <div className="mb-4">
+        <Busca valor={q} onMuda={setQ} placeholder="Nome, CRECI, telefone ou e-mail" />
+      </div>
+      {daAba.length === 0 ? (
+        <Vazio>{q ? `Ninguém com “${q}” nesta aba.` : "Ninguém aqui."}</Vazio>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {por(aba).map((c) => {
+          {daAba.map((c) => {
             const n = todos.filter((i) => c.checklist[i.id]).length;
             const leads = dados.leads.filter((l) => l.corretorId === c.id);
             return (

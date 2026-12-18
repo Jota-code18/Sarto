@@ -3,13 +3,15 @@ import { Plus, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { Formulario, type GrupoDef } from "@/componentes/formulario";
-import { Botao, Cabecalho, Cartao, Esqueleto, Gaveta, Nota, Selo, Vazio } from "@/componentes/ui";
+import { useBusca } from "@/componentes/busca";
+import { Botao, Busca, Cabecalho, Cartao, Esqueleto, Gaveta, Nota, Selo, Vazio } from "@/componentes/ui";
 import { emailValido } from "@/lib/contas";
 import { ACESSOS, senhaFraca } from "@/lib/permissao";
 import { PERFIS } from "@/lib/regras";
 import { useSarto } from "@/lib/store";
 import { MENU, vePagina } from "@/lib/telas";
 import type { Perfil } from "@/lib/tipos";
+import { bate } from "@/lib/busca";
 
 /** Conta como o servidor devolve (tabela usuarios do Supabase) */
 interface Conta {
@@ -220,7 +222,9 @@ export default function Usuarios() {
     }
   };
 
-  const contas = estado && "contas" in estado ? estado.contas : [];
+  const todas = estado && "contas" in estado ? estado.contas : [];
+  const [q, setQ] = useBusca("/usuarios");
+  const contas = todas.filter((x) => bate(q, x.nome, x.email, PERFIS[x.perfil]?.area, x.perfil));
   const ligado = !!estado && "login" in estado && estado.login;
 
   return (
@@ -240,31 +244,37 @@ export default function Usuarios() {
             <Nota tom="erro">{estado.erro}. As contas ficam no banco da Sarto; sem ele ligado, o painel usa a troca de perfil no menu.</Nota>
           ) : !estado.login ? (
             <PrimeirasContas />
-          ) : contas.length === 0 ? (
+          ) : todas.length === 0 ? (
             <Vazio>Ninguém cadastrado.</Vazio>
           ) : (
-            <ul className="divide-y divide-linha border-y border-linha">
-              {contas.map((x) => (
-                <li key={x.id}>
-                  <button
-                    type="button"
-                    onClick={() => abrir(daConta(x))}
-                    className="flex min-h-14 w-full flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-[var(--radius-cartao)] py-2.5 text-left hover:bg-linho"
-                  >
-                    <span className="min-w-0">
-                      <span className="block font-medium">{x.nome}</span>
-                      <span className="block break-words text-[13px] text-cinza">{x.email}</span>
-                    </span>
-                    <span className="flex flex-wrap gap-1.5">
-                      <Selo>{PERFIS[x.perfil]?.area ?? x.perfil}</Selo>
-                      {x.acessos.includes("financeiro") && <Selo tom="ok">Financeiro</Selo>}
-                      {x.trocar_senha && x.ativo && <Selo tom="alerta">Senha inicial</Selo>}
-                      {!x.ativo && <Selo tom="erro">Sem acesso</Selo>}
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
+            <>
+              <div className="mb-3">
+                <Busca valor={q} onMuda={setQ} placeholder="Nome, e-mail ou área" />
+              </div>
+              {contas.length === 0 && <Vazio>Ninguém com “{q}”.</Vazio>}
+              <ul className="divide-y divide-linha border-y border-linha">
+                {contas.map((x) => (
+                  <li key={x.id}>
+                    <button
+                      type="button"
+                      onClick={() => abrir(daConta(x))}
+                      className="flex min-h-14 w-full flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-[var(--radius-cartao)] py-2.5 text-left hover:bg-linho"
+                    >
+                      <span className="min-w-0">
+                        <span className="block font-medium">{x.nome}</span>
+                        <span className="block break-words text-[13px] text-cinza">{x.email}</span>
+                      </span>
+                      <span className="flex flex-wrap gap-1.5">
+                        <Selo>{PERFIS[x.perfil]?.area ?? x.perfil}</Selo>
+                        {x.acessos.includes("financeiro") && <Selo tom="ok">Financeiro</Selo>}
+                        {x.trocar_senha && x.ativo && <Selo tom="alerta">Senha inicial</Selo>}
+                        {!x.ativo && <Selo tom="erro">Sem acesso</Selo>}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </>
           )}
         </div>
         <Cartao titulo="O que cada perfil vê" className="self-start">

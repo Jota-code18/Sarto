@@ -1,7 +1,8 @@
 "use client";
 import { FileDown, FileUp, Plus, Printer, Trash2 } from "lucide-react";
 import { useState } from "react";
-import { Abas, Botao, Cabecalho, Confirmar, cx, estiloBotao, Fita, Gaveta, Nota, Selo, type Tom, Vazio } from "@/componentes/ui";
+import { useBusca } from "@/componentes/busca";
+import { Abas, Botao, Busca, Cabecalho, Confirmar, cx, estiloBotao, Fita, Gaveta, Nota, Selo, type Tom, Vazio } from "@/componentes/ui";
 import { useParam } from "@/componentes/uso";
 import { docxDeTexto, guardar, pegar, preencherDocx, textoDoDocx, conferir } from "@/lib/arquivos";
 import { agora, brHora } from "@/lib/datas";
@@ -11,6 +12,7 @@ import { taxaAdm } from "@/lib/locacao";
 import { pode, quemPode } from "@/lib/regras";
 import { acao, useSarto } from "@/lib/store";
 import type { Minuta, Modelo } from "@/lib/tipos";
+import { bate } from "@/lib/busca";
 
 const ST: Record<Minuta["status"], { nome: string; tom: Tom }> = {
   rascunho: { nome: "Rascunho", tom: "neutro" },
@@ -401,6 +403,13 @@ export default function Minutas() {
   const [ab, setAb] = useState<string | null>(pm);
   const [mod, setMod] = useState<Modelo | null>(null);
   const [aba, setAba] = useState<"minutas" | "modelos">("minutas");
+  const [q, setQ] = useBusca("/minutas");
+  const minutas = dados.minutas.filter((x) => {
+    const v = x.vendaId ? dados.vendas.find((y) => y.id === x.vendaId) : undefined;
+    const k = x.contratoId ? dados.contratos.find((y) => y.id === x.contratoId) : undefined;
+    return bate(q, x.titulo, x.notas, ST[x.status].nome, v?.imovel, v?.comprador?.nome, v?.vendedor?.nome, k?.imovel, k?.inquilino?.nome, k?.proprietario?.nome);
+  });
+  const modelos = dados.modelos.filter((x) => bate(q, x.nome, x.grupo));
   const [nova, setNova] = useState(!!pc);
   const m = dados.minutas.find((x) => x.id === ab);
   const contrato = dados.contratos.find((c) => c.id === pc);
@@ -453,6 +462,11 @@ export default function Minutas() {
           { id: "modelos", nome: "Modelos", n: dados.modelos.length },
         ]}
       />
+      {(dados.minutas.length > 0 || aba === "modelos") && (
+        <div className="mb-4">
+          <Busca valor={q} onMuda={setQ} placeholder={aba === "minutas" ? "Minuta, imóvel ou pessoa" : "Modelo ou grupo"} />
+        </div>
+      )}
       {aba === "minutas" &&
         (dados.minutas.length === 0 ? (
           <Vazio
@@ -464,9 +478,11 @@ export default function Minutas() {
           >
             Nenhuma minuta. Elas também nascem na etapa 4 do pós-venda.
           </Vazio>
+        ) : minutas.length === 0 ? (
+          <Vazio>Nenhuma minuta com “{q}”.</Vazio>
         ) : (
           <ul className="divide-y divide-linha border-y border-linha">
-            {dados.minutas.map((x) => {
+            {minutas.map((x) => {
               const hh = horasAte(x.prazo);
               return (
                 <li key={x.id}>
@@ -494,8 +510,9 @@ export default function Minutas() {
           <div className="mb-4">
             <Nota>Os modelos abaixo são provisórios, só para o fluxo andar. A Gabi pode subir os dela em Word e validar: o painel preenche mantendo a formatação.</Nota>
           </div>
+          {modelos.length === 0 && <Vazio>Nenhum modelo com “{q}”.</Vazio>}
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {dados.modelos.map((x) => (
+            {modelos.map((x) => (
               <button key={x.id} type="button" onClick={() => setMod(x)} className="rounded-[var(--radius-cartao)] bg-linho p-4 text-left hover:bg-linha">
                 <span className="text-[12px] uppercase text-cinza">{x.grupo}</span>
                 <span className="block font-semibold">{x.nome}</span>

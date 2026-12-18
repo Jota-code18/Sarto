@@ -27,6 +27,7 @@ import {
   Tabela,
 } from "@/componentes/ui";
 import { useCarteira } from "@/componentes/uso";
+import { useBusca } from "@/componentes/busca";
 import { br, diasEntre, hoje, prazo, segundaDe } from "@/lib/datas";
 import { baixarArquivo, brl, csv, linkWhats, mascaraTel, num, semAcento } from "@/lib/formato";
 import { linkSeguro } from "@/lib/protecao";
@@ -74,7 +75,7 @@ export default function Varredura() {
   const [portal, setPortal] = useState<"" | PortalBusca>("");
   const [bairro, setBairro] = useState("");
   const [areaMax, setAreaMax] = useState("");
-  const [q, setQ] = useState("");
+  const [q, setQ] = useBusca("/varredura");
   const [tipo, setTipo] = useState("");
   const [emp, setEmp] = useState("");
   const [negocio, setNegocio] = useState<"" | "venda" | "aluguel">("");

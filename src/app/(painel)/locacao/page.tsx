@@ -3,6 +3,7 @@ import { useRascunho } from "@/componentes/rascunho";
 import { ChecklistDocumentos } from "@/componentes/documentos";
 import { AbaDossie } from "@/componentes/dossie";
 import { FinanceiroLigado } from "@/componentes/financeiroLigado";
+import { useBusca } from "@/componentes/busca";
 import { apagarAnexos } from "@/lib/arquivos";
 import { Download, FileText, Plus, Trash2, Upload } from "lucide-react";
 import Link from "next/link";
@@ -538,7 +539,7 @@ export default function Locacao() {
   const [ed, setEd] = useState<Contrato | null>(null);
   const pAba = useParam("aba");
   const [aba, setAba] = useState<"visao" | "documentos" | "contas" | "dados" | "saida" | "dossie">(pAba === "dossie" ? "dossie" : "visao");
-  const [q, setQ] = useState("");
+  const [q, setQ] = useBusca("/locacao");
   const [f, setF] = useState<"" | "vermelho" | "amarelo" | "verde">("");
   const [fd, setFd] = useState<"" | "faltando" | "completos">("");
   // administração (cobra e repassa) ou intermediação (só a locação): cada uma na sua aba
