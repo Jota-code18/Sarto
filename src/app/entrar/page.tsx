@@ -1,31 +1,27 @@
-import { cookies, headers } from "next/headers";
+import { cookies } from "next/headers";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { botaoEntrada, erroEntrada, TelaEntrada } from "@/componentes/entrada";
-import { COOKIE, criarTrava, DURACAO_DIAS, emitirPasse, senhaConfere } from "@/lib/acesso";
+import { COOKIE, DURACAO_DIAS, emitirPasse, senhaConfere } from "@/lib/acesso";
 import { COOKIE_ACESSO, COOKIE_RENOVA, COOKIE_RENOVA_IDADE, entrar as entrarNoSupabase, loginLigado, opcoesCookie } from "@/lib/sessao";
 import { Recuperacao } from "./recuperacao";
 
 export const metadata = { title: "Entrar" };
 export const dynamic = "force-dynamic";
-const trava = criarTrava();
-// atrasa tentativa em série
+// Senha errada não trava a entrada (pedido do dono em 18/12/2026): o escritório sai pela mesma internet
+// e os erros de um travavam todos por 15 minutos. Cada erro só atrasa a resposta, e o Supabase limita
+// as tentativas de login por endereço.
 const atrasar = () => new Promise((r) => setTimeout(r, 900));
-const ipDe = async () => (await headers()).get("x-real-ip") ?? "local";
 
 /** Senha única (PAINEL_SENHA), enquanto não houver contas no Supabase */
 async function entrarComSenha(f: FormData) {
   "use server";
   const senha = process.env.PAINEL_SENHA;
   if (!senha) redirect("/");
-  const ip = await ipDe();
-  if (trava.travado(ip)) redirect("/entrar?erro=espera");
   if (!(await senhaConfere(senha, String(f.get("senha") ?? "").slice(0, 200)))) {
-    trava.errou(ip);
     await atrasar();
     redirect("/entrar?erro=1");
   }
-  trava.acertou(ip);
   (await cookies()).set(COOKIE, await emitirPasse(senha), opcoesCookie(60 * 60 * 24 * DURACAO_DIAS));
   redirect("/");
 }
@@ -38,18 +34,11 @@ async function entrarComEmail(f: FormData) {
     .toLowerCase()
     .slice(0, 254);
   const senha = String(f.get("senha") ?? "").slice(0, 200);
-  const ip = await ipDe();
-  // trava por aparelho e por conta: quem tenta muitas senhas numa conta também para
-  if (trava.travado(ip) || trava.travado(`conta:${email}`)) redirect("/entrar?erro=espera");
   const t = email && senha ? await entrarNoSupabase(email, senha).catch(() => null) : null;
   if (!t) {
-    trava.errou(ip);
-    trava.errou(`conta:${email}`);
     await atrasar();
     redirect("/entrar?erro=1");
   }
-  trava.acertou(ip);
-  trava.acertou(`conta:${email}`);
   const jar = await cookies();
   jar.set(COOKIE_ACESSO, t.acesso, opcoesCookie(COOKIE_RENOVA_IDADE));
   jar.set(COOKIE_RENOVA, t.renova, opcoesCookie(COOKIE_RENOVA_IDADE));
@@ -60,7 +49,7 @@ export default async function Entrar({ searchParams }: { searchParams: Promise<{
   const { erro, senha: avisoSenha } = await searchParams;
   const porPessoa = await loginLigado();
   if (!porPessoa && !process.env.PAINEL_SENHA) redirect("/");
-  const msgErro = erro === "espera" ? "Muitas tentativas. Espere 15 minutos." : porPessoa ? "E-mail ou senha incorretos." : "Senha incorreta.";
+  const msgErro = porPessoa ? "E-mail ou senha incorretos." : "Senha incorreta.";
   return (
     <TelaEntrada>
       <Recuperacao />
