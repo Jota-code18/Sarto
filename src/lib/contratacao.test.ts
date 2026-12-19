@@ -10,6 +10,8 @@ import {
   ETAPAS_CONTRATO,
   etapasDa,
   faltaParaContrato,
+  AGUARDA_MINUTA,
+  minutaAprovada,
   parecerAtual,
   pedidoDeDocumentos,
   podeFinalizar,
@@ -108,6 +110,24 @@ describe("funil de contrato de locação", () => {
     expect(faltaParaContrato(quase, { ...checklistDoCard(quase), certidoes: undefined } as unknown as Checklist)).toContain("Certidões e consultas em dia");
     const pronto = { ...quase, pareceres: [{ ...gabi, aceita: true, obs: "" }] };
     expect(faltaParaContrato(pronto)).toEqual([]);
+  });
+
+  it("o contrato só vai para assinatura com a minuta aprovada pelo proprietário", () => {
+    expect(ETAPAS_CONTRATO.find((e) => e.id === "conferencia")?.itens.map((i) => i.nome)).toContain("Minuta aprovada pelo proprietário");
+    expect(AGUARDA_MINUTA).toContain("Minuta aprovada pelo proprietário");
+    const { minuta_aprovada: _, ...semAprovacao } = ate("assinatura");
+    const pronto = { pareceres: [{ ...gabi, aceita: true, obs: "" }], drive: "https://d/x", driveEm: f };
+    // enviado depois da regra sem a aprovação: falta, e o envio fica travado
+    const depois = card({ ...pronto, checklist: { ...semAprovacao, enviado: { por: "Igor", em: "2026-12-20T10:00:00.000Z" } } });
+    expect(minutaAprovada(checklistDoCard(depois))).toBe(false);
+    expect(faltaParaContrato(depois)).toEqual(["Minuta aprovada pelo proprietário"]);
+    expect(minutaAprovada({})).toBe(false);
+    // aprovada pelo proprietário: libera
+    expect(minutaAprovada({ minuta_aprovada: f })).toBe(true);
+    // o que já tinha ido para assinatura antes de 19/12/2026 não volta atrás
+    const antes = card({ ...pronto, checklist: { ...semAprovacao, enviado: { por: "Igor", em: "2026-12-18T10:00:00.000Z" } } });
+    expect(minutaAprovada(checklistDoCard(antes))).toBe(true);
+    expect(faltaParaContrato(antes)).toEqual([]);
   });
 
   it("intermediação abre um contrato como a locação nova, sem administração", () => {

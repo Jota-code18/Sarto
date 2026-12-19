@@ -29,6 +29,7 @@ import {
   etapasDa,
   faltaParaContrato,
   ITENS_AUTOMATICOS,
+  minutaAprovada,
   NOMES_OPERACAO,
   parecerAtual,
   pedidoDeDocumentos,
@@ -654,7 +655,7 @@ export default function FunilContrato() {
                 />
                 {e.id === "drive" && <PastaDrive link={ed.drive} onLigar={ligarDrive} />}
                 {e.id === "analise" && <Pareceres pareceres={ed.pareceres} onParecer={parecerDo} />}
-                {existe && e.id === "assinatura" && <EnvioClickSign card={ed} doc="contrato" />}
+                {existe && e.id === "assinatura" && <EnvioClickSign card={ed} doc="contrato" aguardaMinuta={!minutaAprovada(check)} />}
                 {existe && e.id === "vistoria_assinatura" && <EnvioClickSign card={ed} doc="vistoria" />}
               </div>
             ))}

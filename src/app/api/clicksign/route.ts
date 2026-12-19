@@ -1,6 +1,7 @@
 import { NOMES_DOC, validarEnvio } from "@/lib/assinaturas";
 import { bancoLigado, lerArquivo } from "@/lib/banco";
 import { clicksignLigado, enviarParaAssinatura, RecusaClicksign } from "@/lib/clicksign";
+import { AGUARDA_MINUTA, minutaAprovada } from "@/lib/contratacao";
 import { agora } from "@/lib/datas";
 import { mesmaOrigem } from "@/lib/protecao";
 import { tipoReal } from "@/lib/tipoArquivo";
@@ -59,6 +60,7 @@ export async function POST(req: Request) {
   try {
     const card = await lerCard(pedido.contratacaoId);
     if (!card) return recusa(404, "Card não encontrado");
+    if (pedido.doc === "contrato" && !minutaAprovada(card.checklist ?? {})) return recusa(409, AGUARDA_MINUTA);
     // só PDF guardado neste card: ninguém manda para assinatura o arquivo de outro contrato
     if (!(await documentosDoCard(card.id)).some((d) => d.arquivo?.chave === pedido.arquivo)) return recusa(400, "O PDF não é deste card");
     imovel = card.imovel;

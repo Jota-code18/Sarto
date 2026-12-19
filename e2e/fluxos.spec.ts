@@ -940,6 +940,7 @@ test.describe("funil de contrato de locação", () => {
         "adm_assinado",
         "minuta",
         "conferido",
+        "minuta_aprovada",
         "enviado",
         "assinado",
         "vistoria_agendada",
