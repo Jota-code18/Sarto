@@ -777,5 +777,46 @@ export function dadosDemo(): Dados {
     { id: "rg_3", data: h, pessoa: "Verônica", bloco: "08:30", atividade: "Conferir pagamentos no banco", categoria: "Operacional" },
     { id: "rg_4", data: h, pessoa: "Verônica", bloco: "09:00", atividade: "Responder inquilino sobre boleto", categoria: "Atendimento" },
   ];
+
+  /* Lançamento na planta: tabela inventada, 3 andares de 4 unidades, situação marcada à mão */
+  const tipos = ["Studio", "Studio", "Studio amplo", "Sala"];
+  d.empreendimentos = [
+    {
+      id: "emp_0",
+      nome: "Residencial Exemplo",
+      incorporadora: "Incorporadora Modelo",
+      totalVagas: 8,
+      obs: "",
+      criadoEm: maisDias(h, -10),
+      situacaoManual: { "101": "vendida", "203": "reservada", "304": "indisponivel" },
+      tabela: {
+        versao: "V2",
+        titulo: "Tabela de vendas V2 (exemplo)",
+        arquivo: "tabela-exemplo.xlsx",
+        importadaEm: `${maisDias(h, -3)}T12:00:00.000Z`,
+        blocos: [
+          { nome: "Sem vaga", vaga: false, colunas: ["Valor final", "Entrada 10%"] },
+          { nome: "Com vaga (+ R$ 20.000)", vaga: true, colunas: ["Valor final", "Entrada 10%"] },
+        ],
+        unidades: [1, 2, 3].flatMap((andar) =>
+          [1, 2, 3, 4].map((k) => {
+            const preco = 200000 + andar * 5000 + k * 10000;
+            return {
+              n: `${andar}0${k}`,
+              pavimento: andar,
+              tipologia: tipos[k - 1],
+              area: 30 + k * 4,
+              varanda: k === 4 ? 0 : 6,
+              vista: k % 2 ? "Rua" : "Interna",
+              precos: [
+                [preco, preco / 10],
+                [preco + 20000, (preco + 20000) / 10],
+              ],
+            };
+          }),
+        ),
+      },
+    },
+  ];
   return d;
 }

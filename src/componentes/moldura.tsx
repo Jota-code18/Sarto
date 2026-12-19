@@ -2,6 +2,7 @@
 import {
   BadgeCheck,
   BookUser,
+  Building2,
   CalendarCheck,
   ChartColumn,
   Check,
@@ -65,6 +66,7 @@ const ICONES: Record<string, LucideIcon> = {
   "/locacao/funil": Key,
   "/leads": UsersRound,
   "/carteira": Star,
+  "/lancamentos": Building2,
   "/varredura": Radar,
   "/corretores": IdCard,
   "/locacao": FileText,

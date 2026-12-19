@@ -27,6 +27,7 @@ export function dadosVazios(): Dados {
     chamados: [],
     multas: [],
     vendas: [],
+    empreendimentos: [],
     dossies: [],
     modelos: structuredClone(MODELOS_PROVISORIOS),
     minutas: [],

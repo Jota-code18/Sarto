@@ -21,27 +21,35 @@ const textos = (xml: string) => [...xml.matchAll(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>
 
 const coluna = (ref: string) => [...ref.replace(/\d+/g, "")].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0) - 1;
 
-/** Só o que a importação precisa do .xlsx: primeira aba, texto e número. */
-export async function lerXlsx(dados: ArrayBuffer | Uint8Array): Promise<Linha[]> {
+/** Linhas de cada aba do .xlsx, na ordem das abas: texto e número (de fórmula, o último valor calculado). */
+export async function lerAbasXlsx(dados: ArrayBuffer | Uint8Array): Promise<string[][][]> {
   const { default: PizZip } = await import("pizzip");
   const z = new PizZip(dados);
   const comp = [...(z.file("xl/sharedStrings.xml")?.asText() ?? "").matchAll(/<si>([\s\S]*?)<\/si>/g)].map((m) => textos(m[1]));
   const abas = Object.keys(z.files)
     .filter((f) => /^xl\/worksheets\/sheet\d+\.xml$/.test(f))
     .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
-  const xml = abas.length ? (z.file(abas[0])?.asText() ?? "") : "";
-  const linhas: string[][] = [];
-  for (const l of xml.matchAll(/<row[^>]*>([\s\S]*?)<\/row>/g)) {
-    const cels: string[] = [];
-    for (const c of l[1].matchAll(/<c\s([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
-      const ref = /r="([A-Z]+\d+)"/.exec(c[1])?.[1];
-      const tipo = /t="(\w+)"/.exec(c[1])?.[1];
-      const v = /<v>([\s\S]*?)<\/v>/.exec(c[2] ?? "")?.[1] ?? "";
-      const i = ref ? coluna(ref) : cels.length;
-      cels[i] = tipo === "s" ? (comp[Number(v)] ?? "") : tipo === "inlineStr" ? textos(c[2] ?? "") : desfazer(v);
+  return abas.map((aba) => {
+    const xml = z.file(aba)?.asText() ?? "";
+    const linhas: string[][] = [];
+    for (const l of xml.matchAll(/<row[^>]*>([\s\S]*?)<\/row>/g)) {
+      const cels: string[] = [];
+      for (const c of l[1].matchAll(/<c\s([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
+        const ref = /r="([A-Z]+\d+)"/.exec(c[1])?.[1];
+        const tipo = /t="(\w+)"/.exec(c[1])?.[1];
+        const v = /<v>([\s\S]*?)<\/v>/.exec(c[2] ?? "")?.[1] ?? "";
+        const i = ref ? coluna(ref) : cels.length;
+        cels[i] = tipo === "s" ? (comp[Number(v)] ?? "") : tipo === "inlineStr" ? textos(c[2] ?? "") : desfazer(v);
+      }
+      linhas.push(Array.from(cels, (x) => (x ?? "").trim()));
     }
-    linhas.push(Array.from(cels, (x) => (x ?? "").trim()));
-  }
+    return linhas;
+  });
+}
+
+/** Só o que a importação precisa do .xlsx: primeira aba, texto e número. */
+export async function lerXlsx(dados: ArrayBuffer | Uint8Array): Promise<Linha[]> {
+  const linhas = (await lerAbasXlsx(dados))[0] ?? [];
   // relatórios costumam ter título antes do cabeçalho: começa na 1ª linha com 2 ou mais colunas
   const ini = linhas.findIndex((l) => l.filter(Boolean).length >= 2);
   if (ini < 0) return [];

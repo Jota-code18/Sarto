@@ -561,6 +561,50 @@ export interface Participante {
   papel: string;
   pct: number;
 }
+/** Situação de uma unidade de lançamento: a do site da incorporadora ou a marcada à mão */
+export type SituacaoUnidade = "livre" | "reservada" | "vendida" | "indisponivel";
+/** Um grupo de preços da tabela de vendas: "Sem vaga", "Com vaga"... A 1ª coluna é o preço total. */
+export interface BlocoPreco {
+  nome: string;
+  vaga: boolean;
+  colunas: string[];
+}
+export interface UnidadeVenda {
+  /** número da unidade, como a incorporadora escreve ("101", "2301") */
+  n: string;
+  pavimento: number;
+  tipologia: string;
+  area: number;
+  varanda: number;
+  vista: string;
+  /** valores de cada bloco, na ordem das colunas do bloco */
+  precos: number[][];
+}
+/** Tabela de vendas da incorporadora, como veio do arquivo. Trocar de versão é subir a nova. */
+export interface TabelaVendas {
+  versao: string;
+  /** linha de título do arquivo: costuma dizer validade e índice de correção */
+  titulo: string;
+  arquivo: string;
+  importadaEm: string;
+  blocos: BlocoPreco[];
+  unidades: UnidadeVenda[];
+}
+/** Empreendimento em lançamento: tabela de vendas e de onde vem a situação das unidades */
+export interface Empreendimento {
+  id: string;
+  nome: string;
+  incorporadora: string;
+  /** endereço https que o site da incorporadora usa para mostrar a situação ao vivo */
+  fonteSituacao?: string;
+  totalVagas?: number;
+  tabela?: TabelaVendas;
+  /** sem endereço da situação: o que o Igor marcou à mão; unidade fora daqui está livre */
+  situacaoManual?: Record<string, SituacaoUnidade>;
+  obs: string;
+  criadoEm: Dia;
+}
+
 export interface Venda {
   id: string;
   imovel: string;
@@ -991,6 +1035,7 @@ export interface Dados {
   chamados: Chamado[];
   multas: MultaProposta[];
   vendas: Venda[];
+  empreendimentos: Empreendimento[];
   dossies: Dossie[];
   modelos: Modelo[];
   minutas: Minuta[];

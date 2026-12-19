@@ -69,6 +69,7 @@ beforeAll(async () => {
     "0017_notas_fiscais.sql",
     "0018_livro_financeiro.sql",
     "0019_titulo_inteiro.sql",
+    "0020_empreendimentos.sql",
   ])
     await db.exec(readFileSync(`supabase/migrations/${m}`, "utf8"));
   for (const id of [SOCIO, LOCACAO, CORRETOR, INATIVO, SEM_CONVITE]) await db.exec(`insert into auth.users values ('${id}')`);
