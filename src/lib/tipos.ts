@@ -590,6 +590,47 @@ export interface TabelaVendas {
   blocos: BlocoPreco[];
   unidades: UnidadeVenda[];
 }
+/** Um final do andar-tipo (01, 02...): toda unidade com esse final tem estes dados */
+export interface PosicaoPlanta {
+  final: string;
+  tipologia: string;
+  /** m² */
+  area: number;
+  varanda: number;
+  vista: string;
+}
+/** Condição de pagamento da tabela; os números são % do preço, exceto quantidades e juros */
+export interface CondicaoPlanta {
+  nome: string;
+  /** parcelado: entrada, mensais, balões e o resto na entrega; price: entrada e o resto em parcelas iguais com juros */
+  tipo: "parcelado" | "price";
+  entrada: number;
+  /** quantidade de mensais (no price, de parcelas do financiamento) */
+  mensais: number;
+  mensaisPct: number;
+  baloes: number;
+  baloesPct: number;
+  /** % ao mês, só no price */
+  juros: number;
+}
+/** A tabela montada no painel, sem planilha: andares, finais, preço do m², vaga e condições */
+export interface Planta {
+  versao: string;
+  de: number;
+  ate: number;
+  posicoes: PosicaoPlanta[];
+  /** R$ por m² no primeiro andar */
+  m2: number;
+  /** quanto da varanda conta como área no preço (%) */
+  varandaPct: number;
+  /** cada andar acima soma este % ao preço do m² */
+  porAndarPct: number;
+  /** R$ da vaga; 0 é sem opção com vaga */
+  vaga: number;
+  condicoes: CondicaoPlanta[];
+  /** preço sem vaga escrito à mão numa unidade; vale mais que o do m² */
+  precos: Record<string, number>;
+}
 /** Empreendimento em lançamento: tabela de vendas e de onde vem a situação das unidades */
 export interface Empreendimento {
   id: string;
@@ -599,6 +640,8 @@ export interface Empreendimento {
   fonteSituacao?: string;
   totalVagas?: number;
   tabela?: TabelaVendas;
+  /** quando a tabela foi montada no painel: o que a gera (sem planilha) */
+  planta?: Planta;
   /** sem endereço da situação: o que o Igor marcou à mão; unidade fora daqui está livre */
   situacaoManual?: Record<string, SituacaoUnidade>;
   obs: string;

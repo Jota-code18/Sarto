@@ -18,6 +18,7 @@ export default {
     "src/lib/fin/lancamentos.ts",
     "src/lib/fin/mes.ts",
     "src/lib/fin/acesso.ts",
+    "src/lib/planta.ts",
   ],
   ignorePatterns: [".next", "public", "skill", ".playwright-mcp"],
   ignoreStatic: true,

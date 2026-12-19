@@ -246,3 +246,15 @@ describe("espelho", () => {
     expect(faltaNoEmpreendimento({ ...e, nome: "X", fonteSituacao: "https://x.example.com/s", totalVagas: 10 })).toBeNull();
   });
 });
+
+describe("tamanho do cadastro", () => {
+  it("tabela que passa do limite de gravação é recusada", async () => {
+    const { grandeDemais } = await import("./espelho");
+    const e = empreendimento();
+    const tabela = e.tabela;
+    if (!tabela) throw new Error("sem tabela");
+    expect(grandeDemais(e)).toBe(false);
+    const enorme = Array.from({ length: 3000 }, (_, i) => ({ ...tabela.unidades[0], n: String(1000 + i) }));
+    expect(grandeDemais({ ...e, tabela: { ...tabela, unidades: enorme } })).toBe(true);
+  });
+});
