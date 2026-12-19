@@ -201,6 +201,14 @@ const FONTES = [
     detalhe: (p) => juntar(p.area, p.quem),
   }),
   fonte({
+    nome: "Lançamentos",
+    href: "/lancamentos",
+    itens: (d) => d.empreendimentos,
+    campos: (e) => [e.nome, e.incorporadora],
+    titulo: (e) => e.nome,
+    detalhe: (e) => juntar(e.incorporadora, e.tabela && `${e.tabela.unidades.length} unidades`),
+  }),
+  fonte({
     nome: "Varredura dos portais",
     href: "/varredura",
     itens: (d) => d.anuncios.filter((a) => !a.saiuEm),

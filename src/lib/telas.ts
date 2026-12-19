@@ -25,6 +25,7 @@ export const MENU: { grupo: string; itens: Item[] }[] = [
     itens: [
       { href: "/leads", nome: "Leads", perfis: ["socios", "comercial", "corretor", "marketing"] },
       { href: "/carteira", nome: "Carteira e nota dos anúncios", perfis: ["socios", "comercial", "corretor", "marketing"] },
+      { href: "/lancamentos", nome: "Lançamentos", perfis: ["socios", "comercial"] },
       { href: "/varredura", nome: "Varredura dos portais", perfis: ["socios", "comercial"] },
       { href: "/corretores", nome: "Corretores", perfis: ["socios", "comercial", "marketing", "administrativo"] },
     ],
