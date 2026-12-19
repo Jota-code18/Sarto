@@ -64,7 +64,15 @@ export const ETAPAS_CONTRATO: EtapaContrato[] = [
   },
   { id: "analise", nome: "Análise jurídica (24h)", prazo: "analise", itens: [{ id: "parecer", nome: "Documentação aceita pelo jurídico" }] },
   { id: "confeccao", nome: "Contrato em confecção jurídica (24h)", prazo: "analise", itens: [{ id: "minuta", nome: "Contrato redigido pelo jurídico" }] },
-  { id: "conferencia", nome: "Contrato em conferência final", itens: [{ id: "conferido", nome: "Valores, datas, partes e garantia conferidos" }] },
+  {
+    id: "conferencia",
+    nome: "Contrato em conferência final",
+    itens: [
+      { id: "conferido", nome: "Valores, datas, partes e garantia conferidos" },
+      // o contrato só sobe para assinatura depois que o proprietário aprova a minuta
+      { id: "minuta_aprovada", nome: "Minuta aprovada pelo proprietário" },
+    ],
+  },
   {
     id: "assinatura",
     nome: "Contrato enviado para assinatura",
@@ -94,6 +102,16 @@ export const ETAPAS_CONTRATO: EtapaContrato[] = [
 export const COLUNA_ASSINATURA = "assinatura";
 const ATE_ASSINATURA = ETAPAS_CONTRATO.slice(0, ETAPAS_CONTRATO.findIndex((e) => e.id === COLUNA_ASSINATURA) + 1);
 const ITENS_VISTORIA = ETAPAS_CONTRATO.filter((e) => e.id === "vistoria" || e.id === "vistoria_assinatura").flatMap((e) => e.itens.map((i) => i.id));
+
+/**
+ * O contrato só vai para assinatura com a minuta aprovada pelo proprietário (decisão do dono em
+ * 19/12/2026). O que já tinha sido enviado antes dessa data não volta atrás.
+ */
+const ITEM_MINUTA_APROVADA = "minuta_aprovada";
+const REGRA_MINUTA = "2026-12-19";
+export const AGUARDA_MINUTA =
+  "O contrato vai para assinatura depois que o proprietário aprovar a minuta: marque “Minuta aprovada pelo proprietário” em Contrato em conferência final.";
+export const minutaAprovada = (check: Checklist) => !!check[ITEM_MINUTA_APROVADA] || (!!check.enviado && check.enviado.em < REGRA_MINUTA);
 
 /** Itens que o painel marca sozinho; marcar à mão não vale */
 export const ITENS_AUTOMATICOS = ["drive", "parecer", "certidoes"];
@@ -167,7 +185,7 @@ export function faltaParaContrato(c: ContratacaoLocacao, check: Checklist = chec
     if (!(c.aluguel > 0)) f.push("Valor do aluguel");
   }
   const ids = new Set(etapasDa(op).map((e) => e.id));
-  for (const e of ATE_ASSINATURA.filter((x) => ids.has(x.id))) for (const i of e.itens) if (!check[i.id]) f.push(i.nome);
+  for (const e of ATE_ASSINATURA.filter((x) => ids.has(x.id))) for (const i of e.itens) if (i.id === ITEM_MINUTA_APROVADA ? !minutaAprovada(check) : !check[i.id]) f.push(i.nome);
   return f;
 }
 

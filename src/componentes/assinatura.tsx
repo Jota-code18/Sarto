@@ -2,6 +2,7 @@
 import { Plus, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { type Assinante, assinantesDoCard, faltaNoAssinante, NOMES_DOC, NOMES_PAPEL } from "@/lib/assinaturas";
+import { AGUARDA_MINUTA } from "@/lib/contratacao";
 import { brHora } from "@/lib/datas";
 import { novoDocumento } from "@/lib/documentos";
 import { novoId } from "@/lib/formato";
@@ -32,7 +33,11 @@ const vazio = (papel: PapelAssinante): Linha => comChave({ nome: "", email: "", 
  * Envio do contrato ou do laudo de vistoria ao ClickSign, de dentro do card. Cada assinante recebe
  * o pedido por e-mail ou WhatsApp; quando todos assinam, o painel marca o item e guarda o PDF assinado.
  */
-export function EnvioClickSign({ card, doc }: { card: ContratacaoLocacao; doc: Assinatura["doc"] }) {
+/**
+ * `aguardaMinuta`: o contrato ainda não tem a minuta aprovada pelo proprietário, então não sobe
+ * para assinatura (o servidor confere de novo).
+ */
+export function EnvioClickSign({ card, doc, aguardaMinuta = false }: { card: ContratacaoLocacao; doc: Assinatura["doc"]; aguardaMinuta?: boolean }) {
   const { dados } = useSarto();
   const [cfg, setCfg] = useState<Config | null>(null);
   const [aberto, setAberto] = useState(false);
@@ -66,7 +71,9 @@ export function EnvioClickSign({ card, doc }: { card: ContratacaoLocacao; doc: A
     const { avisar, feito, conectar } = acao();
     setIndo(true);
     try {
-      // o PDF anexado agora precisa estar no banco antes: o servidor confere que ele é deste card
+      // o card (com a minuta aprovada marcada agora) e o PDF anexado precisam estar no banco antes:
+      // o servidor confere os dois
+      acao().salvar("contratacoes", card);
       await enviar();
       const nome = pdfs.find((d) => d.arquivo.chave === pdf)?.arquivo.nome ?? NOMES_DOC[doc];
       const r = await fetch("/api/clicksign", {
@@ -137,10 +144,14 @@ export function EnvioClickSign({ card, doc }: { card: ContratacaoLocacao; doc: A
         <Nota>O envio pelo ClickSign aparece aqui quando a chave de acesso estiver na Vercel.</Nota>
       ) : (
         <div className="flex flex-wrap gap-2">
-          {!aberto && (
-            <Botao pequeno tom="cheio" onClick={abrir}>
-              Enviar {doc === "contrato" ? "o contrato" : "o laudo"} pelo ClickSign
-            </Botao>
+          {doc === "contrato" && aguardaMinuta ? (
+            <Nota tom="alerta">{AGUARDA_MINUTA}</Nota>
+          ) : (
+            !aberto && (
+              <Botao pequeno tom="cheio" onClick={abrir}>
+                Enviar {doc === "contrato" ? "o contrato" : "o laudo"} pelo ClickSign
+              </Botao>
+            )
           )}
           {pendente && (
             <Botao pequeno disabled={indo} onClick={conferir}>
@@ -151,7 +162,7 @@ export function EnvioClickSign({ card, doc }: { card: ContratacaoLocacao; doc: A
       )}
       {cfg.ligado && pendente && !cfg.webhook && <p className="text-[12px] text-cinza">Sem o aviso automático do ClickSign: use "Conferir agora" depois que todos assinarem.</p>}
 
-      {aberto && (
+      {aberto && !(doc === "contrato" && aguardaMinuta) && (
         <section className="space-y-4 rounded-xl bg-linho px-4 py-4" aria-label={`Enviar ${NOMES_DOC[doc].toLowerCase()} pelo ClickSign`}>
           <div className="flex flex-wrap items-end gap-3">
             <label className="w-full min-w-0 text-[12px] font-medium sm:w-auto sm:flex-1">
