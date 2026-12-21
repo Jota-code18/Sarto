@@ -1,6 +1,7 @@
 import type { Dia } from "./datas";
 import { arred, lerValor, novoId, semAcento } from "./formato";
 import { linkSeguro } from "./protecao";
+import { MAX_ITEM } from "./sincronia";
 import type { BlocoPreco, Empreendimento, SituacaoUnidade, TabelaVendas, UnidadeVenda } from "./tipos";
 
 /**
@@ -266,3 +267,6 @@ export function faltaNoEmpreendimento(e: Empreendimento): string | null {
   if (e.totalVagas !== undefined && (e.totalVagas < 0 || !Number.isInteger(e.totalVagas))) return "O total de vagas precisa ser um número inteiro.";
   return null;
 }
+
+/** O painel grava cada cadastro inteiro de uma vez; tabela grande demais não sobe para o banco */
+export const grandeDemais = (e: Empreendimento) => JSON.stringify(e).length > MAX_ITEM;

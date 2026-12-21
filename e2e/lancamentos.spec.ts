@@ -1,36 +1,131 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import { comExemplos, xlsx } from "./apoio";
 
-// tudo aqui é inventado: empreendimento, unidades e preços
+// tudo aqui é inventado: empreendimentos, unidades e preços
+const cartao = (page: Page, nome: string) => page.locator("section[id^=lancamento-]").filter({ has: page.getByRole("heading", { name: new RegExp(`^${nome}`) }) });
+const setinha = (page: Page, nome: string) => page.getByRole("button", { name: new RegExp(`^${nome}`) });
+
 test.describe("lançamentos", () => {
+  test("cada lançamento é um card; a setinha mostra e esconde o espelho e fica lembrada", async ({ page }) => {
+    await comExemplos(page);
+    await page.goto("/lancamentos");
+    await expect(page.getByText("2 lançamentos.")).toBeVisible();
+    const exemplo = cartao(page, "Residencial Exemplo");
+    // com mais de um lançamento, os cards começam fechados, só com o resumo
+    await expect(exemplo.getByText("de 12 unidades")).toBeVisible();
+    await expect(setinha(page, "Residencial Exemplo")).toHaveAttribute("aria-expanded", "false");
+    await expect(page.getByRole("button", { name: /^Unidade 101,/ })).toHaveCount(0);
+
+    await setinha(page, "Residencial Exemplo").click();
+    await expect(setinha(page, "Residencial Exemplo")).toHaveAttribute("aria-expanded", "true");
+    await expect(exemplo.getByRole("button", { name: "Unidade 101, Studio, vendida" })).toBeVisible();
+    await page.reload();
+    await expect(cartao(page, "Residencial Exemplo").getByRole("button", { name: "Unidade 101, Studio, vendida" })).toBeVisible();
+
+    await setinha(page, "Residencial Exemplo").click();
+    await expect(page.getByRole("button", { name: /^Unidade 101,/ })).toHaveCount(0);
+    await page.reload();
+    await expect(cartao(page, "Residencial Exemplo").getByText("de 12 unidades")).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Unidade 101,/ })).toHaveCount(0);
+  });
+
   test("espelho por andar, filtros, detalhe da unidade e marcação à mão", async ({ page }) => {
     await comExemplos(page);
     await page.goto("/lancamentos");
-    await expect(page.getByRole("heading", { name: /Residencial Exemplo/ })).toBeVisible();
-    await expect(page.getByText("Tabela V2, importada em")).toBeVisible();
-    await expect(page.getByText("de 12 unidades")).toBeVisible();
+    await setinha(page, "Residencial Exemplo").click();
+    const exemplo = cartao(page, "Residencial Exemplo");
+    await expect(exemplo.getByText("Tabela V2, importada em")).toBeVisible();
+    await expect(exemplo.getByRole("button", { name: "Unidade 203, Studio amplo, reservada" })).toBeVisible();
 
-    // 101 vendida, 203 reservada, 304 indisponível; o resto livre
-    await expect(page.getByRole("button", { name: "Unidade 101, Studio, vendida" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Unidade 203, Studio amplo, reservada" })).toBeVisible();
+    await exemplo.getByLabel("Só livres").check();
+    await expect(exemplo.getByText("9 de 12 unidades com esses filtros.")).toBeVisible();
+    await expect(exemplo.getByRole("button", { name: /^Unidade 101,/ })).toHaveCount(0);
+    await exemplo.getByLabel("Tipologia", { exact: true }).selectOption("Sala");
+    await expect(exemplo.getByText("2 de 12 unidades com esses filtros.")).toBeVisible();
+    await exemplo.getByRole("button", { name: "Limpar" }).click();
+    await expect(exemplo.getByText("12 unidades em 3 andares.")).toBeVisible();
 
-    await page.getByLabel("Só livres").check();
-    await expect(page.getByText("9 de 12 unidades com esses filtros.")).toBeVisible();
-    await expect(page.getByRole("button", { name: /^Unidade 101,/ })).toHaveCount(0);
-    await page.getByLabel("Tipologia", { exact: true }).selectOption("Sala");
-    await expect(page.getByText("2 de 12 unidades com esses filtros.")).toBeVisible();
-    await page.getByRole("button", { name: "Limpar" }).click();
-    await expect(page.getByText("12 unidades em 3 andares.")).toBeVisible();
-
-    await page.getByRole("button", { name: /^Unidade 102,/ }).click();
+    await exemplo.getByRole("button", { name: /^Unidade 102,/ }).click();
     const gaveta = page.getByRole("dialog");
     await expect(gaveta.getByText("Unidade 102")).toBeVisible();
     await expect(gaveta.getByText("Com vaga (+ R$ 20.000)")).toBeVisible();
     await expect(gaveta.getByText(/R\$\s225\.000/).first()).toBeVisible();
+    // tabela vinda de planilha: o preço não muda por aqui
+    await expect(gaveta.getByText("Preço desta unidade")).toHaveCount(0);
     await gaveta.getByLabel("Situação da unidade").selectOption("reservada");
     await expect(page.getByText("Unidade 102: reservada.")).toBeVisible();
     await gaveta.getByRole("button", { name: "Fechar" }).first().click();
-    await expect(page.getByRole("button", { name: "Unidade 102, Studio, reservada" })).toBeVisible();
+    await expect(exemplo.getByRole("button", { name: "Unidade 102, Studio, reservada" })).toBeVisible();
+  });
+
+  test("monta a tabela na tela, sem planilha, e muda o preço de uma unidade", async ({ page }) => {
+    await page.goto("/lancamentos");
+    await page.getByRole("button", { name: "Cadastrar o primeiro" }).click();
+    await page.getByRole("dialog").getByLabel("Nome").fill("Torre Montada");
+    await page.getByRole("dialog").getByRole("button", { name: "Salvar" }).click();
+    await expect(page.getByText("Lançamento cadastrado. Agora monte a tabela ou suba a planilha.")).toBeVisible();
+
+    await page.getByRole("button", { name: "Montar a tabela" }).click();
+    const g = page.getByRole("dialog");
+    await expect(g.getByText("Diga quantas unidades tem cada andar.")).toBeVisible();
+    await g.getByLabel("Até o andar").fill("3");
+    await g.getByLabel("Versão da tabela").fill("V1");
+    await g.getByLabel("Unidades por andar").fill("2");
+    await g.getByLabel("Tipologia do final 01").fill("Studio");
+    await g.getByLabel("Área (m²) do final 01").fill("30");
+    await g.getByLabel("Varanda (m²) do final 01").fill("8");
+    await g.getByLabel("Vista do final 01").fill("Rua");
+    await g.getByLabel("Tipologia do final 02").fill("Loft");
+    await g.getByLabel("Área (m²) do final 02").fill("40");
+    await g.getByLabel("Vista do final 02").fill("Interna");
+    await g.getByLabel("Preço do m² (no primeiro andar)").fill("8000");
+    await g.getByLabel("Parte da varanda que entra no preço (%)").fill("25");
+    await g.getByLabel("Cada andar acima soma ao m² (%)").fill("1");
+    await g.getByLabel("Valor da vaga (vazio se não vende vaga)").fill("30000");
+    await g.getByRole("button", { name: "Mais uma condição" }).click();
+    await expect(g.getByText(/Gera 6 unidades em 3 andares\. Unidade 101: R\$\s256\.000 sem vaga, R\$\s286\.000 com vaga\./)).toBeVisible();
+    await g.getByRole("button", { name: "Salvar a tabela" }).click();
+    await expect(page.getByText("Tabela montada: 6 unidades.")).toBeVisible();
+
+    const torre = cartao(page, "Torre Montada");
+    await expect(torre.getByText("Tabela V1, montada no painel em")).toBeVisible();
+    await expect(torre.getByText("6 unidades em 3 andares.")).toBeVisible();
+    await torre.getByRole("button", { name: "Unidade 301, Studio, livre" }).click();
+    const gaveta = page.getByRole("dialog");
+    await expect(gaveta.getByText(/R\$\s261\.120/).first()).toBeVisible();
+    await expect(gaveta.getByText("Opção 1 · 48x").first()).toBeVisible();
+    await gaveta.getByLabel("Valor final, sem vaga").fill("300000");
+    await gaveta.getByRole("button", { name: "Salvar preço" }).click();
+    await expect(page.getByText("Unidade 301: preço salvo.")).toBeVisible();
+    await expect(gaveta.getByText(/R\$\s300\.000/).first()).toBeVisible();
+    await expect(gaveta.getByText(/R\$\s330\.000/).first()).toBeVisible();
+    await gaveta.getByRole("button", { name: "Voltar ao preço do m²" }).click();
+    await expect(gaveta.getByText(/R\$\s261\.120/).first()).toBeVisible();
+  });
+
+  test("o que foi digitado na tabela fica guardado, separado por lançamento", async ({ page }) => {
+    await comExemplos(page);
+    await page.goto("/lancamentos");
+    await setinha(page, "Residencial Exemplo").click();
+    await cartao(page, "Residencial Exemplo").getByRole("button", { name: "Montar a tabela" }).click();
+    await page.getByRole("dialog").getByLabel("Até o andar").fill("9");
+    await page.getByRole("dialog").getByRole("button", { name: "Fechar" }).first().click();
+
+    // outro lançamento sem tabela montada não recebe o rascunho deste
+    await page.getByRole("button", { name: "Novo lançamento" }).first().click();
+    await page.getByRole("dialog").getByLabel("Nome").fill("Torre Sem Tabela");
+    await page.getByRole("dialog").getByRole("button", { name: "Salvar" }).click();
+    await cartao(page, "Torre Sem Tabela").getByRole("button", { name: "Montar a tabela" }).click();
+    await expect(page.getByRole("dialog").getByLabel("Até o andar")).toHaveValue("1");
+    await expect(page.getByRole("button", { name: "Recuperar" })).toHaveCount(0);
+    await page.getByRole("dialog").getByRole("button", { name: "Fechar" }).first().click();
+
+    await page.reload();
+    // o card continua aberto: a setinha fica lembrada no aparelho
+    await expect(setinha(page, "Residencial Exemplo")).toHaveAttribute("aria-expanded", "true");
+    await cartao(page, "Residencial Exemplo").getByRole("button", { name: "Montar a tabela" }).click();
+    await page.getByRole("button", { name: "Recuperar" }).click();
+    await expect(page.getByRole("dialog").getByLabel("Até o andar")).toHaveValue("9");
   });
 
   test("cadastra o lançamento e sobe a tabela de vendas em Excel", async ({ page }) => {
@@ -44,9 +139,9 @@ test.describe("lançamentos", () => {
     await expect(page.getByText("O endereço da situação precisa começar com https://")).toBeVisible();
     await gaveta.getByLabel("Endereço da situação no site").fill("");
     await gaveta.getByRole("button", { name: "Salvar" }).click();
-    await expect(page.getByText("Lançamento cadastrado. Agora suba a tabela de vendas.")).toBeVisible();
+    await expect(page.getByText("Lançamento cadastrado. Agora monte a tabela ou suba a planilha.")).toBeVisible();
 
-    await page.getByLabel("Subir a tabela (Excel)").setInputFiles({
+    await page.getByLabel("Subir planilha (Excel)").setInputFiles({
       name: "tabela-teste.xlsx",
       mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
       buffer: xlsx([
@@ -74,14 +169,16 @@ test.describe("lançamentos", () => {
       return r.fulfill({ json: { unidades: { "301": "vendida", "302": "reservada" }, vagasOcupadas: ["001", "002", "003"], em: "2026-12-19T13:00:00.000Z" } });
     });
     await page.goto("/lancamentos");
-    await expect(page.getByRole("button", { name: "Unidade 301, Studio, vendida" })).toBeVisible();
+    const exemplo = cartao(page, "Residencial Exemplo");
+    await expect(exemplo.getByText("Situação do site lida em")).toBeVisible();
+    await expect(exemplo.getByText("de 8").first()).toBeVisible();
+    await setinha(page, "Residencial Exemplo").click();
+    await expect(exemplo.getByRole("button", { name: "Unidade 301, Studio, vendida" })).toBeVisible();
     // com o site valendo, a marcação à mão não conta
-    await expect(page.getByRole("button", { name: "Unidade 101, Studio, livre" })).toBeVisible();
-    await expect(page.getByText("Situação do site lida em")).toBeVisible();
-    await expect(page.getByText("de 8").first()).toBeVisible();
+    await expect(exemplo.getByRole("button", { name: "Unidade 101, Studio, livre" })).toBeVisible();
     expect(pedidos).toBeGreaterThan(0);
 
-    await page.getByRole("button", { name: /^Unidade 302,/ }).click();
+    await exemplo.getByRole("button", { name: /^Unidade 302,/ }).click();
     await expect(page.getByRole("dialog").getByText("A situação vem do site da incorporadora")).toBeVisible();
     await expect(page.getByRole("dialog").getByLabel("Situação da unidade")).toHaveCount(0);
   });
@@ -93,26 +190,42 @@ test.describe("lançamentos", () => {
     await page.route("**/api/dados/situacao**", (r) => r.fulfill({ status: 502, json: { erro: "O site da incorporadora não respondeu. Tento de novo em alguns minutos." } }));
     await page.goto("/lancamentos");
     await expect(page.getByText("O site da incorporadora não respondeu.")).toBeVisible();
+    await setinha(page, "Residencial Exemplo").click();
     await expect(page.getByRole("button", { name: "Unidade 101, Studio, sem leitura" })).toBeVisible();
   });
 
-  test("a busca geral leva ao lançamento, e a busca da tela fica para as unidades", async ({ page }) => {
+  test("logo depois do cadastro, a leitura tenta de novo sozinha", async ({ page }) => {
+    await comExemplos(page, "socios", (d) => {
+      d.empreendimentos[0].fonteSituacao = "https://incorporadora.example.com/situacao";
+    });
+    let vezes = 0;
+    await page.route("**/api/dados/situacao**", (r) =>
+      ++vezes === 1
+        ? r.fulfill({ status: 404, json: { erro: "O empreendimento ainda não chegou ao banco. Tente de novo em alguns segundos." } })
+        : r.fulfill({ json: { unidades: {}, vagasOcupadas: [], em: "2026-12-19T13:00:00.000Z" } }),
+    );
+    await page.goto("/lancamentos");
+    await expect(cartao(page, "Residencial Exemplo").getByText("Situação do site lida em")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText("ainda não chegou ao banco")).toHaveCount(0);
+  });
+
+  test("a busca geral abre o card do lançamento", async ({ page }) => {
     await comExemplos(page);
     await page.goto("/");
     const abrir = page.getByRole("button", { name: "Buscar em todo o painel" });
     await expect(abrir).toBeVisible({ timeout: 15_000 });
     await abrir.click();
-    await page.getByRole("searchbox", { name: "O que procurar" }).fill("residencial exemplo");
-    // os resultados vêm agrupados por tela; outras telas também citam o exemplo
+    await page.getByRole("searchbox", { name: "O que procurar" }).fill("edificio modelo");
+    // os resultados vêm agrupados por tela; outras telas também podem citar o exemplo
     await page
       .locator("section")
       .filter({ has: page.getByRole("heading", { name: /^Lançamentos/ }) })
-      .getByRole("button", { name: /Residencial Exemplo/ })
+      .getByRole("button", { name: /Edifício Modelo Sul/ })
       .click();
     await expect(page).toHaveURL(/\/lancamentos$/);
-    await expect(page.getByRole("heading", { name: /Residencial Exemplo/ })).toBeVisible();
-    await expect(page.getByRole("searchbox", { name: "Buscar unidade, tipologia ou vista" })).toHaveValue("");
-    await expect(page.getByText("12 unidades em 3 andares.")).toBeVisible();
+    await expect(setinha(page, "Edifício Modelo Sul")).toHaveAttribute("aria-expanded", "true");
+    await expect(cartao(page, "Edifício Modelo Sul").getByText("6 unidades em 2 andares.")).toBeVisible();
+    await expect(setinha(page, "Residencial Exemplo")).toHaveAttribute("aria-expanded", "false");
   });
 
   test("perfil sem permissão não vê a tela no menu", async ({ page }) => {

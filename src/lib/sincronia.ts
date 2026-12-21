@@ -13,7 +13,7 @@ export const vaiProBanco = (c: string) => NO_BANCO.has(c);
 
 const ID = /^[A-Za-z0-9_.:-]{1,60}$/;
 const MAX_OPS = 3000;
-const MAX_ITEM = 400_000;
+export const MAX_ITEM = 400_000;
 const MAX_ATIVIDADES = 200;
 
 export type Op = { colecao: string; op: "salvar"; id: string; dados: Record<string, unknown> } | { colecao: string; op: "remover"; id: string };

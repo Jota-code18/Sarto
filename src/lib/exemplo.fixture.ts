@@ -3,8 +3,9 @@ import { certidoesPadrao } from "./certidoes";
 import { TOTAL_CHECK_CORRETOR, CHECK_CORRETOR } from "./comercial";
 import { competencia, diaNoMes, hoje, maisComp, maisDias, maisMeses, segundaDe } from "./datas";
 import { calcularRepasse, CHECK_CONTRATO } from "./locacao";
+import { novaCondicao, plantaVazia, tabelaDaPlanta } from "./planta";
 import { REGRAS } from "./regras";
-import type { Captacao, Certidao, Checklist, Cobranca, Contrato, ContratacaoLocacao, Corretor, Dados, Lead, Parte, Pessoa, Venda } from "./tipos";
+import type { Captacao, Certidao, Checklist, Cobranca, Contrato, ContratacaoLocacao, Corretor, Dados, Lead, Parte, Pessoa, Planta, Venda } from "./tipos";
 
 const pessoa = (nome: string, n: number, doc = ""): Pessoa => ({
   nome,
@@ -818,5 +819,37 @@ export function dadosDemo(): Dados {
       },
     },
   ];
+
+  /* Outro lançamento, montado no painel sem planilha: 2 andares de 3 unidades, com vaga e duas condições */
+  const planta: Planta = {
+    ...plantaVazia(),
+    versao: "V1",
+    de: 1,
+    ate: 2,
+    posicoes: [
+      { final: "01", tipologia: "Studio", area: 28, varanda: 5, vista: "Praça" },
+      { final: "02", tipologia: "Studio", area: 28, varanda: 5, vista: "Interna" },
+      { final: "03", tipologia: "Garden", area: 55, varanda: 20, vista: "Praça" },
+    ],
+    m2: 7000,
+    varandaPct: 50,
+    porAndarPct: 1,
+    vaga: 25000,
+    condicoes: [
+      { ...novaCondicao(1), entrada: 10, mensais: 36, mensaisPct: 30 },
+      { ...novaCondicao(2), tipo: "price", entrada: 10, mensais: 120, juros: 1 },
+    ],
+    precos: { "203": 450000 },
+  };
+  d.empreendimentos.push({
+    id: "emp_1",
+    nome: "Edifício Modelo Sul",
+    incorporadora: "Construtora Exemplo",
+    obs: "",
+    criadoEm: maisDias(h, -2),
+    situacaoManual: { "102": "reservada" },
+    planta,
+    tabela: tabelaDaPlanta(planta, `${maisDias(h, -1)}T12:00:00.000Z`),
+  });
   return d;
 }

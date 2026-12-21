@@ -1,0 +1,476 @@
+"use client";
+import { Ban, ChevronDown, CircleCheck, Clock, LayoutGrid, Pencil, RefreshCw, Upload } from "lucide-react";
+import { type ChangeEvent, type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
+import { Dinheiro } from "@/componentes/formulario";
+import { Botao, Busca, Confirmar, cx, Escolha, estiloBotao, Gaveta, ListaInfo, Nota, Selo, type Tom, Vazio } from "@/componentes/ui";
+import { bate } from "@/lib/busca";
+import { agora, br, brHora } from "@/lib/datas";
+import {
+  andares,
+  FILTRO_VAZIO,
+  type FiltroEspelho,
+  grandeDemais,
+  MARCAVEIS,
+  marcarSituacao,
+  opcoes,
+  resumoDoEspelho,
+  SITUACOES,
+  type SituacaoAoVivo,
+  type SituacaoNoEspelho,
+  situacaoDa,
+  tabelaDasAbas,
+} from "@/lib/espelho";
+import { brl, brlInteiro, num } from "@/lib/formato";
+import { lerAbasXlsx } from "@/lib/planilha";
+import { comPrecoDaUnidade, tabelaDaPlanta } from "@/lib/planta";
+import { acao } from "@/lib/store";
+import type { Empreendimento, SituacaoUnidade, TabelaVendas, UnidadeVenda } from "@/lib/tipos";
+
+const COR: Record<SituacaoNoEspelho, string> = {
+  livre: "bg-okf text-ok",
+  reservada: "bg-alertaf text-alerta",
+  vendida: "bg-errof text-erro",
+  indisponivel: "bg-linho text-cinza",
+  "sem-leitura": "border border-dashed border-linha text-cinza",
+};
+const ICONE = { reservada: Clock, vendida: CircleCheck, indisponivel: Ban } as const;
+const TOM: Record<SituacaoNoEspelho, Tom> = { livre: "ok", reservada: "alerta", vendida: "erro", indisponivel: "neutro", "sem-leitura": "neutro" };
+const LEITURA = 2 * 60_000;
+/** logo depois do cadastro, o registro ainda está subindo para o banco: tenta de novo em poucos segundos */
+const DE_NOVO = 5_000;
+const MAX_ARQUIVO = 10 * 1024 * 1024;
+
+/** Lê a situação no servidor ao abrir, a cada 2 minutos com a tela à vista e ao voltar para ela */
+function useSituacao(e: Empreendimento) {
+  const id = e.fonteSituacao ? e.id : "";
+  const fonte = e.fonteSituacao ?? "";
+  const [estado, setEstado] = useState<{ dados: SituacaoAoVivo | null; erro: string; lendo: boolean }>({ dados: null, erro: "", lendo: false });
+  const espera = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const ler = useCallback(
+    async (tentativa = 0) => {
+      if (!id) return;
+      setEstado((s) => ({ ...s, lendo: true }));
+      try {
+        const r = await fetch(`/api/dados/situacao?id=${encodeURIComponent(id)}`, { cache: "no-store" });
+        if (r.status === 404 && tentativa < 3) {
+          espera.current = setTimeout(() => ler(tentativa + 1), DE_NOVO);
+          return;
+        }
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.erro || "Não consegui ler a situação no site.");
+        setEstado({ dados: j as SituacaoAoVivo, erro: "", lendo: false });
+      } catch (x) {
+        setEstado((s) => ({ dados: s.dados, erro: (x as Error).message, lendo: false }));
+      }
+    },
+    [id],
+  );
+  // biome-ignore lint/correctness/useExhaustiveDependencies: o endereço novo pede leitura nova
+  useEffect(() => {
+    setEstado({ dados: null, erro: "", lendo: false });
+    if (!id) return;
+    ler();
+    const t = setInterval(() => !document.hidden && ler(), LEITURA);
+    const voltou = () => !document.hidden && ler();
+    document.addEventListener("visibilitychange", voltou);
+    return () => {
+      clearInterval(t);
+      if (espera.current) clearTimeout(espera.current);
+      document.removeEventListener("visibilitychange", voltou);
+    };
+  }, [id, fonte, ler]);
+  return { ...estado, ler: () => ler() };
+}
+
+const dinheiro = (v: number) => brl(v, !Number.isInteger(v));
+const m2 = (v: number) => (v ? `${num(v, 2)} m²` : "");
+
+/**
+ * Um lançamento: nome, resumo sempre à vista e, aberto pela setinha, o espelho por andar com filtros.
+ * Cada card lê a própria situação ao vivo.
+ */
+export function CartaoLancamento({
+  e,
+  grava,
+  aberto,
+  onAlterna,
+  onEditar,
+  onMontar,
+}: {
+  e: Empreendimento;
+  grava: boolean;
+  aberto: boolean;
+  onAlterna: (aberto: boolean) => void;
+  onEditar: () => void;
+  onMontar: () => void;
+}) {
+  const { salvar, avisar } = acao();
+  const viva = useSituacao(e);
+  const corpo = useId();
+  const [filtro, setFiltro] = useState<FiltroEspelho>(FILTRO_VAZIO);
+  const [q, setQ] = useState("");
+  const [aberta, setAberta] = useState<string | null>(null);
+  const [trocar, setTrocar] = useState<{ tabela: TabelaVendas; avisos: string[] } | null>(null);
+  const [lendoArquivo, setLendoArquivo] = useState(false);
+
+  const aoVivo = e.fonteSituacao ? viva.dados : null;
+  const resumo = resumoDoEspelho(e, aoVivo);
+  const pisos = aberto
+    ? andares(e, aoVivo, filtro)
+        .map((a) => ({ ...a, unidades: a.unidades.filter((u) => bate(q, u.n, u.tipologia, u.vista)) }))
+        .filter((a) => a.unidades.length)
+    : [];
+  const mostradas = pisos.reduce((s, a) => s + a.unidades.length, 0);
+  const filtrando = filtro !== FILTRO_VAZIO || !!q;
+  const unidade = e.tabela?.unidades.find((u) => u.n === aberta) ?? null;
+
+  const gravar = (novo: Empreendimento, aviso: string, tom: "ok" | "dica" = "ok") => {
+    if (grandeDemais(novo)) return avisar("A tabela ficou grande demais para gravar. Confira se o arquivo é só a tabela de vendas.", "erro");
+    salvar("empreendimentos", novo);
+    avisar(aviso, tom);
+  };
+  const gravarTabela = (tabela: TabelaVendas, avisos: string[]) =>
+    gravar({ ...e, tabela, planta: undefined }, [`Tabela ${tabela.versao || "nova"} com ${tabela.unidades.length} unidades.`, ...avisos].join(" "), avisos.length ? "dica" : "ok");
+
+  const lerTabela = async (ev: ChangeEvent<HTMLInputElement>) => {
+    const f = ev.target.files?.[0];
+    ev.target.value = "";
+    if (!f) return;
+    if (!/\.xlsx$/i.test(f.name)) return avisar("Envie a tabela em Excel (.xlsx).", "erro");
+    if (f.size > MAX_ARQUIVO) return avisar("O arquivo passa de 10 MB. Envie só a tabela de vendas.", "erro");
+    setLendoArquivo(true);
+    try {
+      const r = tabelaDasAbas(await lerAbasXlsx(await f.arrayBuffer()), f.name, agora());
+      if ("erro" in r) return avisar(r.erro, "erro");
+      if (e.tabela) setTrocar(r);
+      else gravarTabela(r.tabela, r.avisos);
+    } catch {
+      avisar("Não consegui ler o arquivo. Abra no Excel, salve como .xlsx e envie de novo.", "erro");
+    } finally {
+      setLendoArquivo(false);
+    }
+  };
+
+  const marcar = (u: UnidadeVenda, s: SituacaoUnidade) => gravar(marcarSituacao(e, u.n, s), `Unidade ${u.n}: ${SITUACOES[s].toLowerCase()}.`);
+
+  const mudarPreco = (u: UnidadeVenda, valor: number | null) => {
+    if (!e.planta) return;
+    const planta = comPrecoDaUnidade(e.planta, u.n, valor);
+    gravar({ ...e, planta, tabela: tabelaDaPlanta(planta, agora()) }, valor ? `Unidade ${u.n}: preço salvo.` : `Unidade ${u.n}: volta ao preço do m².`);
+  };
+
+  const subir = (
+    <label className={cx(estiloBotao(), "cursor-pointer has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-carvao", lendoArquivo && "pointer-events-none opacity-60")}>
+      <Upload size={16} aria-hidden /> {lendoArquivo ? "Lendo a planilha…" : e.tabela ? "Trocar pela planilha" : "Subir planilha (Excel)"}
+      <input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" className="sr-only" disabled={lendoArquivo} onChange={lerTabela} />
+    </label>
+  );
+  const acoes = grava && (
+    <div className="flex flex-wrap gap-2">
+      <Botao tom={e.tabela ? "linha" : "cheio"} icone={LayoutGrid} onClick={onMontar}>
+        {e.planta ? "Ajustar a tabela" : "Montar a tabela"}
+      </Botao>
+      {subir}
+      <Botao icone={Pencil} onClick={onEditar}>
+        Editar cadastro
+      </Botao>
+    </div>
+  );
+
+  return (
+    <section id={`lancamento-${e.id}`} className="scroll-mt-4 rounded-[var(--radius-painel)] bg-giz px-4 py-4 shadow-[var(--shadow-suave)] sm:px-6 sm:py-5">
+      <h2 className="text-[19px] leading-tight font-semibold">
+        {e.tabela ? (
+          <button
+            type="button"
+            aria-expanded={aberto}
+            aria-controls={corpo}
+            onClick={() => onAlterna(!aberto)}
+            className="-mx-2 flex min-h-11 w-[calc(100%+1rem)] items-center gap-2 rounded-lg px-2 text-left focus-visible:outline-2 focus-visible:outline-carvao"
+          >
+            <ChevronDown size={20} aria-hidden className={cx("shrink-0 text-cinza transition-transform duration-200", !aberto && "-rotate-90")} />
+            <span className="min-w-0">
+              {e.nome}
+              {e.incorporadora && <span className="font-normal text-cinza"> · {e.incorporadora}</span>}
+              <span className="sr-only">{aberto ? ", esconder o espelho" : ", mostrar o espelho"}</span>
+            </span>
+          </button>
+        ) : (
+          <>
+            {e.nome}
+            {e.incorporadora && <span className="font-normal text-cinza"> · {e.incorporadora}</span>}
+          </>
+        )}
+      </h2>
+
+      <div className="mt-1 space-y-1 text-[13px] text-cinza">
+        {e.tabela ? (
+          <p>
+            Tabela {e.tabela.versao || "sem versão"},{" "}
+            {e.planta ? `montada no painel em ${br(e.tabela.importadaEm)}.` : `importada em ${br(e.tabela.importadaEm)} (${e.tabela.arquivo}).`}
+          </p>
+        ) : (
+          <p>Sem tabela de vendas ainda.</p>
+        )}
+        <LinhaSituacao e={e} viva={viva} />
+      </div>
+
+      {!e.tabela ? (
+        <div className="mt-4 space-y-3">
+          <p className="max-w-prose text-[14px]">
+            Monte a tabela aqui, com andares, unidades, tipologias, vistas, preço do m², vaga e condições de pagamento, ou suba a planilha que a incorporadora mandou.
+          </p>
+          {acoes}
+        </div>
+      ) : (
+        <>
+          <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3 lg:grid-cols-5">
+            <Dado nome="Livres" valor={resumo.conta.livre} nota={`de ${resumo.total} unidades`} />
+            <Dado nome="Reservadas" valor={resumo.conta.reservada} />
+            <Dado
+              nome="Vendidas"
+              valor={resumo.conta.vendida}
+              nota={resumo.conta.indisponivel ? `${resumo.conta.indisponivel} ${resumo.conta.indisponivel === 1 ? "indisponível" : "indisponíveis"}` : undefined}
+            />
+            <Dado
+              nome="VGV livre"
+              valor={brlInteiro(resumo.vgvLivre)}
+              nota={`de ${brlInteiro(resumo.vgv)}${e.tabela.blocos.length > 1 ? ` (${e.tabela.blocos[0]?.nome.toLowerCase()})` : ""}`}
+            />
+            {resumo.vagasLivres !== null ? (
+              <Dado nome="Vagas livres" valor={resumo.vagasLivres} nota={`de ${e.totalVagas}`} />
+            ) : (
+              resumo.vagasOcupadas !== null && <Dado nome="Vagas ocupadas" valor={resumo.vagasOcupadas} nota="Informe o total de vagas no cadastro" />
+            )}
+          </dl>
+
+          <div id={corpo} hidden={!aberto} className="mt-5 border-t border-linha pt-4">
+            {aberto && (
+              <>
+                <div className="mb-4">{acoes}</div>
+                <div className="mb-4 flex flex-wrap items-end gap-2">
+                  <Busca valor={q} onMuda={setQ} placeholder="Buscar unidade, tipologia ou vista" />
+                  <Escolha
+                    rotulo="Tipologia"
+                    valor={filtro.tipologia}
+                    onMuda={(tipologia) => setFiltro({ ...filtro, tipologia })}
+                    opcoes={[{ id: "", nome: "Tipologias" }, ...opcoes(e, "tipologia").map((t) => ({ id: t, nome: t }))]}
+                  />
+                  <Escolha
+                    rotulo="Vista"
+                    valor={filtro.vista}
+                    onMuda={(vista) => setFiltro({ ...filtro, vista })}
+                    opcoes={[{ id: "", nome: "Vistas" }, ...opcoes(e, "vista").map((t) => ({ id: t, nome: t }))]}
+                  />
+                  <label className="flex min-h-11 items-center gap-2 text-[14px]" htmlFor={`${corpo}-ate`}>
+                    Até
+                    <Dinheiro id={`${corpo}-ate`} valor={filtro.ate} onMuda={(ate) => setFiltro({ ...filtro, ate })} className="w-36" />
+                  </label>
+                  <label className="flex min-h-11 items-center gap-2 text-[14px]">
+                    <input type="checkbox" className="size-4" checked={filtro.soLivres} onChange={(x) => setFiltro({ ...filtro, soLivres: x.target.checked })} />
+                    Só livres
+                  </label>
+                  {filtrando && (
+                    <Botao
+                      tom="texto"
+                      onClick={() => {
+                        setFiltro(FILTRO_VAZIO);
+                        setQ("");
+                      }}
+                    >
+                      Limpar
+                    </Botao>
+                  )}
+                </div>
+
+                <Legenda />
+                <p className="mb-3 text-[13px] text-cinza" role="status">
+                  {filtrando ? `${mostradas} de ${resumo.total} unidades com esses filtros.` : `${resumo.total} unidades em ${pisos.length} andares.`}
+                </p>
+
+                {pisos.length === 0 ? (
+                  <Vazio>Nenhuma unidade com esses filtros.</Vazio>
+                ) : (
+                  <div className="space-y-2">
+                    {pisos.map((a) => (
+                      <section key={a.pavimento} className="flex gap-2 border-b border-linha pb-2 last:border-b-0" aria-label={a.pavimento ? `${a.pavimento}º andar` : "Térreo"}>
+                        <h3 className="w-10 shrink-0 pt-3 text-right text-[13px] font-semibold tabular-nums text-cinza">{a.pavimento ? `${a.pavimento}º` : "T"}</h3>
+                        <ul className="flex min-w-0 flex-wrap gap-1.5">
+                          {a.unidades.map((u) => {
+                            const s = situacaoDa(e, u.n, aoVivo);
+                            const I = s in ICONE ? ICONE[s as keyof typeof ICONE] : null;
+                            return (
+                              <li key={u.n}>
+                                <button
+                                  type="button"
+                                  onClick={() => setAberta(u.n)}
+                                  aria-label={`Unidade ${u.n}, ${u.tipologia || "sem tipologia"}, ${SITUACOES[s].toLowerCase()}`}
+                                  className={cx(
+                                    "inline-flex min-h-11 min-w-14 items-center justify-center gap-1 rounded-lg px-2 text-[14px] font-medium tabular-nums",
+                                    "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-carvao",
+                                    COR[s],
+                                  )}
+                                >
+                                  {u.n}
+                                  {I && <I size={12} aria-hidden />}
+                                </button>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      </section>
+                    ))}
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        </>
+      )}
+
+      <Gaveta
+        aberta={!!unidade}
+        titulo={unidade ? `Unidade ${unidade.n}` : ""}
+        sub={unidade && <Selo tom={TOM[situacaoDa(e, unidade.n, aoVivo)]}>{SITUACOES[situacaoDa(e, unidade.n, aoVivo)]}</Selo>}
+        onFecha={() => setAberta(null)}
+      >
+        {unidade && e.tabela && (
+          <div className="space-y-6">
+            <ListaInfo
+              itens={[
+                ["Andar", unidade.pavimento ? `${unidade.pavimento}º` : "Térreo"],
+                ["Tipologia", unidade.tipologia],
+                ["Área privativa", m2(unidade.area)],
+                ["Varanda", m2(unidade.varanda)],
+                ["Vista", unidade.vista],
+              ]}
+            />
+            {e.tabela.blocos.map((b, i) => (
+              <section key={b.nome + String(i)}>
+                <h3 className="mb-2 text-[13px] font-semibold uppercase tracking-wide">{b.nome}</h3>
+                <ListaInfo itens={b.colunas.map((c, k): [string, string] => [c || `Coluna ${k + 1}`, dinheiro(unidade.precos[i]?.[k] ?? 0)])} />
+              </section>
+            ))}
+            {e.planta && grava && (
+              <PrecoDaUnidade
+                key={`${unidade.n}-${e.planta.precos[unidade.n] ?? ""}`}
+                unidade={unidade}
+                manual={e.planta.precos[unidade.n]}
+                onMuda={(v) => mudarPreco(unidade, v)}
+              />
+            )}
+            {e.fonteSituacao ? (
+              <Nota>A situação vem do site da incorporadora e se atualiza sozinha.</Nota>
+            ) : (
+              grava && (
+                <section>
+                  <h3 className="mb-2 text-[13px] font-semibold uppercase tracking-wide">Situação</h3>
+                  <Escolha
+                    rotulo="Situação da unidade"
+                    valor={e.situacaoManual?.[unidade.n] ?? "livre"}
+                    onMuda={(s) => marcar(unidade, s)}
+                    opcoes={MARCAVEIS.map((s) => ({ id: s, nome: SITUACOES[s] }))}
+                  />
+                  <p className="mt-1 text-[12px] text-cinza">Sem endereço da situação no cadastro, a situação é marcada à mão.</p>
+                </section>
+              )
+            )}
+          </div>
+        )}
+      </Gaveta>
+
+      <Confirmar
+        aberta={!!trocar}
+        titulo="Trocar a tabela de vendas?"
+        texto={
+          trocar && e.tabela
+            ? `${e.planta ? "A tabela montada no painel" : `A tabela ${e.tabela.versao || "atual"}`} sai e entra a ${trocar.tabela.versao || "da planilha"}, com ${trocar.tabela.unidades.length} unidades.`
+            : ""
+        }
+        sim="Trocar"
+        onSim={() => {
+          if (trocar) gravarTabela(trocar.tabela, trocar.avisos);
+          setTrocar(null);
+        }}
+        onNao={() => setTrocar(null)}
+      />
+    </section>
+  );
+}
+
+function Dado({ nome, valor, nota }: { nome: string; valor: ReactNode; nota?: string }) {
+  return (
+    <div className="min-w-0">
+      <dt className="text-[12px] font-medium text-cinza">{nome}</dt>
+      <dd className="text-[22px] leading-tight font-light tabular-nums [overflow-wrap:anywhere]">{valor}</dd>
+      {nota && <dd className="text-[12px] text-cinza">{nota}</dd>}
+    </div>
+  );
+}
+
+/** Na tabela montada no painel, o preço de uma unidade pode fugir da regra do m² */
+function PrecoDaUnidade({ unidade, manual, onMuda }: { unidade: UnidadeVenda; manual?: number; onMuda: (v: number | null) => void }) {
+  const id = useId();
+  const [valor, setValor] = useState(manual ?? unidade.precos[0]?.[0] ?? 0);
+  return (
+    <section>
+      <h3 className="mb-2 text-[13px] font-semibold uppercase tracking-wide">Preço desta unidade</h3>
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="grid gap-1 text-[13px]" htmlFor={id}>
+          Valor final, sem vaga
+          <Dinheiro id={id} valor={valor} onMuda={setValor} className="w-44" />
+        </label>
+        <Botao onClick={() => onMuda(valor)} disabled={!(valor > 0)}>
+          Salvar preço
+        </Botao>
+        {manual !== undefined && (
+          <Botao tom="texto" onClick={() => onMuda(null)}>
+            Voltar ao preço do m²
+          </Botao>
+        )}
+      </div>
+      <p className="mt-1 text-[12px] text-cinza">
+        {manual !== undefined
+          ? "Preço escrito à mão: não segue o preço do m² nem o acréscimo por andar."
+          : "Segue o preço do m². Mude aqui só se esta unidade tiver preço próprio."}
+      </p>
+    </section>
+  );
+}
+
+function LinhaSituacao({ e, viva }: { e: Empreendimento; viva: ReturnType<typeof useSituacao> }) {
+  if (!e.fonteSituacao) return <p>Situação marcada à mão: toque na unidade para mudar.</p>;
+  return (
+    <div className="flex flex-wrap items-center gap-2" role="status">
+      {viva.lendo && !viva.dados ? <span>Lendo a situação no site…</span> : viva.dados ? <span>Situação do site lida em {brHora(viva.dados.em)}.</span> : null}
+      {viva.erro && (
+        <span className="text-erro">
+          {viva.erro}
+          {viva.dados && " Mostrando a última leitura."}
+        </span>
+      )}
+      <Botao pequeno tom="texto" icone={RefreshCw} carregando={viva.lendo} onClick={viva.ler}>
+        Ler agora
+      </Botao>
+    </div>
+  );
+}
+
+function Legenda() {
+  const itens: SituacaoNoEspelho[] = ["livre", "reservada", "vendida", "indisponivel"];
+  return (
+    <ul className="mb-2 flex flex-wrap gap-3 text-[12px]" aria-label="Legenda">
+      {itens.map((s) => {
+        const I = s in ICONE ? ICONE[s as keyof typeof ICONE] : null;
+        return (
+          <li key={s} className="inline-flex items-center gap-1.5">
+            <span className={cx("inline-flex size-5 items-center justify-center rounded", COR[s])} aria-hidden>
+              {I && <I size={11} />}
+            </span>
+            {SITUACOES[s]}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
