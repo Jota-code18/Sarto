@@ -167,6 +167,27 @@ describe("documentos no painel", () => {
     expect(documentosExigidos(partes(contrato({ garantia: "Seguro fiança" }))).some((i) => i.id === "fiador:apolice_fianca")).toBe(true);
   });
 
+  it("a relação de móveis vem com semimobiliado e 100% mobiliado, não sem mobília", () => {
+    const moveis = (x: Partial<Contrato>) => documentosExigidos(partes(contrato(x))).some((i) => i.id === "imovel:moveis");
+    expect([moveis({ mobilia: "sem" }), moveis({ mobilia: "semi" }), moveis({ mobilia: "total" })]).toEqual([false, true, true]);
+    // a escolha vale mais que o "mobiliado" do contrato antigo
+    expect(moveis({ mobilia: "sem", mobiliado: true })).toBe(false);
+  });
+
+  it("proprietário com procurador: a procuração e o documento do procurador entram; o contato pode ser só um e-mail a mais", () => {
+    const ids = (x: Partial<Contrato>) => documentosExigidos(partes(contrato(x))).map((i) => i.id);
+    expect(ids({})).not.toContain("proprietario:procuracao_procurador");
+    const dono = { nome: "Dona Teste", doc: "", tel: "", email: "", pix: "", outrosPix: ["outra-chave"], outrosEmails: ["dona@exemplo.com"] };
+    const procurador = { nome: "Procuradora Teste", doc: "", tel: "", email: "" };
+    expect(ids({ proprietario: { ...dono, temProcurador: true, procurador } })).toEqual(
+      expect.arrayContaining(["proprietario:procuracao_procurador", "proprietario:identidade_procurador"]),
+    );
+    // marcado e desmarcado depois: some da lista
+    expect(ids({ proprietario: { ...dono, temProcurador: false, procurador } })).not.toContain("proprietario:procuracao_procurador");
+    const s = situacaoDocumentos(partes(contrato({ proprietario: dono })), []);
+    expect(s.filter((x) => x.item.id === "proprietario:contato" || x.item.id === "proprietario:pix").map((x) => x.estado)).toEqual(["ok", "ok"]);
+  });
+
   it("o RG do proprietário serve para todos os contratos dele; o do inquilino não conta como do dono", () => {
     const k = contrato();
     const p = partes(k);

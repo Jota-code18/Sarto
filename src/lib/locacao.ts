@@ -2,7 +2,7 @@ import { competencia, type Dia, diaNoMes, diasEntre, hoje, maisDias, maisDiasUte
 import { aluguelDaComp, aluguelVigente, alugueisRestantes, comNovoAluguel, mesDoContrato, primeiraComp, primeiraCompPaga } from "./condicoes";
 import { arred, brl } from "./formato";
 import { mesmoCodigo } from "./jetimob";
-import type { Checklist, Cobranca, ContaInquilino, Contrato, FunilLocacao, ImovelSite, ModoEncargos, Regras, Renovacao, Repasse, TipoGarantia } from "./tipos";
+import type { Checklist, Cobranca, ContaInquilino, Contrato, FunilLocacao, ImovelSite, Mobilia, ModoEncargos, Regras, Renovacao, Repasse, TipoGarantia } from "./tipos";
 
 /**
  * 10%; cai para 8% acima de R$ 7.000 ou com 3 ou mais imóveis do mesmo dono. A taxa combinada
@@ -18,6 +18,16 @@ export const valorTaxaAdm = (c: Pick<Contrato, "aluguel" | "imoveisDoDono" | "ta
 
 /** Contrato antigo só tinha "no boleto: sim ou não" */
 export const modoEncargos = (k: Pick<Contrato, "encargos" | "encargosNoBoleto">): ModoEncargos => k.encargos ?? (k.encargosNoBoleto ? "no_boleto" : "separados");
+
+export const NOMES_MOBILIA: Record<Mobilia, string> = { sem: "Sem mobília", semi: "Semimobiliado", total: "100% mobiliado" };
+/** A mobília escolhida; o contrato antigo só dizia "mobiliado: sim", que vale como semimobiliado */
+export const mobiliaDe = (k: { mobilia?: Mobilia; mobiliado?: boolean }): Mobilia | undefined =>
+  k.mobilia ?? (k.mobiliado === true ? "semi" : k.mobiliado === false ? "sem" : undefined);
+/** Com móveis, a relação deles vai para o contrato e para a vistoria */
+export const temMoveis = (k: { mobilia?: Mobilia; mobiliado?: boolean }) => {
+  const m = mobiliaDe(k);
+  return m === "semi" || m === "total";
+};
 
 /** Competências cobradas: do 1º aluguel até o último mês do prazo */
 function cobra(k: Contrato, comp: string) {

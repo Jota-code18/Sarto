@@ -32,7 +32,14 @@ export function mascaraDoc(t: string) {
   return t ?? "";
 }
 
+/** Telefone de fora do Brasil: guardado com o + e o código do país */
+export const telDeFora = (t: string) => /^\s*\+/.test(t ?? "") && !soDigitos(t).startsWith("55");
+
+/** O que se digita no campo de telefone: só dígitos; com + na frente, o + fica (número de outro país) */
+export const lerTel = (t: string) => (telDeFora(t) ? `+${soDigitos(t).slice(0, 15)}` : soDigitos(t).slice(0, 14));
+
 export function mascaraTel(t: string) {
+  if (telDeFora(t)) return `+${soDigitos(t)}`;
   const d = soDigitos(t).replace(/^55(?=\d{10,11}$)/, "");
   if (d.length === 11) return d.replace(/(\d{2})(\d{5})(\d{4})/, "($1) $2-$3");
   if (d.length === 10) return d.replace(/(\d{2})(\d{4})(\d{4})/, "($1) $2-$3");
@@ -66,7 +73,7 @@ export const docValido = (t: string) => (soDigitos(t).length > 11 ? cnpjValido(t
 
 export function linkWhats(tel: string, texto: string) {
   const d = soDigitos(tel);
-  const n = d.length >= 12 ? d : d ? `55${d}` : "";
+  const n = telDeFora(tel) || d.length >= 12 ? d : d ? `55${d}` : "";
   return `https://wa.me/${n}?text=${encodeURIComponent(texto)}`;
 }
 

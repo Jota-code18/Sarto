@@ -1,7 +1,8 @@
 import { textoCondicoes } from "./condicoes";
 import { br } from "./datas";
 import { brl, mascaraDoc, mascaraTel, semAcento } from "./formato";
-import { NOMES_GARANTIA, tipoGarantia } from "./locacao";
+import { emailsDe, pixDe, procuradorDe, telsDe } from "./contatos";
+import { mobiliaDe, NOMES_GARANTIA, NOMES_MOBILIA, temMoveis, tipoGarantia } from "./locacao";
 import type { Checklist, ColunaQuadro, ContratacaoLocacao, Feito, Operacao, Parecer, Pessoa } from "./tipos";
 
 /**
@@ -190,7 +191,7 @@ export function faltaParaContrato(c: ContratacaoLocacao, check: Checklist = chec
 }
 
 const linhaPessoa = (papel: string, p?: Pessoa) =>
-  p?.nome?.trim() ? `${papel}: ${[p.nome.trim(), p.doc && mascaraDoc(p.doc), p.tel && mascaraTel(p.tel), p.email].filter(Boolean).join(", ")}` : `${papel}: a informar`;
+  p?.nome?.trim() ? `${papel}: ${[p.nome.trim(), p.doc && mascaraDoc(p.doc), ...telsDe(p).map(mascaraTel), ...emailsDe(p)].filter(Boolean).join(", ")}` : `${papel}: a informar`;
 
 /**
  * Ficha-resumo que vai ao jurídico: tudo que o contrato precisa dizer, num texto só. Campo vazio
@@ -214,6 +215,9 @@ export function textoFicha(c: ContratacaoLocacao): string {
     `Imóvel: ${c.imovel}${c.bairro ? `, ${c.bairro}` : ""}${c.codigo ? ` (código ${c.codigo})` : ""}`,
     `Finalidade: ${v(f.finalidade)}`,
     linhaPessoa("Proprietário", c.proprietario),
+    // quem mora fora assina por procurador: o contrato diz "representado por"
+    ...(procuradorDe(c.proprietario) ? [linhaPessoa("Procurador do proprietário (assina por ele)", procuradorDe(c.proprietario))] : []),
+    ...(pixDe(c.proprietario).length ? [`Pix do proprietário: ${pixDe(c.proprietario).join(", ")}`] : []),
     linhaPessoa("Inquilino", c.inquilino),
   ];
   if (op === "renovacao") linhas.push(`Novo fim: ${v(f.novoFim, br)}`, `Novo aluguel: ${v(f.novoAluguel || c.aluguel, brl)}`);
@@ -236,7 +240,7 @@ export function textoFicha(c: ContratacaoLocacao): string {
     "",
     `Ocupantes: ${v(f.ocupantes)}`,
     `Animais: ${v(f.animais)}`,
-    `Mobiliado: ${f.mobiliado ? `sim. Móveis: ${v(f.moveis)}` : "não"}`,
+    `Mobília: ${mobiliaDe(f) ? NOMES_MOBILIA[mobiliaDe(f) as keyof typeof NOMES_MOBILIA] : "a combinar"}${temMoveis(f) ? `. Móveis: ${v(f.moveis)}` : ""}`,
     `Aviso prévio para sair: ${v(f.avisoPrevioDias)} dias`,
     `Multa rescisória: ${resc}`,
     `Pintura e limpeza na entrega: ${v(f.entrega)}`,

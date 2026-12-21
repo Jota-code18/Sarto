@@ -1,10 +1,11 @@
 "use client";
-import { Info } from "lucide-react";
+import { Info, Plus, X } from "lucide-react";
 import { type ReactNode, useEffect, useId, useState } from "react";
-import { brl, docValido, lerValor, mascaraDoc, mascaraTel, soDigitos } from "@/lib/formato";
+import { brl, docValido, lerTel, lerValor, mascaraDoc, mascaraTel, soDigitos } from "@/lib/formato";
+import { NOMES_MOBILIA, temMoveis } from "@/lib/locacao";
 
 const mostrarNumero = (v: number) => (v ? v.toLocaleString("pt-BR", { maximumFractionDigits: 4 }) : "");
-import { cx } from "./ui";
+import { Botao, cx } from "./ui";
 
 export interface CampoDef {
   k: string;
@@ -19,6 +20,8 @@ export interface CampoDef {
   linhas?: number;
   /** texto livre com sugestões (datalist) */
   sugestoes?: string[];
+  /** mais de um valor (e-mail, telefone, Pix): o principal fica em k, os outros na lista deste caminho */
+  varios?: { k: string; nome: string };
 }
 export type GrupoDef = {
   grupo: string;
@@ -116,7 +119,66 @@ export function CampoNumero({
   );
 }
 
-function Campo({ def, valor, onMuda }: { def: CampoDef; valor: Qualquer; onMuda: (v: unknown) => void }) {
+type TipoEntrada = NonNullable<CampoDef["tipo"]>;
+/** O campo de uma linha: texto, data, hora, documento, telefone ou e-mail */
+function Entrada({
+  id,
+  t,
+  valor,
+  onMuda,
+  rotulo,
+  sugestoes,
+  invalido,
+}: {
+  id: string;
+  t: TipoEntrada;
+  valor: Qualquer;
+  onMuda: (v: unknown) => void;
+  rotulo?: string;
+  sugestoes?: string;
+  invalido?: boolean;
+}) {
+  return (
+    <input
+      id={id}
+      className="campo min-w-0"
+      type={t === "data" ? "date" : t === "hora" ? "time" : t === "datahora" ? "datetime-local" : t === "email" ? "email" : t === "tel" ? "tel" : "text"}
+      // telefone aceita o + do número de outro país
+      inputMode={t === "doc" ? "numeric" : t === "tel" ? "tel" : undefined}
+      aria-label={rotulo}
+      aria-invalid={invalido || undefined}
+      list={sugestoes}
+      autoComplete={sugestoes ? "off" : undefined}
+      value={t === "doc" ? mascaraDoc(valor ?? "") : t === "tel" ? mascaraTel(valor ?? "") : (valor ?? "")}
+      onChange={(e) => onMuda(t === "doc" ? soDigitos(e.target.value).slice(0, 14) : t === "tel" ? lerTel(e.target.value) : e.target.value)}
+    />
+  );
+}
+
+/** Os outros valores de um campo com vários (outro e-mail, outra chave Pix): cada um com o botão de tirar */
+function Outros({ id, t, nome, lista, onMuda }: { id: string; t: TipoEntrada; nome: string; lista: string[]; onMuda: (v: string[]) => void }) {
+  const acrescentar = () => {
+    onMuda([...lista, ""]);
+    // o foco vai para o campo novo, pronto para digitar
+    requestAnimationFrame(() => document.getElementById(`${id}-${lista.length}`)?.focus());
+  };
+  return (
+    <div className="mt-2 space-y-2">
+      {lista.map((o, i) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: a lista não tem id; a posição é a identidade
+        <div key={i} className="flex items-center gap-1">
+          <Entrada id={`${id}-${i}`} t={t} valor={o} rotulo={`${nome} ${i + 1}`} onMuda={(x) => onMuda(lista.map((y, j) => (j === i ? String(x) : y)))} />
+          <Botao tom="texto" pequeno icone={X} aria-label={`Tirar ${nome.toLowerCase()} ${i + 1}`} onClick={() => onMuda(lista.filter((_, j) => j !== i))} />
+        </div>
+      ))}
+      <Botao tom="texto" pequeno icone={Plus} onClick={acrescentar}>
+        {nome}
+      </Botao>
+    </div>
+  );
+}
+
+function Campo({ def, valor, onMuda, outros, onOutros }: { def: CampoDef; valor: Qualquer; onMuda: (v: unknown) => void; outros?: string[]; onOutros?: (v: string[]) => void }) {
   const id = useId();
   const t = def.tipo ?? "texto";
   const ops = def.opcoes?.map((o) => (typeof o === "string" ? { id: o, nome: o } : o));
@@ -151,17 +213,8 @@ function Campo({ def, valor, onMuda }: { def: CampoDef; valor: Qualquer; onMuda:
         </label>
       ) : (
         <>
-          <input
-            id={id}
-            className="campo"
-            type={t === "data" ? "date" : t === "hora" ? "time" : t === "datahora" ? "datetime-local" : t === "email" ? "email" : "text"}
-            inputMode={t === "doc" || t === "tel" ? "numeric" : undefined}
-            aria-invalid={docRuim || undefined}
-            list={def.sugestoes ? `${id}-s` : undefined}
-            autoComplete={def.sugestoes ? "off" : undefined}
-            value={t === "doc" ? mascaraDoc(valor ?? "") : t === "tel" ? mascaraTel(valor ?? "") : (valor ?? "")}
-            onChange={(e) => onMuda(t === "doc" || t === "tel" ? soDigitos(e.target.value).slice(0, 14) : e.target.value)}
-          />
+          <Entrada id={id} t={t} valor={valor} onMuda={onMuda} invalido={docRuim} sugestoes={def.sugestoes ? `${id}-s` : undefined} />
+          {def.varios && onOutros && <Outros id={id} t={t} nome={def.varios.nome} lista={Array.isArray(outros) ? outros : []} onMuda={onOutros} />}
           {def.sugestoes && (
             <datalist id={`${id}-s`}>
               {def.sugestoes.map((o) => (
@@ -289,7 +342,13 @@ export function Formulario<T>({ grupos, valor, onMuda, indice: comIndice, dicas 
           const grade = (
             <div className="grid grid-cols-6 gap-x-4 gap-y-4">
               {campos.map((c) => (
-                <Campo key={c.k} def={c} valor={lerCaminho(valor, c.k)} onMuda={(x) => onMuda(porCaminho(valor, c.k, x))} />
+                <Campo
+                  key={c.k}
+                  def={c}
+                  valor={lerCaminho(valor, c.k)}
+                  onMuda={(x) => onMuda(porCaminho(valor, c.k, x))}
+                  {...(c.varios ? { outros: lerCaminho(valor, c.varios.k), onOutros: (x: string[]) => onMuda(porCaminho(valor, (c.varios as { k: string }).k, x)) } : {})}
+                />
               ))}
             </div>
           );
@@ -310,7 +369,56 @@ export function Formulario<T>({ grupos, valor, onMuda, indice: comIndice, dicas 
 
 export const CAMPOS_PESSOA = (p: string, nome = "Nome", obrigatorio = false): CampoDef[] => [
   { k: `${p}.nome`, nome, col: 6, obrigatorio },
-  { k: `${p}.doc`, nome: "CPF ou CNPJ", tipo: "doc", col: 2 },
-  { k: `${p}.tel`, nome: "Telefone", tipo: "tel", col: 2 },
-  { k: `${p}.email`, nome: "E-mail", tipo: "email", col: 2 },
+  { k: `${p}.doc`, nome: "CPF ou CNPJ", tipo: "doc", col: 3 },
+  { k: `${p}.tel`, nome: "Telefone", tipo: "tel", col: 3, varios: { k: `${p}.outrosTels`, nome: "Outro telefone" } },
+  // linha inteira: e-mail é comprido e pode vir mais de um
+  { k: `${p}.email`, nome: "E-mail", tipo: "email", col: 6, varios: { k: `${p}.outrosEmails`, nome: "Outro e-mail" } },
 ];
+
+const comProcurador = (v: Record<string, unknown>) => !!(v.proprietario as { temProcurador?: boolean } | undefined)?.temProcurador;
+/** No grupo do proprietário: marcado, abre a seção do procurador logo abaixo */
+export const CAMPO_TEM_PROCURADOR: CampoDef = {
+  k: "proprietario.temProcurador",
+  nome: "Assina por procurador",
+  tipo: "sim",
+  col: 6,
+  dica: "Para o proprietário que mora fora ou não pode assinar: o procurador assina por ele, com a procuração",
+};
+/** Quem assina pelo proprietário; só aparece com "Assina por procurador" marcado */
+export const GRUPO_PROCURADOR: GrupoDef = {
+  grupo: "Procurador do proprietário",
+  descricao: "Quem assina o contrato e a vistoria pelo proprietário. A procuração vai em Documentos.",
+  campos: CAMPOS_PESSOA("proprietario.procurador", "Nome do procurador", true).map((c) => ({ ...c, se: comProcurador })),
+};
+/** Chave Pix do repasse e as outras do proprietário */
+export const campoPix = (se?: CampoDef["se"]): CampoDef => ({
+  k: "proprietario.pix",
+  nome: "Chave Pix do repasse",
+  col: 4,
+  varios: { k: "proprietario.outrosPix", nome: "Outra chave Pix" },
+  ...(se ? { se } : {}),
+});
+/** Mobília do imóvel e, com móveis, a relação deles. p é o começo do caminho, como "ficha." */
+export const camposMobilia = (p = "", se?: CampoDef["se"]): CampoDef[] => {
+  // o objeto que tem a mobília: o próprio valor ou a ficha dentro dele
+  const dono = (v: Record<string, unknown>) => (p ? lerCaminho(v, p.slice(0, -1)) : v) ?? {};
+  return [
+    {
+      k: `${p}mobilia`,
+      nome: "Mobília",
+      tipo: "opcoes",
+      col: 2,
+      opcoes: Object.entries(NOMES_MOBILIA).map(([id, nome]) => ({ id, nome })),
+      ...(se ? { se } : {}),
+    },
+    {
+      k: `${p}moveis`,
+      nome: "Relação de móveis",
+      tipo: "area",
+      col: 6,
+      linhas: 3,
+      dica: "Vai para o contrato e para a vistoria",
+      se: (v) => (!se || se(v)) && temMoveis(dono(v)),
+    },
+  ];
+};
