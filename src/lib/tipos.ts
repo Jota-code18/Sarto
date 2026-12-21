@@ -648,6 +648,37 @@ export interface Empreendimento {
   criadoEm: Dia;
 }
 
+/**
+ * Reserva que a Sarto fez num lançamento: os dados do cliente, a unidade, a vaga e a opção de pagamento,
+ * como na planilha de reservas. Os valores ficam guardados do jeito que estavam na tabela no dia: quem
+ * reservou mantém o preço, mesmo que venha tabela nova.
+ */
+export interface ReservaLancamento {
+  id: string;
+  /** id do empreendimento */
+  empreendimento: string;
+  /** nº da unidade, como na tabela */
+  unidade: string;
+  cliente: string;
+  /** só os dígitos */
+  cpf: string;
+  /** só os dígitos */
+  telefone: string;
+  email: string;
+  /** nº da vaga; em branco, a reserva é sem vaga */
+  vaga: string;
+  /** a condição de pagamento escolhida, como "Opção 1" */
+  opcao: string;
+  obs: string;
+  criadoEm: Dia;
+  /** versão da tabela de onde vieram os valores */
+  versao: string;
+  /** o bloco de preço usado, como "Com vaga (+ R$ 30.000)" */
+  bloco: string;
+  colunas: string[];
+  valores: number[];
+}
+
 export interface Venda {
   id: string;
   imovel: string;
@@ -1079,6 +1110,7 @@ export interface Dados {
   multas: MultaProposta[];
   vendas: Venda[];
   empreendimentos: Empreendimento[];
+  reservas: ReservaLancamento[];
   dossies: Dossie[];
   modelos: Modelo[];
   minutas: Minuta[];

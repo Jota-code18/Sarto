@@ -5,6 +5,7 @@ import { competencia, diaNoMes, hoje, maisComp, maisDias, maisMeses, segundaDe }
 import { calcularRepasse, CHECK_CONTRATO } from "./locacao";
 import { novaCondicao, plantaVazia, tabelaDaPlanta } from "./planta";
 import { REGRAS } from "./regras";
+import { comValores, novaReserva } from "./reservas";
 import type { Captacao, Certidao, Checklist, Cobranca, Contrato, ContratacaoLocacao, Corretor, Dados, Lead, Parte, Pessoa, Planta, Venda } from "./tipos";
 
 const pessoa = (nome: string, n: number, doc = ""): Pessoa => ({
@@ -851,5 +852,16 @@ export function dadosDemo(): Dados {
     planta,
     tabela: tabelaDaPlanta(planta, `${maisDias(h, -1)}T12:00:00.000Z`),
   });
+
+  /* Reservas que a Sarto fez, com clientes inventados e CPFs de exemplo (válidos só na conta dos dígitos) */
+  const [exemplo, modelo] = d.empreendimentos;
+  d.reservas = [
+    comValores(
+      { ...novaReserva(exemplo.id, maisDias(h, -2), "203"), id: "res_0", cliente: "Cliente Exemplo Um", cpf: "12345678909", telefone: "62999990000", vaga: "3" },
+      undefined,
+      exemplo,
+    ),
+    comValores({ ...novaReserva(modelo.id, maisDias(h, -1), "102"), id: "res_1", cliente: "Cliente Exemplo Dois", cpf: "11144477735", opcao: "Opção 1" }, undefined, modelo),
+  ];
   return d;
 }

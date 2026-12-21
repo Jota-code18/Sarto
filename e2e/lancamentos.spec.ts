@@ -228,6 +228,84 @@ test.describe("lançamentos", () => {
     await expect(setinha(page, "Residencial Exemplo")).toHaveAttribute("aria-expanded", "false");
   });
 
+  test("reserva da Sarto: dados do cliente, vaga e opção, com os valores da tabela, como na planilha", async ({ page }) => {
+    await comExemplos(page);
+    await page.goto("/lancamentos");
+    await setinha(page, "Edifício Modelo Sul").click();
+    const modelo = cartao(page, "Edifício Modelo Sul");
+    const lista = modelo.getByRole("region", { name: "Reservas da Sarto" });
+    await expect(lista.getByText("1 reserva · VGV")).toBeVisible();
+    await expect(lista.getByRole("button", { name: /^Reserva 1: Cliente Exemplo Dois, unidade 102, sem vaga/ })).toBeVisible();
+
+    await modelo.getByRole("button", { name: /^Unidade 201,/ }).click();
+    await page.getByRole("button", { name: "Reservar esta unidade" }).click();
+    const g = page.getByRole("dialog").filter({ hasText: "Nova reserva" });
+    await expect(g.getByLabel("Unidade")).toHaveValue("201");
+    await g.getByLabel("Nome").fill("Cliente Exemplo Três");
+    await g.getByLabel("CPF").fill("123.456.789-00");
+    await g.getByRole("button", { name: "Salvar reserva" }).click();
+    await expect(page.getByText("Confira o CPF do cliente.")).toBeVisible();
+
+    await g.getByLabel("CPF").fill("529.982.247-25");
+    await g.getByLabel("Telefone").fill("62988887777");
+    await g.getByLabel("Vaga nº").fill("4");
+    await g.getByLabel("Opção escolhida").selectOption("Opção 2");
+    // com vaga, os valores são os do bloco com vaga: (28 + metade de 5) × R$ 7.000, +1% no 2º andar, + R$ 25.000
+    await expect(g.getByText("Valores · Com vaga (+ R$ 25.000)")).toBeVisible();
+    await expect(g.getByText(/R\$\s240\.635/).first()).toBeVisible();
+    await expect(g.getByText("Unidade 201")).toBeVisible();
+    await g.getByRole("button", { name: "Salvar reserva" }).click();
+    await expect(page.getByText("Reserva da unidade 201 salva.")).toBeVisible();
+
+    await expect(lista.getByText("2 reservas · VGV")).toBeVisible();
+    await expect(lista.getByRole("button", { name: /^Reserva 2: Cliente Exemplo Três, unidade 201, vaga 4/ })).toBeVisible();
+    // sem o site, a unidade reservada pela Sarto passa a aparecer reservada
+    await expect(modelo.getByRole("button", { name: "Unidade 201, Studio, reservada, reserva da Sarto" })).toBeVisible();
+
+    // a mesma unidade não recebe outra reserva da Sarto
+    await lista.getByRole("button", { name: "Nova reserva" }).click();
+    const outra = page.getByRole("dialog").filter({ hasText: "Nova reserva" });
+    await outra.getByLabel("Nome").fill("Cliente Exemplo Quatro");
+    await outra.getByLabel("CPF").fill("111.444.777-35");
+    await outra.getByLabel("Unidade").fill("102");
+    await outra.getByRole("button", { name: "Salvar reserva" }).click();
+    await expect(page.getByText("A unidade 102 já tem reserva da Sarto, de Cliente Exemplo Dois.")).toBeVisible();
+  });
+
+  test("excluir a reserva solta a unidade", async ({ page }) => {
+    await comExemplos(page);
+    await page.goto("/lancamentos");
+    await setinha(page, "Edifício Modelo Sul").click();
+    const modelo = cartao(page, "Edifício Modelo Sul");
+    await expect(modelo.getByRole("button", { name: "Unidade 102, Studio, reservada, reserva da Sarto" })).toBeVisible();
+    await modelo.getByRole("button", { name: /^Reserva 1: Cliente Exemplo Dois/ }).click();
+    const g = page.getByRole("dialog").filter({ hasText: "Reserva de Cliente Exemplo Dois" });
+    await expect(g.getByLabel("Opção escolhida")).toHaveValue("Opção 1");
+    await g.getByRole("button", { name: "Excluir" }).click();
+    await expect(page.getByText("A unidade 102 volta a aparecer livre.")).toBeVisible();
+    await page.getByRole("button", { name: "Excluir", exact: true }).last().click();
+    await expect(page.getByText("Reserva da unidade 102 excluída.")).toBeVisible();
+    await expect(modelo.getByRole("button", { name: "Unidade 102, Studio, livre" })).toBeVisible();
+    await expect(modelo.getByText("Nenhuma reserva da Sarto ainda.")).toBeVisible();
+  });
+
+  test("a busca geral acha a reserva pelo nome do cliente", async ({ page }) => {
+    await comExemplos(page);
+    await page.goto("/");
+    const abrir = page.getByRole("button", { name: "Buscar em todo o painel" });
+    await expect(abrir).toBeVisible({ timeout: 15_000 });
+    await abrir.click();
+    await page.getByRole("searchbox", { name: "O que procurar" }).fill("exemplo um");
+    await page
+      .locator("section")
+      .filter({ has: page.getByRole("heading", { name: /^Reservas dos lançamentos/ }) })
+      .getByRole("button", { name: /Cliente Exemplo Um/ })
+      .click();
+    await expect(page).toHaveURL(/\/lancamentos$/);
+    await expect(page.getByRole("dialog").filter({ hasText: "Reserva de Cliente Exemplo Um" })).toBeVisible();
+    await expect(setinha(page, "Residencial Exemplo")).toHaveAttribute("aria-expanded", "true");
+  });
+
   test("perfil sem permissão não vê a tela no menu", async ({ page }) => {
     await comExemplos(page, "locacao");
     await page.goto("/");

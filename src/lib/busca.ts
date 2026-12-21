@@ -209,6 +209,14 @@ const FONTES = [
     detalhe: (e) => juntar(e.incorporadora, e.tabela && `${e.tabela.unidades.length} unidades`),
   }),
   fonte({
+    nome: "Reservas dos lançamentos",
+    href: "/lancamentos",
+    itens: (d) => d.reservas,
+    campos: (r) => [r.cliente, r.cpf, r.telefone, r.email, r.unidade],
+    titulo: (r) => r.cliente,
+    detalhe: (r, d) => juntar(`Unidade ${r.unidade}`, d.empreendimentos.find((e) => e.id === r.empreendimento)?.nome),
+  }),
+  fonte({
     nome: "Varredura dos portais",
     href: "/varredura",
     itens: (d) => d.anuncios.filter((a) => !a.saiuEm),
