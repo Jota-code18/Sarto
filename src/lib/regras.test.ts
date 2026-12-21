@@ -6,7 +6,7 @@ import { dadosVazios, semExemplos } from "./base";
 import { captacaoDoAnuncio, funilDoAnuncio, tipoDaCaptacao } from "./comercial";
 import { dadosDemo } from "./exemplo.fixture";
 import { lerCsv } from "./extrato";
-import { cnpjValido, cpfValido, csv, lerValor, linkWhats, valorExtenso } from "./formato";
+import { cnpjValido, cpfValido, csv, lerTel, lerValor, linkWhats, mascaraTel, valorExtenso } from "./formato";
 import { camposDe, camposVazios, dividirComissao, etapaDaVenda, itensDaVenda, pendenciasVenda, preencher, prazoPix } from "./juridico";
 import { acrescimos, alertasContrato, calcularRepasse, corContrato, gerarCobrancas, situacao, taxaAdm, valorTaxaAdm } from "./locacao";
 import { MODELOS_PROVISORIOS } from "./modelos";
@@ -95,6 +95,16 @@ describe("dinheiro e datas", () => {
   it("monta link de WhatsApp com DDI", () => {
     expect(linkWhats("(62) 98322-1010", "oi")).toBe("https://wa.me/5562983221010?text=oi");
     expect(linkWhats("5562983221010", "oi")).toContain("/5562983221010");
+    // número de outro país: o código do país não vira DDD do Brasil
+    expect(linkWhats("+14075550100", "oi")).toBe("https://wa.me/14075550100?text=oi");
+  });
+  it("telefone aceita número de outro país com o + e devolve sempre no mesmo formato", () => {
+    expect(lerTel("+1 (407) 555-0100")).toBe("+14075550100");
+    expect(mascaraTel("+14075550100")).toBe("+14075550100");
+    // +55 é do Brasil: fica como sempre foi
+    expect(lerTel("+55 (62) 99999-0000")).toBe("5562999990000");
+    expect(mascaraTel(lerTel("+55 (62) 99999-0000"))).toBe("(62) 99999-0000");
+    expect(lerTel("(62) 99999-0000")).toBe("62999990000");
   });
 });
 

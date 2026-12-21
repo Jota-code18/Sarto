@@ -9,7 +9,18 @@ import { Download, FileText, Plus, Trash2, Upload } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { usePosso } from "@/componentes/ficha";
-import { CAMPOS_PESSOA, CampoNumero, Formulario, type GrupoDef, obrigatoriosVazios } from "@/componentes/formulario";
+import {
+  CAMPO_TEM_PROCURADOR,
+  CAMPOS_PESSOA,
+  CampoNumero,
+  campoPix,
+  camposMobilia,
+  Formulario,
+  GRUPO_PROCURADOR,
+  type GrupoDef,
+  obrigatoriosVazios,
+} from "@/componentes/formulario";
+import { pixDe, procuradorDe, telsDe } from "@/lib/contatos";
 import {
   Abas,
   Botao,
@@ -46,6 +57,7 @@ import {
   corContrato,
   fimAdministracao,
   intermediacao,
+  mobiliaDe,
   modoEncargos,
   multaRescisoria,
   NOMES_GARANTIA,
@@ -100,19 +112,20 @@ const TODOS_GRUPOS: GrupoDef[] = [
       { k: "cep", nome: "CEP", col: 2 },
       { k: "cidade", nome: "Cidade", col: 3 },
       { k: "uf", nome: "UF", col: 1 },
-      { k: "mobiliado", nome: "Mobiliado", tipo: "sim", col: 2 },
-      { k: "moveis", nome: "Relação de móveis", tipo: "area", col: 6, linhas: 3, se: (v) => !!v.mobiliado },
+      ...camposMobilia(),
     ],
   },
   {
     grupo: "Proprietário",
-    descricao: "Quem recebe o aluguel. O Pix é para onde vai o repasse.",
+    descricao: "Quem recebe o aluguel. O Pix do repasse é a primeira chave. Se mora fora ou outra pessoa assina por ele, marque o procurador.",
     campos: [
       ...CAMPOS_PESSOA("proprietario", "Nome", true),
-      { k: "proprietario.pix", nome: "Chave Pix do repasse", col: 4, se: (v) => v.modalidade !== "intermediacao" },
+      campoPix((v) => v.modalidade !== "intermediacao"),
       { k: "imoveisDoDono", nome: "Imóveis na Sarto", tipo: "numero", col: 2, dica: "3 ou mais usa a taxa reduzida", se: (v) => v.modalidade !== "intermediacao" },
+      CAMPO_TEM_PROCURADOR,
     ],
   },
+  GRUPO_PROCURADOR,
   { grupo: "Inquilino", descricao: "Quem paga o aluguel. CPF ou CNPJ é obrigatório na DIMOB.", campos: CAMPOS_PESSOA("inquilino", "Nome", true) },
   {
     grupo: "Prazo e reajuste",
@@ -260,6 +273,7 @@ const GRUPOS: GrupoDef[] = TODOS_GRUPOS.map((g) =>
 /** Contrato antigo abre com os campos novos já lidos do que ele tinha */
 const comPadroes = (k: Contrato): Contrato => ({
   ...k,
+  mobilia: mobiliaDe(k),
   encargos: modoEncargos(k),
   pagamento: k.pagamento ?? "vencido",
   repasseModo: k.repasseModo ?? "dia_fixo",
@@ -1009,7 +1023,8 @@ export default function Locacao() {
                       ["Inquilino", atual.inquilino.nome],
                       ["Contato", mascaraTel(atual.inquilino.tel)],
                       ["Proprietário", atual.proprietario.nome],
-                      ["Contato", mascaraTel(atual.proprietario.tel)],
+                      ["Contato", telsDe(atual.proprietario).map(mascaraTel).join(", ")],
+                      ...(procuradorDe(atual.proprietario) ? [["Procurador", procuradorDe(atual.proprietario)?.nome] as [string, string]] : []),
                     ]}
                   />
                 </div>
@@ -1073,8 +1088,9 @@ export default function Locacao() {
                       ["Contato", mascaraTel(atual.inquilino.tel)],
                       ["Documento", mascaraDoc(atual.inquilino.doc)],
                       ["Proprietário", atual.proprietario.nome],
-                      ["Contato", mascaraTel(atual.proprietario.tel)],
-                      ["Pix", atual.proprietario.pix],
+                      ["Contato", telsDe(atual.proprietario).map(mascaraTel).join(", ")],
+                      ...(procuradorDe(atual.proprietario) ? [["Procurador", procuradorDe(atual.proprietario)?.nome] as [string, string]] : []),
+                      ["Pix", pixDe(atual.proprietario).join(", ")],
                     ]}
                   />
                 </div>

@@ -77,7 +77,14 @@ describe("assinante no ClickSign", () => {
   });
   it("cada papel assina como o contrato diz", () => {
     const role = (p: Parameters<typeof corpoQualificacao>[2]) => corpoQualificacao("d1", "s1", p).data.attributes.role;
-    expect([role("proprietario"), role("inquilino"), role("fiador"), role("testemunha"), role("sarto")]).toEqual(["lessor", "lessee", "guarantor", "witness", "sign"]);
+    expect([role("proprietario"), role("inquilino"), role("fiador"), role("testemunha"), role("sarto"), role("procurador")]).toEqual([
+      "lessor",
+      "lessee",
+      "guarantor",
+      "witness",
+      "sign",
+      "sign",
+    ]);
     expect(corpoQualificacao("d1", "s1", "inquilino").data.relationships.signer.data).toEqual({ type: "signers", id: "s1" });
   });
   it("o card já traz proprietário, inquilino e fiador, e o que falta aparece", () => {
@@ -92,6 +99,23 @@ describe("assinante no ClickSign", () => {
       ["inquilino", "whatsapp", ""],
     ]);
     expect(l.map(faltaNoAssinante)).toEqual([null, null]);
+  });
+  it("proprietário que mora fora: o procurador assina por ele, e o telefone de outro país não vira celular do ClickSign", () => {
+    const procurador = { nome: "Rita Procuradora Teste", doc: CPF, tel: "", email: "", outrosEmails: ["rita@exemplo.com"] };
+    const dono = { nome: "Paulo Exemplo", doc: "", tel: "+14075550100", email: "paulo@exemplo.com", temProcurador: true, procurador };
+    const l = assinantesDoCard({ proprietario: dono, inquilino: { nome: "Ana Exemplo", doc: "", tel: "62999990000", email: "" } });
+    // o e-mail que estiver na lista serve, mesmo sem o principal
+    expect(l.map((a) => [a.papel, a.nome, a.email, a.canal])).toEqual([
+      ["procurador", "Rita Procuradora Teste", "rita@exemplo.com", "email"],
+      ["inquilino", "Ana Exemplo", "", "whatsapp"],
+    ]);
+    // desmarcado, ou marcado sem o nome do procurador: assina o próprio proprietário
+    const vazio = { nome: "", doc: "", tel: "", email: "" };
+    expect(assinantesDoCard({ proprietario: { ...dono, temProcurador: false }, inquilino: vazio })[0].papel).toBe("proprietario");
+    expect(assinantesDoCard({ proprietario: { ...dono, procurador: vazio }, inquilino: vazio })[0].papel).toBe("proprietario");
+    const b = corpoAssinante({ ...ana, tel: "+1 407 555 0100" }).data.attributes;
+    expect(b).not.toHaveProperty("phone_number");
+    expect(faltaNoAssinante({ ...ana, canal: "whatsapp", tel: "+14075550100" })).toBe("celular com DDD");
   });
 });
 

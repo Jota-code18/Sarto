@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Formulario } from "@/componentes/formulario";
 import { useBusca } from "@/componentes/busca";
 import { Abas, Botao, Busca, Cabecalho, Copiar, estiloBotao, Gaveta, Nota, Numero, Numeros, Selo, type Tom, Vazio, Tabela } from "@/componentes/ui";
+import { pixDe } from "@/lib/contatos";
 import { agora, br, brCompLongo, competencia, hoje, maisComp } from "@/lib/datas";
 import { arred, brl, linkWhats, novoId, num } from "@/lib/formato";
 import { acrescimos, calcularRepasse, gerarCobrancas, situacao, textoCobranca, totalCobranca } from "@/lib/locacao";
@@ -255,7 +256,7 @@ export default function Cobrancas() {
                         )}
                         {r.status === "aprovado" && (
                           <>
-                            {ct?.proprietario.pix && <Copiar texto={ct.proprietario.pix}>Copiar Pix</Copiar>}
+                            {pixDe(ct?.proprietario)[0] && <Copiar texto={pixDe(ct?.proprietario)[0]}>Copiar Pix</Copiar>}
                             <Botao pequeno tom="cheio" onClick={() => mudar("repasses", r.id, { status: "pago", pagoEm: hoje() })}>
                               Marcar pago
                             </Botao>

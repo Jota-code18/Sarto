@@ -1,13 +1,15 @@
 import { hoje } from "./datas";
 import { semAcento, soDigitos } from "./formato";
-import { tipoGarantia } from "./locacao";
+import { procuradorDe } from "./contatos";
+import { temMoveis, tipoGarantia } from "./locacao";
 import { chavePessoa } from "./pessoas";
-import type { Anexos, Checklist, Contrato, Documento, Pessoa, TipoGarantia } from "./tipos";
+import type { Anexos, Checklist, Contrato, Documento, Mobilia, Pessoa, Proprietario, TipoGarantia } from "./tipos";
 
 /**
  * Documentos da locação guardados no painel, no lugar da pasta do Drive. A lista do que cada
  * contrato pede segue o processo de locação da Sarto (locador, imóvel e locatário) e muda com o
- * caso: pessoa jurídica, tipo de garantia, imóvel mobiliado, imóvel vindo de outra administradora.
+ * caso: pessoa jurídica, tipo de garantia, imóvel com móveis, imóvel vindo de outra administradora,
+ * proprietário que assina por procurador.
  * Item que não se aplica pode ser dispensado no contrato: o mercado tem exceção para tudo.
  */
 export type Dono = "proprietario" | "inquilino" | "fiador" | "imovel" | "contrato" | "saida";
@@ -38,11 +40,13 @@ export interface Partes {
   contratoId?: string;
   contratacaoId?: string;
   imovel: string;
-  proprietario: Pessoa & { pix?: string };
+  proprietario: Proprietario;
   inquilino: Pessoa;
   fiador?: Pessoa;
   garantia?: string;
   garantiaTipo?: TipoGarantia;
+  mobilia?: Mobilia;
+  /** contrato antigo, antes da escolha de mobília */
   mobiliado?: boolean;
   adm?: { anterior?: string };
   /** intermediação: sem contrato de administração, procuração nem Pix do repasse */
@@ -56,9 +60,9 @@ export interface Partes {
 }
 
 const pj = (p?: Pessoa) => soDigitos(p?.doc ?? "").length === 14;
-const contato = (p?: Pessoa) => !!(p?.tel?.trim() || p?.email?.trim());
+const contato = (p?: Pessoa) => !!(p?.tel?.trim() || p?.email?.trim() || p?.outrosTels?.some((x) => x.trim()) || p?.outrosEmails?.some((x) => x.trim()));
 
-function daPessoa(dono: "proprietario" | "inquilino" | "fiador", p?: Pessoa, semPix = false): ItemDoc[] {
+function daPessoa(dono: "proprietario" | "inquilino" | "fiador", p?: Proprietario, semPix = false): ItemDoc[] {
   const it = (tipo: string, nome: string, extra: Partial<ItemDoc> = {}): ItemDoc => ({ id: `${dono}:${tipo}`, tipo, nome, dono, ...extra });
   const base = pj(p)
     ? [it("contrato_social", "Contrato social e última alteração"), it("cartao_cnpj", "Cartão CNPJ"), it("identidade", "Documento com foto do representante")]
@@ -69,7 +73,19 @@ function daPessoa(dono: "proprietario" | "inquilino" | "fiador", p?: Pessoa, sem
       ];
   if (dono === "fiador") return [...base, it("renda", "Comprovantes de renda"), it("matricula_fiador", "Matrícula de um imóvel quitado do fiador")];
   const contatoItem = it("contato", "E-mail e telefone", { dado: (x) => contato(x[dono]) });
-  if (dono === "proprietario") return [...base, contatoItem, ...(semPix ? [] : [it("pix", "Dados bancários com chave Pix", { dado: (x) => !!x.proprietario.pix?.trim() })])];
+  if (dono === "proprietario")
+    return [
+      ...base,
+      contatoItem,
+      ...(semPix ? [] : [it("pix", "Dados bancários com chave Pix", { dado: (x) => !!x.proprietario.pix?.trim() || !!x.proprietario.outrosPix?.some((k) => k.trim()) })]),
+      // quem mora fora assina por procurador: a procuração e o documento dele entram na lista
+      ...(procuradorDe(p)
+        ? [
+            it("procuracao_procurador", "Procuração para o procurador (pública ou com firma reconhecida)"),
+            it("identidade_procurador", "Documento com foto do procurador (CNH, ou RG e CPF)"),
+          ]
+        : []),
+    ];
   return [
     ...base,
     contatoItem,
@@ -105,7 +121,7 @@ export function documentosExigidos(p: Partes): ItemDoc[] {
     // o proprietário manda os talões: mostram o código do imóvel na Saneago e na Equatorial e se há conta em aberto
     it("imovel", "talao_agua", "Talão de água, enviado pelo proprietário"),
     it("imovel", "talao_energia", "Talão de energia, enviado pelo proprietário"),
-    ...(p.mobiliado ? [it("imovel", "moveis", "Relação de móveis")] : []),
+    ...(temMoveis(p) ? [it("imovel", "moveis", "Relação de móveis")] : []),
     ...(p.modalidade === "intermediacao"
       ? []
       : [

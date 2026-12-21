@@ -192,9 +192,23 @@ export interface NotaPortal {
 export interface Pessoa {
   nome: string;
   doc: string;
+  /** o principal: recebe os avisos e o pedido de assinatura. Telefone de fora do Brasil começa com + */
   tel: string;
   email: string;
+  /** telefones e e-mails além do principal */
+  outrosTels?: string[];
+  outrosEmails?: string[];
 }
+/** Dono do imóvel: Pix do repasse e, quando mora fora ou outra pessoa assina por ele, o procurador */
+export interface Proprietario extends Pessoa {
+  pix?: string;
+  outrosPix?: string[];
+  /** marcado: o procurador assina o contrato e a vistoria pelo proprietário */
+  temProcurador?: boolean;
+  procurador?: Pessoa;
+}
+/** Sem mobília, semimobiliado (planejados ou alguns móveis) ou 100% mobiliado */
+export type Mobilia = "sem" | "semi" | "total";
 /** Garantia locatícia: o mercado usa várias, e "outra" cobre o que não está na lista */
 export type TipoGarantia = "fiador" | "seguro_fianca" | "fianca_empresa" | "caucao" | "titulo" | "sem" | "outra";
 /** Vencido: paga o mês usado. Antecipado: paga o mês que vai usar (o 1º aluguel sai na assinatura). */
@@ -229,7 +243,7 @@ export interface Contrato {
   imovel: string;
   endereco: string;
   bairro: string;
-  proprietario: Pessoa & { pix: string };
+  proprietario: Proprietario & { pix: string };
   inquilino: Pessoa;
   aluguel: number;
   condominio: number;
@@ -283,6 +297,8 @@ export interface Contrato {
   /** aviso prévio do inquilino para sair, em dias, e a multa em aluguéis de quem sai sem avisar */
   avisoPrevioDias?: number;
   multaSemAviso?: number;
+  mobilia?: Mobilia;
+  /** antigo, antes da escolha de mobília: lido por mobiliaDe */
   mobiliado?: boolean;
   moveis?: string;
   renovacoes?: Renovacao[];
@@ -397,7 +413,7 @@ export interface ContratacaoLocacao {
   bairro: string;
   /** código do imóvel no JetImob */
   codigo: string;
-  proprietario: Pessoa;
+  proprietario: Proprietario;
   inquilino: Pessoa;
   aluguel: number;
   garantia: string;
@@ -436,6 +452,7 @@ interface FichaLocacao {
   finalidade?: "residencial" | "comercial";
   ocupantes?: string;
   animais?: string;
+  mobilia?: Mobilia;
   mobiliado?: boolean;
   moveis?: string;
   avisoPrevioDias?: number;
@@ -488,7 +505,7 @@ export interface Documento {
 }
 
 /** Quem assina no ClickSign e por onde recebe o pedido */
-export type PapelAssinante = "proprietario" | "inquilino" | "fiador" | "testemunha" | "sarto" | "vistoriador" | "outro";
+export type PapelAssinante = "proprietario" | "procurador" | "inquilino" | "fiador" | "testemunha" | "sarto" | "vistoriador" | "outro";
 export type CanalAssinatura = "email" | "whatsapp";
 /**
  * Um envio ao ClickSign (issue #81): um envelope com um PDF do card. Só o servidor grava: a rota

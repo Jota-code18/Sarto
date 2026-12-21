@@ -924,8 +924,10 @@ export function Copiar({ texto, children, pequeno = true }: { texto: string; chi
 export function ListaInfo({ itens }: { itens: [string, ReactNode][] }) {
   return (
     <dl className="grid grid-cols-[minmax(96px,auto)_1fr] gap-x-4 sm:gap-x-5 gap-y-1.5 text-[13px]">
-      {itens.map(([k, v]) => (
-        <div key={k} className="contents">
+      {itens.map(([k, v], i) => (
+        // o mesmo rótulo pode repetir ("Contato" do inquilino e do proprietário)
+        // biome-ignore lint/suspicious/noArrayIndexKey: a lista é fixa; a posição completa a chave
+        <div key={`${i}-${k}`} className="contents">
           <dt className="text-cinza">{k}</dt>
           <dd className="min-w-0 break-words">{v || "—"}</dd>
         </div>

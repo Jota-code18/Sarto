@@ -141,6 +141,28 @@ describe("funil de contrato de locação", () => {
     expect(vazio).not.toContain("Contrato que vai mudar");
     const ficha = textoFicha(card({ operacao: "intermediacao", ficha: { honorarios: 2000 } }));
     expect(ficha).toContain("INTERMEDIAÇÃO");
+    // o jurídico vê quem assina pelo proprietário, todos os contatos e a mobília
+    const fora = textoFicha(
+      card({
+        proprietario: {
+          ...pessoa("Dono Teste"),
+          email: "dono@exemplo.com",
+          outrosEmails: ["dono2@exemplo.com"],
+          tel: "+14075550100",
+          pix: "chave-1",
+          outrosPix: ["chave-2"],
+          temProcurador: true,
+          procurador: { ...pessoa("Procuradora Teste"), tel: "62999990000" },
+        },
+        ficha: { mobilia: "total", moveis: "Sofá e geladeira" },
+      }),
+    );
+    expect(fora).toContain("Proprietário: Dono Teste, +14075550100, dono@exemplo.com, dono2@exemplo.com");
+    expect(fora).toContain("Procurador do proprietário (assina por ele): Procuradora Teste, (62) 99999-0000");
+    expect(fora).toContain("Pix do proprietário: chave-1, chave-2");
+    expect(fora).toContain("Mobília: 100% mobiliado. Móveis: Sofá e geladeira");
+    expect(textoFicha(card({ ficha: { mobilia: "sem", moveis: "sobrou de antes" } }))).toContain("Mobília: Sem mobília\n");
+    expect(textoFicha(card())).toContain("Mobília: a combinar");
     expect(ficha).toMatch(/Honorários da intermediação: R\$\s2\.000/);
     // documentos: sem contrato de administração, procuração nem Pix do repasse
     const ids = documentosExigidos({ contratacaoId: "c1", imovel: "Casa teste", proprietario: pessoa("Dono"), inquilino: pessoa("Inquilino"), modalidade: "intermediacao" }).map(

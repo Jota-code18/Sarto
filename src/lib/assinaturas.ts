@@ -1,5 +1,6 @@
+import { emailsDe, procuradorDe, telsDe } from "./contatos";
 import { ITENS_VISTORIA_ASSINADA } from "./contratacao";
-import { cpfValido, mascaraDoc, soDigitos } from "./formato";
+import { cpfValido, mascaraDoc, soDigitos, telDeFora } from "./formato";
 import type { Assinatura, CanalAssinatura, Checklist, ContratacaoLocacao, Feito, PapelAssinante, Pessoa } from "./tipos";
 
 /**
@@ -8,6 +9,7 @@ import type { Assinatura, CanalAssinatura, Checklist, ContratacaoLocacao, Feito,
  */
 export const NOMES_PAPEL: Record<PapelAssinante, string> = {
   proprietario: "Proprietário",
+  procurador: "Procurador do proprietário",
   inquilino: "Inquilino",
   fiador: "Fiador",
   testemunha: "Testemunha",
@@ -18,6 +20,8 @@ export const NOMES_PAPEL: Record<PapelAssinante, string> = {
 /** O papel de cada um no documento, como o ClickSign escreve no PDF assinado */
 const ROLE: Record<PapelAssinante, string> = {
   proprietario: "lessor",
+  // assina pelo proprietário; o contrato diz que ele o representa
+  procurador: "sign",
   inquilino: "lessee",
   fiador: "guarantor",
   testemunha: "witness",
@@ -53,8 +57,8 @@ const PAPEIS = Object.keys(NOMES_PAPEL) as PapelAssinante[];
 const MAX_ASSINANTES = 12;
 const texto = (x: unknown, max: number) => (typeof x === "string" ? x.trim().replace(/\s+/g, " ").slice(0, max) : "");
 
-/** Celular com DDD, sem o 55: o ClickSign pede 10 ou 11 dígitos */
-const telAssinante = (t: string) => soDigitos(t).replace(/^55(?=\d{10,11}$)/, "");
+/** Celular com DDD, sem o 55: o ClickSign pede 10 ou 11 dígitos. Número de fora do Brasil não serve: vai por e-mail */
+const telAssinante = (t: string) => (telDeFora(t) ? "" : soDigitos(t).replace(/^55(?=\d{10,11}$)/, ""));
 
 /** O que falta para este assinante receber o pedido; vazio quando está pronto */
 export function faltaNoAssinante(a: Assinante): string | null {
@@ -97,13 +101,23 @@ export function validarEnvio(x: unknown): { pedido: PedidoEnvio } | { erro: stri
   return { pedido: { contratacaoId, doc, arquivo, nomeArquivo, assinantes } };
 }
 
-/** Proprietário, inquilino e fiador do card, prontos para conferir e completar na tela */
+/** Proprietário (ou o procurador dele), inquilino e fiador do card, prontos para conferir e completar na tela */
 export function assinantesDoCard(c: Pick<ContratacaoLocacao, "proprietario" | "inquilino" | "ficha">): Assinante[] {
   const de = (p: Pessoa | undefined, papel: PapelAssinante): Assinante[] =>
     p?.nome?.trim()
-      ? [{ nome: p.nome.trim(), email: p.email ?? "", tel: p.tel ?? "", cpf: soDigitos(p.doc ?? "").length === 11 ? p.doc : "", papel, canal: p.email ? "email" : "whatsapp" }]
+      ? [
+          {
+            nome: p.nome.trim(),
+            email: emailsDe(p)[0] ?? "",
+            tel: telsDe(p)[0] ?? "",
+            cpf: soDigitos(p.doc ?? "").length === 11 ? p.doc : "",
+            papel,
+            canal: emailsDe(p).length ? "email" : "whatsapp",
+          },
+        ]
       : [];
-  return [...de(c.proprietario, "proprietario"), ...de(c.inquilino, "inquilino"), ...de(c.ficha?.fiador, "fiador")];
+  const procurador = procuradorDe(c.proprietario);
+  return [...(procurador ? de(procurador, "procurador") : de(c.proprietario, "proprietario")), ...de(c.inquilino, "inquilino"), ...de(c.ficha?.fiador, "fiador")];
 }
 
 /* Corpos da API v3 (JSON:API). Ver https://developers.clicksign.com */

@@ -8,7 +8,7 @@ import { AbaDossie } from "@/componentes/dossie";
 import { CondicoesEspeciais } from "@/componentes/condicoes";
 import { FimDoContrato, Pareceres, PastaDrive } from "@/componentes/contrato";
 import { ChecklistDocumentos } from "@/componentes/documentos";
-import { CAMPOS_PESSOA, Formulario, type GrupoDef } from "@/componentes/formulario";
+import { CAMPO_TEM_PROCURADOR, CAMPOS_PESSOA, campoPix, camposMobilia, Formulario, GRUPO_PROCURADOR, type GrupoDef } from "@/componentes/formulario";
 import { Kanban, SeletorColuna, useColunas } from "@/componentes/quadro";
 import { useBusca } from "@/componentes/busca";
 import { Abas, autoCertidoes, Botao, Busca, Cabecalho, Confirmar, Copiar, Fita, Gaveta, type ItemAuto, Itens, Nota, Selo, Vazio } from "@/componentes/ui";
@@ -40,7 +40,7 @@ import { baixarArquivo, brl, novoId } from "@/lib/formato";
 import { docxDeTexto } from "@/lib/arquivos";
 import { agora, br, brHora, hoje, maisMeses } from "@/lib/datas";
 import { levarParaContrato, type Partes, resumoDocumentos, situacaoDocumentos } from "@/lib/documentos";
-import { NOMES_GARANTIA, renovar } from "@/lib/locacao";
+import { mobiliaDe, NOMES_GARANTIA, renovar } from "@/lib/locacao";
 import { colunaDoCard } from "@/lib/quadro";
 import { quemPode } from "@/lib/regras";
 import { acao, useSarto } from "@/lib/store";
@@ -62,7 +62,12 @@ const GRUPOS: GrupoDef[] = [
     ],
   },
   { grupo: "Inquilino", descricao: "Quem vai alugar. CPF ou CNPJ vai para o contrato e para a DIMOB.", campos: CAMPOS_PESSOA("inquilino") },
-  { grupo: "Proprietário", descricao: "Dono do imóvel, que recebe o aluguel.", campos: CAMPOS_PESSOA("proprietario") },
+  {
+    grupo: "Proprietário",
+    descricao: "Dono do imóvel, que recebe o aluguel. Se mora fora ou outra pessoa assina por ele, marque o procurador.",
+    campos: [...CAMPOS_PESSOA("proprietario"), campoPix((v) => v.operacao !== "intermediacao"), CAMPO_TEM_PROCURADOR],
+  },
+  GRUPO_PROCURADOR,
 ];
 
 /** Ficha-resumo: o que o jurídico precisa para redigir. Nada é obrigatório; o vazio sai como "a combinar". */
@@ -152,8 +157,7 @@ const FICHA: GrupoDef[] = [
     campos: [
       { k: "ficha.ocupantes", nome: "Ocupantes", col: 3, dica: "Quem vai morar ou usar", se: nova },
       { k: "ficha.animais", nome: "Animais", col: 3, se: nova },
-      { k: "ficha.mobiliado", nome: "Mobiliado", tipo: "sim", col: 2, se: nova },
-      { k: "ficha.moveis", nome: "Relação de móveis", tipo: "area", col: 6, linhas: 3, se: (v) => nova(v) && !!(v.ficha as { mobiliado?: boolean } | undefined)?.mobiliado },
+      ...camposMobilia("ficha.", nova),
     ],
   },
   {
@@ -245,7 +249,7 @@ export default function FunilContrato() {
         fiador: ed.ficha?.fiador,
         garantia: ed.garantia,
         garantiaTipo: ed.ficha?.garantiaTipo,
-        mobiliado: ed.ficha?.mobiliado,
+        mobilia: mobiliaDe(ed.ficha ?? {}),
         // intermediação: sem contrato de administração, procuração nem Pix do repasse
         ...(ed.operacao === "intermediacao" ? { modalidade: "intermediacao" as const } : {}),
         docsDispensados: ed.docsDispensados,
@@ -365,7 +369,7 @@ export default function FunilContrato() {
       imovel: ed.imovel,
       endereco: ed.imovel,
       bairro: ed.bairro,
-      proprietario: { ...ed.proprietario, pix: "" },
+      proprietario: { ...ed.proprietario, pix: ed.proprietario.pix ?? "" },
       inquilino: ed.inquilino,
       aluguel: ed.aluguel,
       condominio: fx.condominio ?? 0,
@@ -394,7 +398,7 @@ export default function FunilContrato() {
       rescisoriaValor: fx.rescisoriaValor,
       // contrato atípico: carência, faixas, reajuste adiado, aviso prévio e multa sem aviso vêm da ficha
       ...condicoesDe(fx),
-      mobiliado: fx.mobiliado,
+      mobilia: mobiliaDe(fx),
       moveis: fx.moveis,
       // intermediação: a Sarto só fez a locação; sem administração, cobrança nem repasse
       ...(op === "intermediacao" ? { modalidade: "intermediacao" as const, honorarios: fx.honorarios ?? 0 } : { adm: { renovaAuto: true } }),
