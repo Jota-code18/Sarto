@@ -19,6 +19,7 @@ export default {
     "src/lib/fin/mes.ts",
     "src/lib/fin/acesso.ts",
     "src/lib/planta.ts",
+    "src/lib/reservas.ts",
   ],
   ignorePatterns: [".next", "public", "skill", ".playwright-mcp"],
   ignoreStatic: true,

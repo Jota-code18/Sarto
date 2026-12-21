@@ -9,6 +9,7 @@ import { Botao, Cabecalho, Confirmar, Gaveta, Vazio } from "@/componentes/ui";
 import { bate } from "@/lib/busca";
 import { hoje } from "@/lib/datas";
 import { faltaNoEmpreendimento, novoEmpreendimento } from "@/lib/espelho";
+import { reservasDo } from "@/lib/reservas";
 import { acao, useSarto } from "@/lib/store";
 import type { Empreendimento } from "@/lib/tipos";
 import { CartaoLancamento } from "./cartao";
@@ -43,6 +44,8 @@ export default function Lancamentos() {
   const { dados } = useSarto();
   const { salvar, remover, avisar } = acao();
   const grava = usePosso("empreendimentos", true);
+  const gravaReservas = usePosso("reservas", true);
+  const [reservaInicial, setReservaInicial] = useState<{ empreendimento: string; id: string } | null>(null);
   const lista = dados.empreendimentos;
   const [q, setQ] = useBusca("/lancamentos");
   const [abertos, setAbertos] = useState<Record<string, boolean>>({});
@@ -56,8 +59,10 @@ export default function Lancamentos() {
     try {
       guardados = JSON.parse(localStorage.getItem(ABERTOS) ?? "{}") ?? {};
     } catch {}
-    // da busca geral chega o nome do empreendimento: o card dele abre e vem para a vista
-    const alvo = q ? lista.find((x) => bate(q, x.nome, x.incorporadora)) : undefined;
+    // da busca geral chega o nome do cliente de uma reserva ou o do empreendimento: o card abre e vem para a vista
+    const r = q ? dados.reservas.find((x) => bate(q, x.cliente, x.cpf, x.telefone, x.email)) : undefined;
+    const alvo = r ? lista.find((x) => x.id === r.empreendimento) : q ? lista.find((x) => bate(q, x.nome, x.incorporadora)) : undefined;
+    if (r && alvo) setReservaInicial({ empreendimento: alvo.id, id: r.id });
     setAbertos(alvo ? { ...guardados, [alvo.id]: true } : guardados);
     if (alvo) requestAnimationFrame(() => document.getElementById(`lancamento-${alvo.id}`)?.scrollIntoView({ block: "start" }));
     if (q) setQ("");
@@ -123,6 +128,9 @@ export default function Lancamentos() {
               onAlterna={(v) => alternar(e.id, v)}
               onEditar={() => setEd(cadastroDe(e))}
               onMontar={() => setMontando(e.id)}
+              reservas={reservasDo(e, dados.reservas)}
+              gravaReservas={gravaReservas}
+              reservaInicial={reservaInicial?.empreendimento === e.id ? reservaInicial.id : undefined}
             />
           ))}
           {grava && (

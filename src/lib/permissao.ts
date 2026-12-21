@@ -36,6 +36,8 @@ export const PERMISSOES: Record<string, Perfil[]> = {
   vendas: ["comercial", "juridico", "locacao"],
   // lançamentos: tabela de vendas e situação das unidades; quem cuida do comercial
   empreendimentos: ["comercial"],
+  // reservas que a Sarto fez nos lançamentos, com os dados do cliente: quem cuida do comercial
+  reservas: ["comercial"],
   dossies: ["comercial", "juridico", "locacao"],
   modelos: ["juridico"],
   minutas: ["comercial", "juridico", "locacao"],

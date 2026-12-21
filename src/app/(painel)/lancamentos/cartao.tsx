@@ -1,10 +1,10 @@
 "use client";
-import { Ban, ChevronDown, CircleCheck, Clock, LayoutGrid, Pencil, RefreshCw, Upload } from "lucide-react";
+import { Ban, ChevronDown, CircleCheck, Clock, LayoutGrid, Pencil, Plus, RefreshCw, Upload, UserRound } from "lucide-react";
 import { type ChangeEvent, type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
 import { Dinheiro } from "@/componentes/formulario";
 import { Botao, Busca, Confirmar, cx, Escolha, estiloBotao, Gaveta, ListaInfo, Nota, Selo, type Tom, Vazio } from "@/componentes/ui";
 import { bate } from "@/lib/busca";
-import { agora, br, brHora } from "@/lib/datas";
+import { agora, br, brHora, hoje } from "@/lib/datas";
 import {
   andares,
   FILTRO_VAZIO,
@@ -20,11 +20,15 @@ import {
   situacaoDa,
   tabelaDasAbas,
 } from "@/lib/espelho";
-import { brl, brlInteiro, num } from "@/lib/formato";
+import { brl, brlInteiro, mascaraDoc, num } from "@/lib/formato";
 import { lerAbasXlsx } from "@/lib/planilha";
 import { comPrecoDaUnidade, tabelaDaPlanta } from "@/lib/planta";
+import { novaReserva, resumoDasReservas, valorFinal } from "@/lib/reservas";
 import { acao } from "@/lib/store";
-import type { Empreendimento, SituacaoUnidade, TabelaVendas, UnidadeVenda } from "@/lib/tipos";
+import type { Empreendimento, ReservaLancamento, SituacaoUnidade, TabelaVendas, UnidadeVenda } from "@/lib/tipos";
+import { GavetaReserva } from "./reserva";
+
+type ReservaNumerada = ReservaLancamento & { numero: number };
 
 const COR: Record<SituacaoNoEspelho, string> = {
   livre: "bg-okf text-ok",
@@ -96,6 +100,9 @@ export function CartaoLancamento({
   onAlterna,
   onEditar,
   onMontar,
+  reservas,
+  gravaReservas,
+  reservaInicial,
 }: {
   e: Empreendimento;
   grava: boolean;
@@ -103,6 +110,11 @@ export function CartaoLancamento({
   onAlterna: (aberto: boolean) => void;
   onEditar: () => void;
   onMontar: () => void;
+  /** as reservas que a Sarto fez neste lançamento, numeradas */
+  reservas: ReservaNumerada[];
+  gravaReservas: boolean;
+  /** vindo da busca geral: a reserva que abre ao chegar */
+  reservaInicial?: string;
 }) {
   const { salvar, avisar } = acao();
   const viva = useSituacao(e);
@@ -112,6 +124,12 @@ export function CartaoLancamento({
   const [aberta, setAberta] = useState<string | null>(null);
   const [trocar, setTrocar] = useState<{ tabela: TabelaVendas; avisos: string[] } | null>(null);
   const [lendoArquivo, setLendoArquivo] = useState(false);
+  const [reservaEd, setReservaEd] = useState<ReservaLancamento | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: só na chegada pela busca geral
+  useEffect(() => {
+    const r = reservaInicial && reservas.find((x) => x.id === reservaInicial);
+    if (r) setReservaEd(r);
+  }, [reservaInicial]);
 
   const aoVivo = e.fonteSituacao ? viva.dados : null;
   const resumo = resumoDoEspelho(e, aoVivo);
@@ -123,6 +141,16 @@ export function CartaoLancamento({
   const mostradas = pisos.reduce((s, a) => s + a.unidades.length, 0);
   const filtrando = filtro !== FILTRO_VAZIO || !!q;
   const unidade = e.tabela?.unidades.find((u) => u.n === aberta) ?? null;
+  const daSarto = new Map(reservas.map((r) => [r.unidade, r]));
+  const somaReservas = resumoDasReservas(reservas);
+  const reservar = (n = "") => {
+    setAberta(null);
+    setReservaEd(novaReserva(e.id, hoje(), n));
+  };
+  const abrirReserva = (r: ReservaLancamento) => {
+    setAberta(null);
+    setReservaEd(r);
+  };
 
   const gravar = (novo: Empreendimento, aviso: string, tom: "ok" | "dica" = "ok") => {
     if (grandeDemais(novo)) return avisar("A tabela ficou grande demais para gravar. Confira se o arquivo é só a tabela de vendas.", "erro");
@@ -224,7 +252,7 @@ export function CartaoLancamento({
         </div>
       ) : (
         <>
-          <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3 lg:grid-cols-5">
+          <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3 lg:grid-cols-6">
             <Dado nome="Livres" valor={resumo.conta.livre} nota={`de ${resumo.total} unidades`} />
             <Dado nome="Reservadas" valor={resumo.conta.reservada} />
             <Dado
@@ -242,12 +270,14 @@ export function CartaoLancamento({
             ) : (
               resumo.vagasOcupadas !== null && <Dado nome="Vagas ocupadas" valor={resumo.vagasOcupadas} nota="Informe o total de vagas no cadastro" />
             )}
+            {gravaReservas && <Dado nome="Reservas da Sarto" valor={somaReservas.total} nota={somaReservas.total ? `VGV ${brlInteiro(somaReservas.vgv)}` : undefined} />}
           </dl>
 
           <div id={corpo} hidden={!aberto} className="mt-5 border-t border-linha pt-4">
             {aberto && (
               <>
                 <div className="mb-4">{acoes}</div>
+                {gravaReservas && <ListaReservas e={e} reservas={reservas} onNova={() => reservar()} onAbre={abrirReserva} />}
                 <div className="mb-4 flex flex-wrap items-end gap-2">
                   <Busca valor={q} onMuda={setQ} placeholder="Buscar unidade, tipologia ou vista" />
                   <Escolha
@@ -283,7 +313,7 @@ export function CartaoLancamento({
                   )}
                 </div>
 
-                <Legenda />
+                <Legenda comSarto={gravaReservas && reservas.length > 0} />
                 <p className="mb-3 text-[13px] text-cinza" role="status">
                   {filtrando ? `${mostradas} de ${resumo.total} unidades com esses filtros.` : `${resumo.total} unidades em ${pisos.length} andares.`}
                 </p>
@@ -299,16 +329,18 @@ export function CartaoLancamento({
                           {a.unidades.map((u) => {
                             const s = situacaoDa(e, u.n, aoVivo);
                             const I = s in ICONE ? ICONE[s as keyof typeof ICONE] : null;
+                            const sarto = gravaReservas && daSarto.has(u.n);
                             return (
                               <li key={u.n}>
                                 <button
                                   type="button"
                                   onClick={() => setAberta(u.n)}
-                                  aria-label={`Unidade ${u.n}, ${u.tipologia || "sem tipologia"}, ${SITUACOES[s].toLowerCase()}`}
+                                  aria-label={`Unidade ${u.n}, ${u.tipologia || "sem tipologia"}, ${SITUACOES[s].toLowerCase()}${sarto ? ", reserva da Sarto" : ""}`}
                                   className={cx(
                                     "inline-flex min-h-11 min-w-14 items-center justify-center gap-1 rounded-lg px-2 text-[14px] font-medium tabular-nums",
                                     "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-carvao",
                                     COR[s],
+                                    sarto && "ring-2 ring-carvao ring-inset",
                                   )}
                                 >
                                   {u.n}
@@ -351,6 +383,7 @@ export function CartaoLancamento({
                 <ListaInfo itens={b.colunas.map((c, k): [string, string] => [c || `Coluna ${k + 1}`, dinheiro(unidade.precos[i]?.[k] ?? 0)])} />
               </section>
             ))}
+            {gravaReservas && <ReservaDaUnidade unidade={unidade.n} reserva={daSarto.get(unidade.n)} onAbre={abrirReserva} onReserva={() => reservar(unidade.n)} />}
             {e.planta && grava && (
               <PrecoDaUnidade
                 key={`${unidade.n}-${e.planta.precos[unidade.n] ?? ""}`}
@@ -378,6 +411,8 @@ export function CartaoLancamento({
           </div>
         )}
       </Gaveta>
+
+      <GavetaReserva e={e} aoVivo={aoVivo} reserva={reservaEd} onFecha={() => setReservaEd(null)} />
 
       <Confirmar
         aberta={!!trocar}
@@ -456,10 +491,16 @@ function LinhaSituacao({ e, viva }: { e: Empreendimento; viva: ReturnType<typeof
   );
 }
 
-function Legenda() {
+function Legenda({ comSarto }: { comSarto: boolean }) {
   const itens: SituacaoNoEspelho[] = ["livre", "reservada", "vendida", "indisponivel"];
   return (
     <ul className="mb-2 flex flex-wrap gap-3 text-[12px]" aria-label="Legenda">
+      {comSarto && (
+        <li className="inline-flex items-center gap-1.5">
+          <span className="inline-flex size-5 rounded ring-2 ring-carvao ring-inset" aria-hidden />
+          Reserva da Sarto
+        </li>
+      )}
       {itens.map((s) => {
         const I = s in ICONE ? ICONE[s as keyof typeof ICONE] : null;
         return (
@@ -472,5 +513,107 @@ function Legenda() {
         );
       })}
     </ul>
+  );
+}
+
+/** As reservas da Sarto neste lançamento, como a aba de reservas da planilha */
+function ListaReservas({ e, reservas, onNova, onAbre }: { e: Empreendimento; reservas: ReservaNumerada[]; onNova: () => void; onAbre: (r: ReservaLancamento) => void }) {
+  const soma = resumoDasReservas(reservas);
+  const tipologia = (n: string) => e.tabela?.unidades.find((u) => u.n === n)?.tipologia ?? "";
+  const grade = "sm:grid sm:grid-cols-[2rem_minmax(0,1.6fr)_4.5rem_4rem_minmax(0,1fr)_7.5rem_minmax(0,0.8fr)] sm:items-center sm:gap-3";
+  return (
+    <section className="mb-6 rounded-[var(--radius-campo)] border border-linha p-3 sm:p-4" aria-label="Reservas da Sarto">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h3 className="text-[15px] font-semibold">Reservas da Sarto</h3>
+          {soma.total > 0 && (
+            <p className="text-[13px] text-cinza">
+              {soma.total} {soma.total === 1 ? "reserva" : "reservas"} · VGV {brlInteiro(soma.vgv)} · {soma.comVaga} com vaga
+            </p>
+          )}
+        </div>
+        <Botao icone={Plus} onClick={onNova}>
+          Nova reserva
+        </Botao>
+      </div>
+      {soma.total === 0 ? (
+        <p className="text-[13px] text-cinza">Nenhuma reserva da Sarto ainda. Toque numa unidade e em "Reservar esta unidade", ou use "Nova reserva".</p>
+      ) : (
+        <>
+          <div aria-hidden className={cx("hidden px-2 pb-1 text-[12px] font-medium text-cinza", grade)}>
+            <span>Nº</span>
+            <span>Cliente</span>
+            <span>Unidade</span>
+            <span>Vaga</span>
+            <span>Tipologia</span>
+            <span className="text-right">Valor final</span>
+            <span>Opção</span>
+          </div>
+          <ul className="divide-y divide-linha">
+            {reservas.map((r) => (
+              <li key={r.id}>
+                <button
+                  type="button"
+                  onClick={() => onAbre(r)}
+                  aria-label={`Reserva ${r.numero}: ${r.cliente}, unidade ${r.unidade}${r.vaga ? `, vaga ${r.vaga}` : ", sem vaga"}`}
+                  className={cx("block min-h-11 w-full rounded-lg px-2 py-2 text-left text-[14px] hover:bg-linho focus-visible:outline-2 focus-visible:outline-carvao", grade)}
+                >
+                  <span className="hidden text-cinza tabular-nums sm:block">{r.numero}</span>
+                  <span className="block min-w-0">
+                    <span className="block truncate font-medium">{r.cliente}</span>
+                    <span className="block text-[12px] text-cinza tabular-nums">{mascaraDoc(r.cpf)}</span>
+                  </span>
+                  <span className="block tabular-nums sm:hidden text-[13px] text-cinza">
+                    Unidade {r.unidade} · {r.vaga ? `vaga ${r.vaga}` : "sem vaga"}
+                    {r.opcao ? ` · ${r.opcao}` : ""} · {brlInteiro(valorFinal(r))}
+                  </span>
+                  <span className="hidden tabular-nums sm:block">{r.unidade}</span>
+                  <span className="hidden tabular-nums sm:block">{r.vaga || "—"}</span>
+                  <span className="hidden truncate sm:block">{tipologia(r.unidade)}</span>
+                  <span className="hidden text-right tabular-nums sm:block">{brlInteiro(valorFinal(r))}</span>
+                  <span className="hidden truncate sm:block">{r.opcao || "—"}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </section>
+  );
+}
+
+/** Na gaveta da unidade: a reserva da Sarto nela, ou o botão para reservar */
+function ReservaDaUnidade({
+  unidade,
+  reserva,
+  onAbre,
+  onReserva,
+}: {
+  unidade: string;
+  reserva?: ReservaLancamento;
+  onAbre: (r: ReservaLancamento) => void;
+  onReserva: () => void;
+}) {
+  if (!reserva)
+    return (
+      <Botao tom="cheio" icone={UserRound} onClick={onReserva}>
+        Reservar esta unidade
+      </Botao>
+    );
+  return (
+    <section>
+      <h3 className="mb-2 text-[13px] font-semibold uppercase tracking-wide">Reserva da Sarto</h3>
+      <ListaInfo
+        itens={[
+          ["Cliente", reserva.cliente],
+          ["Vaga", reserva.vaga || "Sem vaga"],
+          ["Opção", reserva.opcao || "Ainda não escolheu"],
+          ["Valor final", brlInteiro(valorFinal(reserva))],
+        ]}
+      />
+      <Botao className="mt-2" onClick={() => onAbre(reserva)}>
+        Abrir a reserva da unidade {unidade}
+      </Botao>
+    </section>
   );
 }
