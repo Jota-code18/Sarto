@@ -8,6 +8,8 @@ const guardado = (page: Page) =>
     type Estado = { state?: { dados?: { contratacoes?: { id: string; coluna: string; entrouEm: string }[] } } };
     const doIdb = await new Promise<Estado | undefined>((ok) => {
       const pedido = indexedDB.open("sarto-copia");
+      // chegou antes do painel: não cria o banco vazio, senão o painel não grava e avisa "Sem espaço" no lugar do Desfazer
+      pedido.onupgradeneeded = () => pedido.transaction?.abort();
       pedido.onerror = () => ok(undefined);
       pedido.onsuccess = () => {
         const db = pedido.result;
