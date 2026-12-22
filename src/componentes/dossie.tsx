@@ -1,19 +1,23 @@
 "use client";
 import { ExternalLink, FileUp, Pencil, Plus, Printer, Trash2 } from "lucide-react";
 import { useState } from "react";
+import { usePosso } from "./ficha";
 import { Formulario, type GrupoDef } from "./formulario";
 import { Botao, Confirmar, Copiar, cx, estiloBotao, Fita, Gaveta, Nota, Selo, type Tom } from "./ui";
-import { abrir, apagar, conferir, guardar, textoDoPdf } from "@/lib/arquivos";
+import { abrir, apagar, conferir, guardar, pegar, textoDoPdf } from "@/lib/arquivos";
 import {
   certidoesPadrao,
+  comLeitura,
   conferirLeitura,
   diasValidade,
   type Leitura,
   lerCertidao,
   NOME_RESULTADO,
+  nomeCertidao,
   resumoDossie,
   type SituacaoCert,
   situacaoCert,
+  TIPOS_CERT,
   tipoCert,
 } from "@/lib/certidoes";
 import { br, brHora, maisDias } from "@/lib/datas";
@@ -25,6 +29,7 @@ import type { Certidao, Checklist, Dossie, Parte } from "@/lib/tipos";
 const SIT: Record<SituacaoCert, { nome: string; tom: Tom }> = {
   pendente: { nome: "A emitir", tom: "neutro" },
   solicitada: { nome: "Solicitada", tom: "alerta" },
+  a_conferir: { nome: "Sem data", tom: "alerta" },
   valida: { nome: "Válida", tom: "ok" },
   vencendo: { nome: "A vencer", tom: "alerta" },
   vencida: { nome: "Vencida", tom: "erro" },
@@ -36,7 +41,7 @@ export const RISCO: Record<Dossie["risco"], { nome: string; tom: Tom }> = {
   com_ressalva: { nome: "Com ressalva", tom: "alerta" },
   travado: { nome: "Travado", tom: "erro" },
 };
-const PAPEIS = ["Vendedor", "Cônjuge do vendedor", "Vendedor (empresa)", "Sócio da empresa", "Comprador", "Proprietário", "Inquilino", "Fiador", "Imóvel"];
+const PAPEIS = ["Vendedor", "Cônjuge do vendedor", "Vendedor (empresa)", "Sócio da empresa", "Comprador", "Proprietário", "Coproprietário", "Inquilino", "Fiador", "Imóvel"];
 
 const partePara = (papel: string): Parte => ({
   id: novoId(),
@@ -113,9 +118,10 @@ function SefazDireto({ p }: { p: Parte }) {
 function FichaCert({ ds, c, onFecha }: { ds: Dossie; c: Certidao; onFecha: () => void }) {
   const { regras } = useSarto();
   const { salvar, avisar, registrar, feito } = acao();
-  const p = ds.partes.find((x) => x.id === c.parteId) as Parte;
-  const t = tipoCert(c.tipo);
   const [f, setF] = useState<Certidao>(c);
+  // o tipo e a parte podem ser corrigidos aqui mesmo: valem os da ficha, não os que chegaram
+  const p = (ds.partes.find((x) => x.id === f.parteId) ?? ds.partes[0]) as Parte;
+  const t = tipoCert(f.tipo);
   const [lendo, setLendo] = useState(false);
   const [l, setL] = useState<Leitura | null>(null);
   const [visto, setVisto] = useState(false);
@@ -123,6 +129,16 @@ function FichaCert({ ds, c, onFecha }: { ds: Dossie; c: Certidao; onFecha: () =>
 
   const gravar = (n: Certidao) => salvar("dossies", { ...ds, certidoes: ds.certidoes.map((x) => (x.id === n.id ? n : x)) });
 
+  const preencher = async (pdf: Blob, arquivo: Pick<Certidao, "arquivo" | "arquivoNome">) => {
+    let leitura: Leitura = lerCertidao("");
+    try {
+      leitura = lerCertidao(await textoDoPdf(pdf));
+    } catch {
+      avisar("Não consegui ler o PDF. Preencha na mão.", "erro");
+    }
+    setL(leitura);
+    setF(comLeitura({ ...f, ...arquivo }, leitura, p, regras));
+  };
   const ler = async (arq?: File) => {
     if (!arq) return;
     const motivo = await conferir(arq, ["pdf"]);
@@ -130,26 +146,21 @@ function FichaCert({ ds, c, onFecha }: { ds: Dossie; c: Certidao; onFecha: () =>
     setLendo(true);
     setVisto(false);
     try {
-      const chave = await guardar(arq, "cert");
-      let leitura: Leitura = lerCertidao("");
-      try {
-        leitura = lerCertidao(await textoDoPdf(arq));
-      } catch {
-        avisar("Não consegui ler o PDF. Preencha na mão.", "erro");
-      }
-      setL(leitura);
-      const emitidaEm = leitura.emitidaEm ?? f.emitidaEm;
-      setF({
-        ...f,
-        status: "emitida",
-        arquivo: chave,
-        arquivoNome: arq.name,
-        emitidaEm,
-        validade: leitura.validade ?? (emitidaEm ? maisDias(emitidaEm, diasValidade(f.tipo, regras)) : f.validade),
-        resultado: leitura.resultado ?? f.resultado,
-        numero: leitura.numero ?? f.numero,
-        conferida: undefined,
-      });
+      await preencher(arq, { arquivo: await guardar(arq, "cert"), arquivoNome: arq.name });
+    } catch (e) {
+      avisar(e instanceof Error ? e.message : "Não consegui guardar o arquivo. Tente de novo.", "erro");
+    } finally {
+      setLendo(false);
+    }
+  };
+  /** A certidão que veio dos documentos já tem o arquivo, mas ninguém leu a data nem o resultado */
+  const lerGuardado = async () => {
+    setLendo(true);
+    try {
+      const b = await pegar(f.arquivo as string);
+      if (!b) return avisar("O arquivo está em outro navegador", "erro");
+      if (await conferir(b, ["pdf"])) return avisar("Este arquivo não é PDF. Abra e preencha na mão.", "erro");
+      await preencher(b, {});
     } finally {
       setLendo(false);
     }
@@ -159,20 +170,32 @@ function FichaCert({ ds, c, onFecha }: { ds: Dossie; c: Certidao; onFecha: () =>
   return (
     <Gaveta
       aberta
-      titulo={t?.nome ?? c.tipo}
+      titulo={nomeCertidao(c)}
       sub={`${t?.orgao}. ${p.papel}: ${p.nome}`}
       onFecha={onFecha}
       rodape={
         <>
-          <Botao
-            tom="texto"
-            onClick={() => {
-              gravar({ ...f, status: f.status === "dispensada" ? "pendente" : "dispensada" });
-              onFecha();
-            }}
-          >
-            {f.status === "dispensada" ? "Voltar a exigir" : "Dispensar"}
-          </Botao>
+          {t?.soPedida && !f.arquivo ? (
+            <Botao
+              tom="texto"
+              onClick={() => {
+                salvar("dossies", { ...ds, certidoes: ds.certidoes.filter((x) => x.id !== c.id) });
+                onFecha();
+              }}
+            >
+              Tirar do dossiê
+            </Botao>
+          ) : (
+            <Botao
+              tom="texto"
+              onClick={() => {
+                gravar({ ...f, status: f.status === "dispensada" ? (f.arquivo ? "emitida" : "pendente") : "dispensada" });
+                onFecha();
+              }}
+            >
+              {f.status === "dispensada" ? "Voltar a exigir" : "Dispensar"}
+            </Botao>
+          )}
           <Botao
             onClick={() => {
               gravar({ ...f, alertas });
@@ -238,9 +261,16 @@ function FichaCert({ ds, c, onFecha }: { ds: Dossie; c: Certidao; onFecha: () =>
           </label>
           <p className="mt-1.5 text-[12px] text-cinza">A leitura é feita neste navegador, por regra fixa, sem IA e sem enviar o documento para fora.</p>
           {f.arquivo && (
-            <Botao className="mt-2" pequeno onClick={async () => !(await abrir(f.arquivo as string)) && avisar("O arquivo está em outro navegador", "erro")}>
-              Abrir PDF
-            </Botao>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <Botao pequeno onClick={async () => !(await abrir(f.arquivo as string, f.arquivoNome)) && avisar("O arquivo está em outro navegador", "erro")}>
+                Abrir PDF
+              </Botao>
+              {!f.emitidaEm && (
+                <Botao pequeno disabled={lendo} onClick={lerGuardado}>
+                  Preencher com o que está no PDF
+                </Botao>
+              )}
+            </div>
           )}
         </section>
 
@@ -267,6 +297,14 @@ function FichaCert({ ds, c, onFecha }: { ds: Dossie; c: Certidao; onFecha: () =>
                 grupo: "",
                 campos: [
                   {
+                    k: "tipo",
+                    nome: "Qual certidão",
+                    tipo: "opcoes",
+                    col: 3,
+                    opcoes: TIPOS_CERT.filter((x) => x.para.includes(p.tipo) || x.id === f.tipo).map((x) => ({ id: x.id, nome: x.nome })),
+                  },
+                  { k: "parteId", nome: "De quem", tipo: "opcoes", col: 3, opcoes: ds.partes.map((x) => ({ id: x.id, nome: `${x.papel}: ${x.nome || "sem nome"}` })) },
+                  {
                     k: "resultado",
                     nome: "Resultado",
                     tipo: "opcoes",
@@ -276,7 +314,14 @@ function FichaCert({ ds, c, onFecha }: { ds: Dossie; c: Certidao; onFecha: () =>
                   { k: "emitidaEm", nome: "Emitida em", tipo: "data", col: 2 },
                   { k: "validade", nome: "Válida até", tipo: "data", col: 2 },
                   { k: "numero", nome: "Número ou código", col: 2 },
-                  { k: "obs", nome: "Observação", tipo: "area", col: 6, linhas: 2 },
+                  {
+                    k: "obs",
+                    nome: "Observação",
+                    tipo: "area",
+                    col: 6,
+                    linhas: 2,
+                    ...(f.tipo === "outra" ? { dica: "Diga qual é a certidão: é o nome que aparece no dossiê" } : {}),
+                  },
                 ],
               },
             ]}
@@ -305,7 +350,7 @@ function FichaCert({ ds, c, onFecha }: { ds: Dossie; c: Certidao; onFecha: () =>
 
 /** Quem cada tipo de negócio costuma pôr no dossiê */
 const PAPEIS_DA_ORIGEM: Record<Dossie["origem"], string[]> = {
-  locacao: ["Inquilino", "Fiador", "Proprietário", "Imóvel"],
+  locacao: ["Inquilino", "Fiador", "Proprietário", "Coproprietário", "Imóvel"],
   venda: ["Vendedor", "Cônjuge do vendedor", "Vendedor (empresa)", "Comprador", "Imóvel"],
   captacao: ["Proprietário", "Imóvel"],
   avulso: ["Vendedor", "Comprador", "Proprietário", "Inquilino", "Imóvel"],
@@ -326,6 +371,45 @@ function PainelDossie({ ds, leitura, onExcluido }: { ds: Dossie; leitura?: boole
   const r = resumoDossie(ds.certidoes);
   const c = leitura ? undefined : ds.certidoes.find((x) => x.id === ce);
   const pronto = r.pendentes === 0 && r.vencidas === 0 && r.semConferencia === 0;
+  const { regras } = useSarto();
+  const [lendo, setLendo] = useState(false);
+  const semData = ds.certidoes.filter((x) => x.arquivo && situacaoCert(x) === "a_conferir");
+
+  const pedir = (p: Parte, tipo: string) => {
+    if (!tipo) return;
+    const nova: Certidao = { id: novoId(), parteId: p.id, tipo, status: "pendente" };
+    salvar("dossies", { ...ds, certidoes: [...ds.certidoes, nova] });
+    setCe(nova.id);
+  };
+
+  /** Lê neste navegador os PDFs guardados sem data; o que não der para ler fica como está */
+  const lerTodas = async () => {
+    setLendo(true);
+    const lidas = new Map<string, Certidao>();
+    try {
+      for (const x of semData) {
+        const p = ds.partes.find((y) => y.id === x.parteId);
+        try {
+          const b = p && (await pegar(x.arquivo as string));
+          if (!p || !b || (await conferir(b, ["pdf"]))) continue;
+          const l = lerCertidao(await textoDoPdf(b));
+          if (l.emitidaEm || l.resultado) lidas.set(x.id, comLeitura(x, l, p, regras));
+        } catch {
+          // PDF protegido ou só com imagem: segue para o próximo
+        }
+      }
+      // o dossiê de agora: alguém pode ter mexido nele durante a leitura
+      const atual = useSarto.getState().dados.dossies.find((d) => d.id === ds.id);
+      if (atual && lidas.size) salvar("dossies", { ...atual, certidoes: atual.certidoes.map((x) => (situacaoCert(x) === "a_conferir" ? (lidas.get(x.id) ?? x) : x)) });
+      const resto = semData.length - lidas.size;
+      avisar(
+        `${lidas.size} de ${semData.length} preenchidas.${resto ? " As outras são imagem ou não trazem a data: abra e preencha." : ""} Falta conferir.`,
+        lidas.size ? "ok" : "erro",
+      );
+    } finally {
+      setLendo(false);
+    }
+  };
 
   const salvarParte = () => {
     if (!pt) return;
@@ -366,7 +450,7 @@ function PainelDossie({ ds, leitura, onExcluido }: { ds: Dossie; leitura?: boole
     return (
       <>
         <span className="min-w-52 flex-1">
-          <span className="block font-medium">{t?.nome}</span>
+          <span className="block font-medium">{nomeCertidao(x)}</span>
           <span className="block text-[13px] text-cinza">{t?.orgao}</span>
         </span>
         {x.resultado && <Selo tom={x.resultado === "positiva" ? "erro" : x.resultado === "positiva_efeito_negativa" ? "alerta" : "ok"}>{NOME_RESULTADO[x.resultado]}</Selo>}
@@ -383,6 +467,14 @@ function PainelDossie({ ds, leitura, onExcluido }: { ds: Dossie; leitura?: boole
     <>
       <div className="space-y-7">
         <Fita parte={r.prontas} total={r.total} rotulo="Certidões em dia" />
+        {!leitura && semData.length > 0 && (
+          <Nota>
+            {semData.length === 1 ? "1 certidão está guardada" : `${semData.length} certidões estão guardadas`} sem data de emissão nem resultado.{" "}
+            <Botao className="mt-2" pequeno disabled={lendo} onClick={lerTodas}>
+              {lendo ? "Lendo os PDFs…" : "Preencher com o que está nos PDFs"}
+            </Botao>
+          </Nota>
+        )}
         {ds.partes.map((p) => (
           <section key={p.id}>
             <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
@@ -402,9 +494,12 @@ function PainelDossie({ ds, leitura, onExcluido }: { ds: Dossie; leitura?: boole
                   </Botao>
                   <button
                     type="button"
-                    aria-label={`Remover ${p.nome}`}
+                    aria-label={`Remover ${p.nome || p.papel}`}
                     className="grid size-11 place-items-center hover:bg-linho"
-                    onClick={() => salvar("dossies", { ...ds, partes: ds.partes.filter((x) => x.id !== p.id), certidoes: ds.certidoes.filter((x) => x.parteId !== p.id) })}
+                    onClick={() => {
+                      salvar("dossies", { ...ds, partes: ds.partes.filter((x) => x.id !== p.id), certidoes: ds.certidoes.filter((x) => x.parteId !== p.id) });
+                      avisar(`${p.papel} fora do dossiê, com as certidões`, "ok", () => salvar("dossies", ds));
+                    }}
                   >
                     <Trash2 size={15} />
                   </button>
@@ -437,6 +532,16 @@ function PainelDossie({ ds, leitura, onExcluido }: { ds: Dossie; leitura?: boole
                   </li>
                 ))}
             </ul>
+            {!leitura && (
+              <select className="campo mt-2 max-w-72 text-[13px]" aria-label={`Pedir outra certidão de ${p.nome || p.papel}`} value="" onChange={(e) => pedir(p, e.target.value)}>
+                <option value="">Pedir outra certidão</option>
+                {TIPOS_CERT.filter((x) => x.para.includes(p.tipo)).map((x) => (
+                  <option key={x.id} value={x.id}>
+                    {x.nome}
+                  </option>
+                ))}
+              </select>
+            )}
           </section>
         ))}
         {!leitura && (
@@ -569,10 +674,12 @@ export function GavetaDossie({ ds, onFecha, leitura, onde }: { ds: Dossie; onFec
  * partes do negócio. Um dossiê avulso antigo pode ser ligado aqui.
  */
 export function AbaDossie({ ds, podeAbrir, aviso, onAbrir, onLigar }: { ds?: Dossie; podeAbrir: boolean; aviso?: string; onAbrir: () => void; onLigar: (d: Dossie) => void }) {
+  const le = usePosso("dossies");
   // o seletor devolve a lista do store (estável); filtrar dentro dele criaria uma lista nova a cada leitura
   const dossies = useSarto((s) => s.dados.dossies);
   const avulsos = dossies.filter((d) => d.origem === "avulso");
   const [ligar, setLigar] = useState("");
+  if (!le) return <Nota>As certidões ficam com o comercial, o jurídico, a locação e os sócios. O seu perfil não abre o dossiê.</Nota>;
   if (ds) return <PainelDossie ds={ds} />;
   return (
     <div className="space-y-4">

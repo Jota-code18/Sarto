@@ -207,6 +207,23 @@ export interface Proprietario extends Pessoa {
   temProcurador?: boolean;
   procurador?: Pessoa;
 }
+/** Outro dono do mesmo imóvel: assina junto e, com a parte dele em %, recebe a sua fatia do repasse */
+export interface Coproprietario extends Pessoa {
+  id: string;
+  pix?: string;
+  /** % do repasse; vazio: o repasse inteiro vai para o proprietário principal */
+  parte?: number;
+}
+/** Quem mora no imóvel com o inquilino, autorizado no contrato: não assina e não responde pelo aluguel */
+export interface Ocupante {
+  id: string;
+  nome: string;
+  doc: string;
+  tel?: string;
+  nascimento?: Dia;
+  /** cônjuge, filho, mãe, funcionário… */
+  vinculo?: string;
+}
 /** Sem mobília, semimobiliado (planejados ou alguns móveis) ou 100% mobiliado */
 export type Mobilia = "sem" | "semi" | "total";
 /** Garantia locatícia: o mercado usa várias, e "outra" cobre o que não está na lista */
@@ -247,7 +264,9 @@ export interface Contrato {
   endereco: string;
   bairro: string;
   proprietario: Proprietario & { pix: string };
+  coproprietarios?: Coproprietario[];
   inquilino: Pessoa;
+  ocupantes?: Ocupante[];
   aluguel: number;
   condominio: number;
   iptuMensal: number;

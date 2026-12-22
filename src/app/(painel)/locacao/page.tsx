@@ -1,5 +1,6 @@
 "use client";
 import { useRascunho } from "@/componentes/rascunho";
+import { CertidoesSoltas } from "@/componentes/certidoesSoltas";
 import { ChecklistDocumentos } from "@/componentes/documentos";
 import { AbaDossie } from "@/componentes/dossie";
 import { type AlvoConta, CelulaConta, GavetaConta } from "@/componentes/encargos";
@@ -50,6 +51,7 @@ import { br, brComp, competencia, hoje, lerData, maisComp, maisMeses, prazo } fr
 import { lerCsv } from "@/lib/extrato";
 import { baixarArquivo, brl, csv, lerValor, mascaraDoc, mascaraTel, novoId, num, semAcento } from "@/lib/formato";
 import { resumoDocumentos, situacaoDocumentos } from "@/lib/documentos";
+import { dossieDe, tituloDoDossie } from "@/lib/dossieLocacao";
 import { aPedir, CODIGO, CONTAS, comPedido, encargosDoMes, modoEncargos, textoPedido } from "@/lib/encargos";
 import {
   alertasContrato,
@@ -637,8 +639,6 @@ export default function Locacao() {
     setAba(a);
   };
   const atual = ed ?? ver?.k ?? null;
-  /** O dossiê de certidões do contrato (o mais recente, se houver mais de um) */
-  const dossieDo = (id: string) => dados.dossies.filter((d) => d.origem === "locacao" && d.origemId === id).sort((a, b) => b.criadoEm.localeCompare(a.criadoEm))[0];
   const existe = !!atual && dados.contratos.some((c) => c.id === atual.id);
   const faltam = atual
     ? [
@@ -1204,15 +1204,20 @@ export default function Locacao() {
               ) : (
                 <Nota>Salve o contrato antes de anexar os documentos.</Nota>
               ))}
+            {aba === "dossie" && existe && (
+              <div className="mb-5">
+                <CertidoesSoltas partes={{ ...atual, contratoId: atual.id }} />
+              </div>
+            )}
             {aba === "dossie" && (
               <AbaDossie
-                ds={dossieDo(atual.id)}
+                ds={dossieDe(dados.dossies, atual.id)}
                 podeAbrir={existe && !!atual.inquilino.nome}
                 aviso={!existe ? "Salve o contrato antes de abrir o dossiê." : "Preencha o nome do inquilino para abrir o dossiê."}
                 onAbrir={() => {
                   const partes = [parteDoNegocio("Inquilino", atual.inquilino, novoId())];
                   if (atual.fiador?.nome) partes.push(parteDoNegocio("Fiador", atual.fiador, novoId()));
-                  salvar("dossies", montarDossie({ titulo: `Locação ${atual.codigo}: ${atual.inquilino.nome}`, origem: "locacao", origemId: atual.id, partes }, novoId));
+                  salvar("dossies", montarDossie({ titulo: tituloDoDossie(atual), origem: "locacao", origemId: atual.id, partes }, novoId));
                   registrar("Jurídico", `abriu o dossiê do contrato ${atual.codigo}`);
                 }}
                 onLigar={(d) => {

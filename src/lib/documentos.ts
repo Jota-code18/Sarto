@@ -3,7 +3,7 @@ import { semAcento, soDigitos } from "./formato";
 import { procuradorDe } from "./contatos";
 import { temMoveis, tipoGarantia } from "./locacao";
 import { chavePessoa } from "./pessoas";
-import type { Anexos, Checklist, Contrato, Documento, Mobilia, Pessoa, Proprietario, TipoGarantia } from "./tipos";
+import type { Anexos, Checklist, Contrato, Coproprietario, Documento, Mobilia, Ocupante, Pessoa, Proprietario, TipoGarantia } from "./tipos";
 
 /**
  * Documentos da locação guardados no painel, no lugar da pasta do Drive. A lista do que cada
@@ -39,9 +39,13 @@ export const GRUPOS_DOC: Record<Dono, string> = {
 export interface Partes {
   contratoId?: string;
   contratacaoId?: string;
+  /** código do contrato, para o título do dossiê */
+  codigo?: string;
   imovel: string;
   proprietario: Proprietario;
+  coproprietarios?: Coproprietario[];
   inquilino: Pessoa;
+  ocupantes?: Ocupante[];
   fiador?: Pessoa;
   garantia?: string;
   garantiaTipo?: TipoGarantia;

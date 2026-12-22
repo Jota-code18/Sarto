@@ -1,5 +1,5 @@
 import { faltaAniversario } from "./agenda";
-import { ondeFicaODossie, resumoDossie } from "./certidoes";
+import { jaAssinado, ondeFicaODossie, resumoDossie } from "./certidoes";
 import { CHECK_CORRETOR } from "./comercial";
 import { atraso, ETAPAS_CONTRATO } from "./contratacao";
 import { agora, competencia, diasEntre, hoje, prazo } from "./datas";
@@ -203,7 +203,7 @@ function pendencias(d: Dados, r: Regras): Pend[] {
   }
   for (const ds of d.dossies) {
     const s = resumoDossie(ds.certidoes);
-    if (s.vencidas)
+    if (s.vencidas && !jaAssinado(ds, d.contratos))
       add({
         id: `cev${ds.id}`,
         area: "Certidões",

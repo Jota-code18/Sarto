@@ -1,9 +1,13 @@
 "use client";
 import { useState } from "react";
 import { GRUPOS_DOC, type Dono, novoDocumento, type Partes, resumoDocumentos, type SituacaoDoc, situacaoDocumentos } from "@/lib/documentos";
+import { arquivosDe } from "@/lib/anexos";
+import { certidaoPeloNome, dossieQueRecebe, guardarCertidao, quemTemCertidao } from "@/lib/dossieLocacao";
 import { novoId } from "@/lib/formato";
 import { acao, useSarto } from "@/lib/store";
 import type { Checklist, Documento } from "@/lib/tipos";
+import { CertidoesSoltas } from "./certidoesSoltas";
+import { usePosso } from "./ficha";
 import { Anexar, Fita, Selo } from "./ui";
 
 const SELO: Record<SituacaoDoc["estado"], [string, "ok" | "alerta" | "erro" | "neutro"]> = {
@@ -37,7 +41,8 @@ const comObs = (tipo: string) => /vistoria/.test(tipo);
  */
 export function ChecklistDocumentos({ partes, onDispensar }: { partes: Partes; onDispensar?: (d: Checklist) => void }) {
   const { dados } = useSarto();
-  const { salvar, feito } = acao();
+  const { salvar, feito, avisar } = acao();
+  const gravaDossie = usePosso("dossies", true);
   const s = situacaoDocumentos(partes, dados.documentos);
   const r = resumoDocumentos(s);
   const grupos = (Object.keys(GRUPOS_DOC) as Dono[]).filter((g) => s.some((x) => x.item.dono === g));
@@ -45,6 +50,11 @@ export function ChecklistDocumentos({ partes, onDispensar }: { partes: Partes; o
   const usados = new Set(s.flatMap((x) => (x.doc ? [x.doc.id] : [])));
   const outros = ligados.filter((d) => !usados.has(d.id));
   const [nomeOutro, setNomeOutro] = useState("");
+  // certidão digitada aqui vai direto para o dossiê, na parte de quem ela é
+  const quem = quemTemCertidao(partes);
+  const [deQuem, setDeQuem] = useState(0);
+  const de = quem[deQuem] ?? quem[0];
+  const ehCertidao = gravaDossie && !!de && !!certidaoPeloNome(nomeOutro, de.papel === "Imóvel" ? "IMOVEL" : "PF");
 
   const dispensar = (id: string, sim: boolean) => {
     if (!onDispensar) return;
@@ -107,6 +117,9 @@ export function ChecklistDocumentos({ partes, onDispensar }: { partes: Partes; o
       ))}
       <section>
         <h3 className="mb-1 text-[13px] font-semibold uppercase tracking-wide">Outros documentos</h3>
+        <div className="my-2">
+          <CertidoesSoltas partes={partes} />
+        </div>
         {outros.length > 0 && (
           <ul className="mb-3 divide-y divide-linha">
             {outros.map((d) => (
@@ -122,18 +135,37 @@ export function ChecklistDocumentos({ partes, onDispensar }: { partes: Partes; o
             Qual documento
             <input className="campo mt-1" value={nomeOutro} placeholder="Ex.: laudo do condomínio" onChange={(e) => setNomeOutro(e.target.value)} />
           </label>
+          {ehCertidao && (
+            <label className="min-w-0 flex-1 text-[12px] font-medium">
+              De quem é a certidão
+              <select className="campo mt-1" value={deQuem} onChange={(e) => setDeQuem(Number(e.target.value))}>
+                {quem.map((x, i) => (
+                  <option key={`${x.papel}-${x.nome}`} value={i}>
+                    {x.papel}: {x.nome}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           {nomeOutro.trim() && (
             <Anexar
-              pasta="documento"
+              pasta={ehCertidao ? "cert" : "documento"}
               rotulo={nomeOutro}
               onMuda={(a) => {
                 if (!a) return;
+                const base = ehCertidao && dossieQueRecebe(dados.dossies, partes, novoId);
+                if (base) {
+                  salvar("dossies", guardarCertidao(base, nomeOutro, arquivosDe(a), de, novoId));
+                  avisar("Certidão guardada no dossiê");
+                  return setNomeOutro("");
+                }
                 salvar("documentos", novoDocumento({ tipo: "outro", nome: nomeOutro.trim(), dono: "contrato" }, partes, a, novoId()));
                 setNomeOutro("");
               }}
             />
           )}
         </div>
+        {ehCertidao && <p className="mt-1.5 text-[12px] text-cinza">Certidão vai para a aba Dossiê, não para esta lista.</p>}
       </section>
     </div>
   );

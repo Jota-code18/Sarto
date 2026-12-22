@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { Logo, Simbolo } from "@/componentes/logo";
 import { Costura } from "@/componentes/ui";
 import { useFotos } from "@/componentes/uso";
-import { NOME_RESULTADO, resumoDossie, situacaoCert, tipoCert } from "@/lib/certidoes";
+import { NOME_RESULTADO, nomeCertidao, resumoDossie, situacaoCert, tipoCert } from "@/lib/certidoes";
 import { faltando, TIPOS_IMOVEL } from "@/lib/comercial";
 import { br, brCompLongo, brHora, hoje, MESES, porExtenso } from "@/lib/datas";
 import { encargosDoMes, modoEncargos, nomeConta } from "@/lib/encargos";
@@ -373,7 +373,7 @@ function Conteudo({ p }: { p: URLSearchParams }) {
                 {pontos.map((c) => (
                   <li key={c.id}>
                     <b className="font-medium">
-                      {tipoCert(c.tipo)?.nome}, {ds.partes.find((x) => x.id === c.parteId)?.nome}:
+                      {nomeCertidao(c)}, {ds.partes.find((x) => x.id === c.parteId)?.nome}:
                     </b>{" "}
                     {[
                       c.resultado && c.resultado !== "negativa" && NOME_RESULTADO[c.resultado],
@@ -411,7 +411,7 @@ function Conteudo({ p }: { p: URLSearchParams }) {
                     .map((c) => (
                       <tr key={c.id}>
                         <td>
-                          {tipoCert(c.tipo)?.nome}
+                          {nomeCertidao(c)}
                           <span className="block text-cinza">{tipoCert(c.tipo)?.orgao}</span>
                         </td>
                         <td className={c.resultado === "positiva" ? "font-semibold text-erro" : ""}>{c.resultado ? NOME_RESULTADO[c.resultado] : "pendente"}</td>

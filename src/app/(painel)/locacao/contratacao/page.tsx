@@ -7,6 +7,7 @@ import { EnvioClickSign } from "@/componentes/assinatura";
 import { AbaDossie } from "@/componentes/dossie";
 import { AluguelEscalonado, CondicoesEspeciais } from "@/componentes/condicoes";
 import { FimDoContrato, Pareceres, PastaDrive } from "@/componentes/contrato";
+import { CertidoesSoltas } from "@/componentes/certidoesSoltas";
 import { ChecklistDocumentos } from "@/componentes/documentos";
 import { CAMPO_TEM_PROCURADOR, CAMPOS_PESSOA, campoPix, camposMobilia, Formulario, GRUPO_PROCURADOR, type GrupoDef, PRAZOS_ADM } from "@/componentes/formulario";
 import { Kanban, SeletorColuna, useColunas } from "@/componentes/quadro";
@@ -39,6 +40,7 @@ import {
 import { baixarArquivo, brl, novoId } from "@/lib/formato";
 import { docxDeTexto } from "@/lib/docx";
 import { agora, br, brHora, hoje, maisMeses } from "@/lib/datas";
+import { dossieDe } from "@/lib/dossieLocacao";
 import { levarParaContrato, type Partes, resumoDocumentos, situacaoDocumentos } from "@/lib/documentos";
 import { mobiliaDe, NOMES_GARANTIA, renovar } from "@/lib/locacao";
 import { colunaDoCard } from "@/lib/quadro";
@@ -256,7 +258,7 @@ export default function FunilContrato() {
   const nomeColuna = (id: string) => colunas.find((c) => c.id === colunaDoCard(colunas, id))?.nome ?? "";
 
   // consultas e certidões do inquilino ficam no dossiê ligado ao card
-  const doss = ed ? dados.dossies.find((d) => d.origem === "locacao" && d.origemId === ed.id) : undefined;
+  const doss = ed ? dossieDe(dados.dossies, ed.id) : undefined;
   // as certidões são cobradas pelo dossiê, não por um clique
   const cert = cobrarCertidoes(doss);
   const partes: Partes | null = ed
@@ -574,6 +576,11 @@ export default function FunilContrato() {
             atual={aba}
             onMuda={setAba}
           />
+        )}
+        {partes && existe && aba === "dossie" && (
+          <div className="mb-5">
+            <CertidoesSoltas partes={partes} />
+          </div>
         )}
         {ed && aba === "dossie" && (
           <AbaDossie
