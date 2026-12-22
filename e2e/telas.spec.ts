@@ -42,6 +42,8 @@ async function conferir(page: Page, isMobile: boolean) {
 
 /** Abas que não abrem sozinhas e precisam passar pelas mesmas regras */
 const ABAS = [
+  { href: "/locacao/encargos", aba: "Em atraso" },
+  { href: "/locacao/encargos", aba: "A Sarto paga" },
   { href: "/financeiro", aba: "Caixa" },
   { href: "/financeiro", aba: "Resultado" },
   { href: "/financeiro", aba: "DRE" },

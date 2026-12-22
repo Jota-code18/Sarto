@@ -1,8 +1,9 @@
 import { competencia, type Dia, diaNoMes, diasEntre, hoje, maisDias, maisDiasUteis, maisMeses } from "./datas";
 import { aluguelDaComp, aluguelVigente, alugueisRestantes, comNovoAluguel, mesDoContrato, primeiraComp, primeiraCompPaga } from "./condicoes";
+import { avisoDaGarantia, encargosDoMes, encargosInclusosDoMes, encargosNoBoletoDoMes, nomeNaFrase } from "./encargos";
 import { arred, brl } from "./formato";
 import { mesmoCodigo } from "./jetimob";
-import type { Checklist, Cobranca, ContaInquilino, Contrato, FunilLocacao, ImovelSite, Mobilia, ModoEncargos, Regras, Renovacao, Repasse, TipoGarantia } from "./tipos";
+import type { Checklist, Cobranca, ContaInquilino, Contrato, FunilLocacao, ImovelSite, Mobilia, Regras, Renovacao, Repasse, TipoGarantia } from "./tipos";
 
 /**
  * 10%; cai para 8% acima de R$ 7.000 ou com 3 ou mais imóveis do mesmo dono. A taxa combinada
@@ -15,9 +16,6 @@ export function taxaAdm(c: Pick<Contrato, "aluguel" | "imoveisDoDono" | "taxaAdm
 
 /** Taxa de administração de um mês, em reais: a % do contrato (ou a regra) sobre o aluguel */
 export const valorTaxaAdm = (c: Pick<Contrato, "aluguel" | "imoveisDoDono" | "taxaAdmPct">, r: Regras) => arred((c.aluguel * taxaAdm(c, r)) / 100);
-
-/** Contrato antigo só tinha "no boleto: sim ou não" */
-export const modoEncargos = (k: Pick<Contrato, "encargos" | "encargosNoBoleto">): ModoEncargos => k.encargos ?? (k.encargosNoBoleto ? "no_boleto" : "separados");
 
 export const NOMES_MOBILIA: Record<Mobilia, string> = { sem: "Sem mobília", semi: "Semimobiliado", total: "100% mobiliado" };
 /** A mobília escolhida; o contrato antigo só dizia "mobiliado: sim", que vale como semimobiliado */
@@ -79,14 +77,15 @@ export function acrescimos(c: Cobranca, k: Pick<Contrato, "multaPct" | "jurosMes
   return { dias, multa, juros, total: arred(base + multa + juros) };
 }
 
-/**
- * Uma cobrança por competência até o fim do contrato. Vencido: a primeira é do mês seguinte ao
- * início. Antecipado: a primeira vence no início, na assinatura.
- */
 /** Intermediação: a Sarto só fez a locação. Não gera cobrança, repasse, alerta nem entra nos números da administração. */
 export const intermediacao = (k: Pick<Contrato, "modalidade">) => k.modalidade === "intermediacao";
 
-export function gerarCobrancas(contratos: Contrato[], existentes: Cobranca[], comp: string, id: () => string): Cobranca[] {
+/**
+ * Uma cobrança por competência até o fim do contrato. Vencido: a primeira é do mês seguinte ao
+ * início. Antecipado: a primeira vence no início, na assinatura. Com a conta do condomínio do mês
+ * registrada em Encargos, o boleto leva o valor real; sem ela, o do contrato.
+ */
+export function gerarCobrancas(contratos: Contrato[], existentes: Cobranca[], comp: string, id: () => string, contas: ContaInquilino[] = []): Cobranca[] {
   const tem = new Set(existentes.map((c) => `${c.contratoId}|${c.comp}`));
   return (
     contratos
@@ -100,7 +99,10 @@ export function gerarCobrancas(contratos: Contrato[], existentes: Cobranca[], co
         vencimento: k.pagamento === "antecipado" && comp === competencia(k.inicio) ? k.inicio : diaNoMes(comp, k.diaVencimento),
         // escalonado: o valor da faixa; na carência, zero (os encargos do boleto continuam)
         aluguel: aluguelDaComp(k, comp),
-        encargos: modoEncargos(k) === "no_boleto" ? arred(k.condominio + k.iptuMensal) : 0,
+        encargos: encargosNoBoletoDoMes(
+          k,
+          contas.find((x) => x.contratoId === k.id && x.comp === comp),
+        ),
         extra: 0,
         extraMotivo: "",
         avisos: [],
@@ -122,14 +124,14 @@ const primeiraDaRenovacao = (c: Cobranca, k: Contrato) => (k.renovacoes ?? []).s
 /**
  * Repasse só nasce de cobrança paga. O 1º aluguel fica com a imobiliária (captação); o 1º aluguel
  * depois de uma renovação paga a taxa de renovação somada à de administração. Encargos inclusos
- * no aluguel saem do repasse (a Sarto paga condomínio e IPTU), e a taxa de administração incide
- * sobre o aluguel cheio, com eles. Multa
+ * no aluguel saem do repasse (a Sarto paga condomínio e IPTU, pelo valor real quando a conta do mês
+ * está registrada), e a taxa de administração incide sobre o aluguel cheio, com eles. Multa
  * rescisória: a parte do proprietário entra no repasse, a da Sarto fica com ela.
  */
-export function calcularRepasse(c: Cobranca, k: Contrato, r: Regras, descontos: number, descontoMotivo: string, id: string): Repasse {
+export function calcularRepasse(c: Cobranca, k: Contrato, r: Regras, descontos: number, descontoMotivo: string, id: string, conta?: ContaInquilino): Repasse {
   // com carência no começo, o 1º aluguel da Sarto é o primeiro pago de verdade
   const tipoTaxa: Repasse["tipoTaxa"] = c.comp === primeiraCompPaga(k) ? "captacao" : primeiraDaRenovacao(c, k) ? "renovacao" : "adm";
-  const encargos = modoEncargos(k) === "inclusos" ? Math.min(c.aluguel, arred(k.condominio + k.iptuMensal)) : 0;
+  const encargos = Math.min(c.aluguel, encargosInclusosDoMes(k, conta));
   // escalonado: a regra dos 10% ou 8% olha o valor da faixa daquele mês
   const adm = taxaAdm(k.faixas?.length && c.aluguel > 0 ? { ...k, aluguel: c.aluguel } : k, r);
   const taxaPct = tipoTaxa === "captacao" ? k.taxaCaptacaoPct || r.taxaCaptacao : tipoTaxa === "renovacao" ? adm + (k.taxaRenovacaoPct || r.taxaRenovacao) : adm;
@@ -265,15 +267,22 @@ export function alertasContrato(k: Contrato, cobrancas: Cobranca[], contas: Cont
     add("vermelho", "repasse", `Repasse de ${x.comp.slice(5)}/${x.comp.slice(0, 4)} atrasado há ${n} ${n === 1 ? "dia" : "dias"}: ${brl(x.liquido)}`, x.previsto);
   }
 
-  const nomes = { iptu: "IPTU", condominio: "condomínio", agua: "água", energia: "energia" } as const;
   for (const ct of contas.filter((x) => x.contratoId === k.id)) {
-    for (const [t, v] of Object.entries(ct.itens)) {
-      const nome = nomes[t as keyof typeof nomes];
-      // IPTU e condomínio são dívida do imóvel: cobrança mais rígida
-      const grave = t === "iptu" || t === "condominio";
-      if (v === "atrasada") add("vermelho", "conta", `Conta de ${nome} em atraso (${ct.comp.slice(5)}/${ct.comp.slice(0, 4)})`);
-      else if (v === "pendente" && ct.comp < competencia(ref))
-        add(grave ? "vermelho" : "amarelo", "conta", `Sem comprovante de ${nome} (${ct.comp.slice(5)}/${ct.comp.slice(0, 4)})`);
+    const mes = `${ct.comp.slice(5)}/${ct.comp.slice(0, 4)}`;
+    for (const e of encargosDoMes(k, ct.comp, contas, ref)) {
+      const nome = nomeNaFrase(e.tipo);
+      if (e.sit === "atrasada") {
+        // a garantia cobre o que o inquilino deixou de pagar; o que a Sarto paga é tarefa dela
+        const g = e.quem === "inquilino" ? avisoDaGarantia(k, tipoGarantia(k), e.dias, r) : null;
+        add(
+          "vermelho",
+          "conta",
+          `Conta de ${nome} em atraso (${mes})${e.det.valor ? `: ${brl(e.det.valor)}` : ""}${g?.acionar ? `. ${g.texto}` : e.quem === "sarto" ? ". Quem paga é a Sarto" : ""}`,
+          e.det.vencimento,
+        );
+      } else if (e.sit === "pedida" && ct.comp < competencia(ref))
+        // IPTU e condomínio são dívida do imóvel: cobrança mais rígida
+        add(e.tipo === "iptu" || e.tipo === "condominio" ? "vermelho" : "amarelo", "conta", `Sem comprovante de ${nome} (${mes})`);
     }
   }
 

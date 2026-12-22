@@ -119,7 +119,7 @@ function pendencias(d: Dados, r: Regras): Pend[] {
           area: "Locação",
           texto: a.texto,
           detalhe: `${k.imovel}, ${k.inquilino.nome}`,
-          href: `/locacao?c=${k.id}`,
+          href: `/locacao?c=${k.id}${a.tipo === "conta" ? "&aba=contas" : ""}`,
           grave: a.tipo === "pagamento" || a.tipo === "conta",
           perfis: ["locacao", "socios"],
         });

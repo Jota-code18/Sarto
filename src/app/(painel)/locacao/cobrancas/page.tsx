@@ -1,11 +1,13 @@
 "use client";
 import { ChevronLeft, ChevronRight, MessageCircle } from "lucide-react";
+import Link from "next/link";
 import { useState } from "react";
 import { Formulario } from "@/componentes/formulario";
 import { useBusca } from "@/componentes/busca";
 import { Abas, Botao, Busca, Cabecalho, Copiar, estiloBotao, Gaveta, Nota, Numero, Numeros, Selo, type Tom, Vazio, Tabela } from "@/componentes/ui";
 import { pixDe } from "@/lib/contatos";
 import { agora, br, brCompLongo, competencia, hoje, maisComp } from "@/lib/datas";
+import { condominioDoMes, descontoDoDono, encargosDoMes, modoEncargos } from "@/lib/encargos";
 import { arred, brl, linkWhats, novoId, num } from "@/lib/formato";
 import { acrescimos, calcularRepasse, gerarCobrancas, situacao, textoCobranca, totalCobranca } from "@/lib/locacao";
 import { pode } from "@/lib/regras";
@@ -32,7 +34,19 @@ export default function Cobrancas() {
   const doMes = dados.cobrancas.filter((c) => c.comp === comp).sort((a, b) => a.vencimento.localeCompare(b.vencimento));
   const atrasos = dados.cobrancas.filter((c) => situacao(c) === "atrasada").sort((a, b) => a.vencimento.localeCompare(b.vencimento));
   const reps = dados.repasses.filter((r) => r.comp === comp).sort((a, b) => a.previsto.localeCompare(b.previsto));
-  const faltaGerar = gerarCobrancas(dados.contratos, dados.cobrancas, comp, () => "x").length;
+  const contaDe = (contratoId: string, c: string) => dados.contasInquilino.find((x) => x.contratoId === contratoId && x.comp === c);
+  const aGerar = gerarCobrancas(dados.contratos, dados.cobrancas, comp, () => "x", dados.contasInquilino);
+  const faltaGerar = aGerar.length;
+  // condomínio no boleto sem a conta do mês: entra o valor do contrato
+  const semConta = aGerar
+    .map((c) => k(c.contratoId))
+    .filter(
+      (x) =>
+        x &&
+        modoEncargos(x) === "no_boleto" &&
+        !condominioDoMes(x, contaDe(x.id, comp)).real &&
+        encargosDoMes(x, comp, dados.contasInquilino).some((e) => e.tipo === "condominio" && e.sit !== "nao_tem"),
+    );
   const [q, setQ] = useBusca("/locacao/cobrancas");
   const doK = (id: string) => [k(id)?.imovel, k(id)?.codigo, ...daPessoa(k(id)?.inquilino), ...daPessoa(k(id)?.proprietario)];
   const lista = (aba === "atrasos" ? atrasos : doMes).filter((c) => bate(q, ...doK(c.contratoId)));
@@ -41,7 +55,9 @@ export default function Cobrancas() {
 
   const abrirBaixa = (c: Cobranca) => {
     const ct = k(c.contratoId);
-    setForm({ pagoEm: hoje(), valorPago: ct ? acrescimos(c, ct).total : totalCobranca(c), descontos: 0, motivo: "" });
+    // a parte do proprietário no condomínio já vem como desconto do repasse
+    const dono = ct ? descontoDoDono(ct, contaDe(ct.id, c.comp)) : { valor: 0, motivo: "" };
+    setForm({ pagoEm: hoje(), valorPago: ct ? acrescimos(c, ct).total : totalCobranca(c), descontos: dono.valor, motivo: dono.motivo });
     setBaixa(c);
   };
   const darBaixa = () => {
@@ -50,7 +66,7 @@ export default function Cobrancas() {
     const c = { ...baixa, pagoEm: form.pagoEm, valorPago: form.valorPago };
     salvar("cobrancas", c);
     if (ct && !dados.repasses.some((r) => r.contratoId === ct.id && r.comp === c.comp)) {
-      salvar("repasses", calcularRepasse(c, ct, regras, form.descontos, form.motivo, novoId()));
+      salvar("repasses", calcularRepasse(c, ct, regras, form.descontos, form.motivo, novoId(), contaDe(ct.id, c.comp)));
       avisar("Baixa feita. O repasse foi para aprovação.");
     } else avisar("Baixa feita");
     registrar("Locação", `deu baixa em ${brl(form.valorPago)} de ${ct?.inquilino.nome ?? ""}`);
@@ -65,7 +81,7 @@ export default function Cobrancas() {
           <Botao
             tom="cheio"
             onClick={() => {
-              const n = gerarCobrancas(dados.contratos, dados.cobrancas, comp, novoId);
+              const n = gerarCobrancas(dados.contratos, dados.cobrancas, comp, novoId, dados.contasInquilino);
               varios("cobrancas", n);
               registrar("Locação", `gerou ${n.length} cobranças de ${brCompLongo(comp)}`);
               avisar(`${n.length} cobranças geradas`);
@@ -85,6 +101,18 @@ export default function Cobrancas() {
           <ChevronRight size={16} />
         </Botao>
       </div>
+
+      {semConta.length > 0 && (
+        <div className="mb-6">
+          <Nota tom="alerta">
+            {semConta.length === 1 ? "1 boleto leva" : `${semConta.length} boletos levam`} o condomínio do contrato, porque a conta de {brCompLongo(comp)} ainda não foi registrada:{" "}
+            {semConta.map((x) => x?.imovel).join(", ")}.{" "}
+            <Link href="/locacao/encargos" className="underline underline-offset-4">
+              Registrar em Encargos
+            </Link>
+          </Nota>
+        </div>
+      )}
 
       <Numeros>
         <Numero valor={brl(soma(doMes), false)} nome="Cobrado no mês" nota={`${doMes.length} cobranças`} />
@@ -275,7 +303,7 @@ export default function Cobrancas() {
         ))}
 
       <div className="mt-8">
-        <Nota>Boleto, Pix automático e baixa sem mão humana dependem da conta no Asaas. Até lá, a baixa é manual e o Pix do repasse sai pelo banco.</Nota>
+        <Nota>Boleto e repasse saem pelo Sicoob. Até o painel ser ligado ao banco, a baixa é manual e o Pix do repasse é feito no aplicativo dele.</Nota>
       </div>
 
       <Gaveta
