@@ -35,6 +35,8 @@ export interface LinhaTitulo {
   aprovado_por: string | null;
   documento: string | null;
   obs: string | null;
+  origem_tipo: string | null;
+  origem_id: string | null;
   fin_titulo_partes?: { conta_id: string; valor: number }[];
 }
 
@@ -106,6 +108,7 @@ export const titulo = (l: LinhaTitulo): Titulo => ({
   ...feito(l.aprovado_em, l.aprovado_por),
   ...(l.documento ? { documento: l.documento } : {}),
   ...(l.obs ? { obs: l.obs } : {}),
+  ...(l.origem_tipo && l.origem_id ? { origem: { tipo: l.origem_tipo, id: l.origem_id } } : {}),
 });
 
 export const evento = (l: LinhaEvento): Evento => ({

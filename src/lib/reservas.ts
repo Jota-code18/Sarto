@@ -1,7 +1,7 @@
-import { brHora, type Dia, diasEntre, prazo } from "./datas";
+import { br, brHora, type Dia, diasEntre, hojeNoBrasil, maisDiasUteis, prazo } from "./datas";
 import { marcarSituacao, type SituacaoAoVivo, situacaoDa } from "./espelho";
 import { cpfValido, novoId, soDigitos } from "./formato";
-import type { Anexos, Empreendimento, Feito, ReservaLancamento, TabelaVendas } from "./tipos";
+import type { Anexos, Empreendimento, Feito, ReservaLancamento, SituacaoUnidade, TabelaVendas } from "./tipos";
 
 /** Reservas que a Sarto faz num lançamento, como na planilha: cliente, unidade, vaga, opção e os valores da tabela */
 
@@ -69,20 +69,25 @@ const mais = (iso: string, horas: number) => new Date(new Date(iso).getTime() + 
 /** Quando o bloqueio vence. Reserva sem a hora guardada conta desde o começo do dia em que foi feita */
 export const bloqueadaAte = (r: Pick<ReservaLancamento, "bloqueioEm" | "criadoEm">) => mais(r.bloqueioEm ?? `${r.criadoEm}T00:00:00`, BLOQUEIO_HORAS);
 
-export type SituacaoReserva = "fila" | "bloqueada" | "vencida" | "confirmada" | "paga" | "encerrada";
+/** Quando o comprovante já devia ter chegado */
+export const comprovanteAte = (confirmadaEm: string) => mais(confirmadaEm, PAGAMENTO_HORAS);
+
+export type SituacaoReserva = "fila" | "bloqueada" | "vencida" | "confirmada" | "paga" | "promessa" | "encerrada";
 export const SITUACAO_RESERVA: Record<SituacaoReserva, string> = {
   fila: "Na fila",
   bloqueada: "Bloqueada",
   vencida: "Bloqueio vencido",
   confirmada: "Confirmada",
   paga: "Paga",
+  promessa: "Promessa assinada",
   encerrada: "Encerrada",
 };
 
-/** A situação sai do que já está gravado: confirmação, comprovante, fila e hora do bloqueio */
+/** A situação sai do que já está gravado: confirmação, comprovante, promessa, fila e hora do bloqueio */
 export function situacaoReserva(r: ReservaLancamento, agora: string): SituacaoReserva {
   if (r.encerrada) return "encerrada";
   if (r.filaEm) return "fila";
+  if (r.confirmada && r.promessaEm) return "promessa";
   if (r.confirmada) return r.docs?.comprovante ? "paga" : "confirmada";
   return agora < bloqueadaAte(r) ? "bloqueada" : "vencida";
 }
@@ -131,6 +136,7 @@ export function comValores(r: ReservaLancamento, antes: ReservaLancamento | unde
   if (!limpa.filaEm && antes?.unidade !== limpa.unidade) {
     limpa.bloqueioEm = agora;
     limpa.confirmada = undefined;
+    limpa.promessaEm = undefined;
   }
   const mudou = !antes || !!limpa.filaEm || antes.unidade !== limpa.unidade || !!antes.vaga !== !!limpa.vaga;
   if (!mudou) return { ...limpa, versao: antes.versao, bloco: antes.bloco, colunas: antes.colunas, valores: antes.valores };
@@ -139,7 +145,7 @@ export function comValores(r: ReservaLancamento, antes: ReservaLancamento | unde
 
 /** Bloqueia a unidade por mais 24 h: renovação, volta de uma reserva encerrada ou a vez de quem estava na fila */
 export function bloquear(r: ReservaLancamento, e: Empreendimento, agora: string): ReservaLancamento {
-  const livre: ReservaLancamento = { ...r, bloqueioEm: agora, confirmada: undefined, filaEm: undefined, encerrada: undefined };
+  const livre: ReservaLancamento = { ...r, bloqueioEm: agora, confirmada: undefined, promessaEm: undefined, filaEm: undefined, encerrada: undefined };
   // só quem sai da fila pega o preço de agora; quem já tinha reservado mantém o seu
   return r.filaEm ? comValores(livre, undefined, e, agora) : livre;
 }
@@ -205,6 +211,9 @@ export function faltaNaReserva(r: ReservaLancamento, e: Empreendimento, todas: r
     const outra = r.filaEm ? undefined : outras.find((x) => ocupa(x) && mesmaVaga(x.vaga, r.vaga));
     if (outra) return `A vaga ${r.vaga.trim()} já está na reserva da unidade ${outra.unidade}.`;
   }
+  const guardada = todas.find((x) => x.id === r.id);
+  if (guardada?.comissaoEm && (guardada.unidade !== n || !guardada.vaga !== !r.vaga.trim()))
+    return "A comissão desta reserva já está no financeiro com o preço de antes. Cancele a comissão antes de trocar a unidade ou a vaga.";
   const ops = opcoesDaTabela(e.tabela);
   if (r.opcao && !ops.includes(r.opcao)) return `A ${r.opcao} não está na tabela atual. Escolha outra opção.`;
   return null;
@@ -254,13 +263,19 @@ export function colunaDaOpcao(coluna: string, opcao: string): boolean {
 
 /**
  * Sem a situação do site, quem marca as unidades é o painel: a unidade que a Sarto reservou aparece reservada,
- * e a que ela soltou (troca de unidade ou reserva excluída) volta a aparecer livre. Com o site, nada muda aqui.
+ * e a que ela soltou (troca de unidade ou reserva excluída) volta a aparecer livre. Com a promessa assinada, a
+ * unidade aparece vendida. Com o site, nada muda aqui.
  */
-export function manualAposReserva(e: Empreendimento, nova: string | null, antiga: string | null): Empreendimento {
+export function manualAposReserva(e: Empreendimento, nova: string | null, antiga: string | null, promessa: { nova?: boolean; antes?: boolean } = {}): Empreendimento {
   if (e.fonteSituacao) return e;
+  const daSarto: SituacaoUnidade = promessa.antes ? "vendida" : "reservada";
   let x = e;
-  if (antiga && antiga !== nova && situacaoDa(x, antiga, null) === "reservada") x = marcarSituacao(x, antiga, "livre");
-  if (nova && situacaoDa(x, nova, null) === "livre") x = marcarSituacao(x, nova, "reservada");
+  if (antiga && antiga !== nova && situacaoDa(x, antiga, null) === daSarto) x = marcarSituacao(x, antiga, "livre");
+  if (!nova) return x;
+  const s = situacaoDa(x, nova, null);
+  const alvo: SituacaoUnidade = promessa.nova ? "vendida" : "reservada";
+  // o que outra pessoa marcou à mão fica como está
+  if (s !== alvo && (s === "livre" || (nova === antiga && s === daSarto))) x = marcarSituacao(x, nova, alvo);
   return x;
 }
 
@@ -278,6 +293,17 @@ export function avisoDoRegistro(e: Pick<Empreendimento, "registroAte" | "registr
   return { texto: `Prazo do registro da incorporação ${faltam < 0 ? "venceu" : "vence"} ${prazo(e.registroAte, hoje)}`, grave: faltam < 0 };
 }
 
+/** Depois do registro, em quantos dias úteis o cliente assina a promessa de compra e venda */
+const PROMESSA_DIAS_UTEIS = 7;
+
+/** Até quando assinar a promessa; null enquanto não há registro ou quando já foi assinada */
+export function promessaAte(r: Pick<ReservaLancamento, "confirmada" | "promessaEm">, e: Pick<Empreendimento, "registradoEm">): Dia | null {
+  if (!e.registradoEm || !r.confirmada || r.promessaEm) return null;
+  // quem reservou depois do registro conta da própria reserva
+  const [, desde] = [e.registradoEm, hojeNoBrasil(new Date(r.confirmada.em))].sort();
+  return maisDiasUteis(desde, PROMESSA_DIAS_UTEIS);
+}
+
 export interface PendenciaReserva {
   id: string;
   /** a reserva a abrir; o prazo do registro é do lançamento inteiro */
@@ -287,7 +313,7 @@ export interface PendenciaReserva {
   grave: boolean;
 }
 
-/** O que espera o comercial nos lançamentos: bloqueio, pagamento, fila e prazo do registro */
+/** O que espera o comercial nos lançamentos: bloqueio, pagamento, fila, prazo do registro, promessa e comissão */
 export function pendenciasDasReservas(es: readonly Empreendimento[], todas: readonly ReservaLancamento[], agora: string, hoje: Dia): PendenciaReserva[] {
   return es.flatMap((e) => {
     const daqui = todas.filter((r) => r.empreendimento === e.id);
@@ -299,8 +325,25 @@ export function pendenciasDasReservas(es: readonly Empreendimento[], todas: read
       if (s === "vencida") p.push({ ...base, texto: `Bloqueio vencido: unidade ${r.unidade}, ${r.cliente}`, detalhe: `${e.nome}: confirme, renove ou encerre`, grave: true });
       if (s === "bloqueada")
         p.push({ ...base, texto: `Confirmar a unidade ${r.unidade} com a incorporadora`, detalhe: `${e.nome}: bloqueada até ${brHora(bloqueadaAte(r))}`, grave: false });
-      if (s === "confirmada" && r.confirmada && agora > mais(r.confirmada.em, PAGAMENTO_HORAS))
+      if (s === "confirmada" && r.confirmada && agora > comprovanteAte(r.confirmada.em))
         p.push({ ...base, texto: `Reserva sem comprovante: unidade ${r.unidade}, ${r.cliente}`, detalhe: `${e.nome}: confirmada em ${brHora(r.confirmada.em)}`, grave: true });
+      const ate = promessaAte(r, e);
+      if (ate)
+        p.push({
+          id: `pro${r.id}`,
+          reserva: r.id,
+          texto: `Promessa sem assinatura: unidade ${r.unidade}, ${r.cliente}`,
+          detalhe: `${e.nome}: prazo ${ate < hoje ? "venceu" : "vence"} ${prazo(ate, hoje)}`,
+          grave: ate < hoje,
+        });
+      if (s === "promessa" && !r.comissaoEm)
+        p.push({
+          id: `com${r.id}`,
+          reserva: r.id,
+          texto: `Lançar a comissão da unidade ${r.unidade}`,
+          detalhe: `${e.nome}: promessa assinada em ${br(r.promessaEm)}`,
+          grave: false,
+        });
     }
     for (const { reserva: r, livre } of vezDaFila(e, daqui, null, agora))
       p.push({

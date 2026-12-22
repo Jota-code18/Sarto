@@ -20,6 +20,7 @@ import {
   ocupa,
   opcoesDaTabela,
   pedidoAoCliente,
+  promessaAte,
   pendenciasDasReservas,
   reabrir,
   reservasDo,
@@ -447,5 +448,62 @@ describe("reservas dos lançamentos", () => {
     const detalhes = pendenciasDasReservas([e], [feita, reserva({ id: "r2", unidade: "102", confirmada: igor })], horas(1), "2026-12-10").map((p) => p.detalhe);
     expect(detalhes.at(-1)).toBe("Torre Teste: 2 clientes para avisar");
     expect(pendenciasDasReservas([e], [feita], horas(1), "2026-12-10").at(-1)?.detalhe).toBe("Torre Teste: 1 cliente para avisar");
+  });
+
+  it("a promessa assinada vira venda, e sair dela pede outra confirmação", () => {
+    const paga = reserva({ confirmada: igor, docs: { comprovante: anexo } });
+    const vendida = { ...paga, promessaEm: "2026-12-10" };
+    expect(situacaoReserva(vendida, AGORA)).toBe("promessa");
+    // sem a confirmação da incorporadora, a data sozinha não vale
+    expect(situacaoReserva({ ...vendida, confirmada: undefined }, AGORA)).not.toBe("promessa");
+    expect(situacaoReserva(encerrar(vendida, "Outro motivo", igor), AGORA)).toBe("encerrada");
+    expect(bloquear(vendida, emp(), AGORA).promessaEm).toBeUndefined();
+    expect(comValores({ ...vendida, unidade: "102" }, vendida, emp(), AGORA).promessaEm).toBeUndefined();
+    expect(comValores({ ...vendida, obs: "x" }, vendida, emp(), AGORA).promessaEm).toBe("2026-12-10");
+  });
+
+  it("com a comissão no financeiro, não troca a unidade nem põe ou tira a vaga", () => {
+    const antes = comValores(reserva({ confirmada: igor, promessaEm: "2026-12-10", comissaoEm: AGORA }), undefined, emp(), AGORA);
+    const lancada = { ...antes, confirmada: igor, promessaEm: "2026-12-10" };
+    expect(faltaNaReserva({ ...lancada, obs: "x" }, emp(), [lancada])).toBeNull();
+    expect(faltaNaReserva({ ...lancada, unidade: "102" }, emp(), [lancada])).toMatch(/comissão desta reserva já está no financeiro/);
+    expect(faltaNaReserva({ ...lancada, vaga: lancada.vaga ? "" : "7" }, emp(), [lancada])).toMatch(/comissão desta reserva/);
+    const semComissao = { ...lancada, comissaoEm: undefined };
+    expect(faltaNaReserva({ ...semComissao, unidade: "102" }, emp(), [semComissao])).toBeNull();
+  });
+
+  it("sem o site, a promessa marca a unidade como vendida, e desfazer volta atrás", () => {
+    const e = emp({ situacaoManual: { "101": "reservada", "102": "vendida" } });
+    const vendida = manualAposReserva(e, "101", "101", { nova: true });
+    expect(vendida.situacaoManual).toEqual({ "101": "vendida", "102": "vendida" });
+    expect(manualAposReserva(vendida, "101", "101", { nova: true, antes: true })).toBe(vendida);
+    expect(manualAposReserva(vendida, "101", "101", { antes: true }).situacaoManual).toEqual({ "101": "reservada", "102": "vendida" });
+    // encerrada depois da promessa: a unidade volta a aparecer livre
+    expect(manualAposReserva(vendida, null, "101", { antes: true }).situacaoManual).toEqual({ "102": "vendida" });
+    // o que alguém marcou como indisponível fica como está
+    const fora = emp({ situacaoManual: { "101": "indisponivel" } });
+    expect(manualAposReserva(fora, "101", "101", { nova: true })).toBe(fora);
+  });
+
+  it("depois do registro, a promessa tem 7 dias úteis", () => {
+    const r = reserva({ confirmada: { em: "2026-12-01T12:00:00.000Z", por: "Igor" } });
+    expect(promessaAte(r, {})).toBeNull();
+    expect(promessaAte(r, { registradoEm: "2026-12-04" })).toBe("2026-12-15");
+    expect(promessaAte({ ...r, promessaEm: "2026-12-05" }, { registradoEm: "2026-12-04" })).toBeNull();
+    expect(promessaAte({ ...r, confirmada: undefined }, { registradoEm: "2026-12-04" })).toBeNull();
+    // reservou depois do registro: conta da confirmação, no dia de Brasília
+    expect(promessaAte({ confirmada: { em: "2026-12-12T01:00:00.000Z", por: "Igor" } }, { registradoEm: "2026-12-04" })).toBe("2026-12-22");
+  });
+
+  it("chama para assinar a promessa e para lançar a comissão", () => {
+    const e = emp({ registradoEm: "2026-12-01" });
+    const paga = comValores(reserva({ docs: { comprovante: anexo } }), undefined, e, AGORA);
+    const r = { ...paga, confirmada: { em: "2026-12-01T12:00:00.000Z", por: "Igor" } };
+    const ver = (x: ReservaLancamento, dia: string) => pendenciasDasReservas([e], [x], AGORA, dia).map((p) => [p.id, p.texto, p.detalhe, p.grave]);
+    expect(ver(r, "2026-12-08")).toEqual([["pror1", "Promessa sem assinatura: unidade 101, Maria Exemplo", "Torre Teste: prazo vence em 2 dias", false]]);
+    expect(ver(r, "2026-12-11")).toEqual([["pror1", "Promessa sem assinatura: unidade 101, Maria Exemplo", "Torre Teste: prazo venceu ontem", true]]);
+    const vendida = { ...r, promessaEm: "2026-12-09" };
+    expect(ver(vendida, "2026-12-11")).toEqual([["comr1", "Lançar a comissão da unidade 101", "Torre Teste: promessa assinada em 09/12/2026", false]]);
+    expect(ver({ ...vendida, comissaoEm: AGORA }, "2026-12-11")).toEqual([]);
   });
 });

@@ -704,6 +704,12 @@ interface ContratoLancamento {
   incorporadora?: Partial<Signatario>;
   sarto?: Partial<Signatario>;
 }
+/** Comissão do lançamento: % sobre o preço da unidade e quanto dela é de cada um; o resto fica com a Sarto */
+export interface RegraComissao {
+  pct: number;
+  corretor: number;
+  gestor: number;
+}
 /** Empreendimento em lançamento: tabela de vendas e de onde vem a situação das unidades */
 export interface Empreendimento {
   id: string;
@@ -724,6 +730,8 @@ export interface Empreendimento {
   /** quando a incorporação foi registrada */
   registradoEm?: Dia;
   contrato?: ContratoLancamento;
+  /** em branco, vale COMISSAO_PADRAO (src/lib/fin/comissao.ts) */
+  comissao?: Partial<RegraComissao>;
 }
 
 /**
@@ -758,6 +766,8 @@ export interface ReservaLancamento {
   vaga: string;
   /** a condição de pagamento escolhida, como "Opção 1" */
   opcao: string;
+  /** quem vendeu: recebe a parte do corretor na comissão */
+  corretorId?: string;
   obs: string;
   criadoEm: Dia;
   /** versão da tabela de onde vieram os valores */
@@ -770,6 +780,10 @@ export interface ReservaLancamento {
   bloqueioEm?: string;
   /** a incorporadora confirmou a reserva */
   confirmada?: Feito;
+  /** dia em que o cliente assinou a promessa de compra e venda: a reserva virou venda */
+  promessaEm?: Dia;
+  /** quando a comissão entrou no financeiro. Só um lembrete para a tela: o que vale são os títulos no banco */
+  comissaoEm?: string;
   /** na fila da unidade desde quando; sem isto, a reserva ocupa a unidade */
   filaEm?: string;
   /** a reserva caiu: fica no histórico e solta a unidade */
