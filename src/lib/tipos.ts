@@ -279,6 +279,9 @@ export interface Contrato {
   pagamento?: ModoPagamento;
   /** ausente: lê encargosNoBoleto, dos contratos antigos */
   encargos?: ModoEncargos;
+  codigos?: CodigosImovel;
+  /** o imóvel tem (ou não tem) esta conta; ausente: condomínio só quando há valor ou administradora */
+  contas?: Partial<Record<ContaTipo, boolean>>;
   /** dia fixo do mês ou N dias úteis depois de o aluguel cair */
   repasseModo?: "dia_fixo" | "dias_uteis";
   repasseDiasUteis?: number;
@@ -343,12 +346,39 @@ export interface Cobranca {
 }
 
 export type ContaTipo = "iptu" | "condominio" | "agua" | "energia";
+/** A conta de um mês por inteiro: quanto, quando vence, a linha para pagar e os arquivos */
+export interface ContaDetalhe {
+  valor?: number;
+  vencimento?: Dia;
+  /** linha digitável, só os números (47 do boleto, 48 da conta de consumo ou imposto) */
+  linha?: string;
+  pagoEm?: Dia;
+  /** parte do condomínio que é do proprietário: obra, fundo de reserva, taxa extra */
+  doDono?: number;
+  /** IPTU em cota única: vale para o ano todo */
+  anual?: boolean;
+  boleto?: Anexo;
+  comprovante?: Anexo;
+}
 export interface ContaInquilino {
   id: string;
   contratoId: string;
   comp: string;
   itens: Partial<Record<ContaTipo, "ok" | "pendente" | "atrasada">>;
   pedidoEm?: string;
+  detalhes?: Partial<Record<ContaTipo, ContaDetalhe>>;
+}
+/** Com o que se acha a conta do imóvel no site de cada empresa */
+export interface CodigosImovel {
+  /** nº da conta na Saneago */
+  agua?: string;
+  /** unidade consumidora na Equatorial */
+  energia?: string;
+  /** inscrição do imóvel na Prefeitura */
+  iptu?: string;
+  administradora?: string;
+  administradoraSite?: string;
+  administradoraContato?: string;
 }
 
 export interface Repasse {
@@ -1064,6 +1094,8 @@ export interface Regras {
   prazoPixHoras: number;
   prazoAnaliseHoras: number;
   prazoTitularidadeDias: number;
+  /** conta do imóvel em atraso há quantos dias pede o acionamento da garantia */
+  garantiaAvisoDias: number;
   videoPorDia: number;
   videoDeslocamentoMin: number;
   videoEntregaDias: number;

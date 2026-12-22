@@ -10,6 +10,7 @@ import { Abas, Anexar, Botao, Busca, Cabecalho, Confirmar, cx, Gaveta, Nota, Num
 import { NotaDaReceita } from "@/componentes/notaFiscal";
 import { useBusca } from "@/componentes/busca";
 import { apagarAnexos } from "@/lib/arquivos";
+import { encargosDoFinanceiro } from "@/lib/encargos";
 import { br, brComp, brCompLongo, brHora, competencia, diaNoMes, hoje, maisComp, maisDias, prazo } from "@/lib/datas";
 import { ehDeTerceiros, extratoDaConta, resultadoDoCaixa, SEM_CONTA } from "@/lib/caixa";
 import {
@@ -149,6 +150,7 @@ export default function Financeiro() {
   const { dados, regras, perfil } = useSarto();
   const { salvar, remover, varios, avisar, registrar, feito } = acao();
   const gravaPessoas = usePosso("pessoas", true);
+  const gravaEncargos = usePosso("contasInquilino", true);
   const aprova = pode(perfil, "pagamento");
   const idValor = useId();
   const idCategoria = useId();
@@ -254,11 +256,19 @@ export default function Financeiro() {
     return k ? `${k.codigo} ${k.imovel}` : "";
   };
 
+  /** conta de um imóvel lançada em Encargos: paga aqui (ou desfeita), muda lá também */
+  const refletirEncargo = (cs: ContaPagar[]) => {
+    // quem só tem o acesso do financeiro não grava em Locação: o servidor recusaria
+    if (!gravaEncargos) return;
+    const meses = encargosDoFinanceiro(cs, dados.contasInquilino);
+    if (meses.length) varios("contasInquilino", meses);
+  };
   const baixar = (c: ContaPagar, dia = h, b: Baixa = {}, base = dados.contasPagar) => {
     if (!podeQuitar(c)) return avisar("Falta a aprovação de Pedro, Cris ou Verônica", "erro");
     const r = quitar(c, dia, feito(), b);
     salvar("contasPagar", r.conta);
     salvar("lancamentos", r.lancamento);
+    refletirEncargo([r.conta]);
     if (r.proxima) salvar("contasPagar", r.proxima);
     // conta que varia: o valor pago vira a estimativa das próximas; série sem fim ganha as que faltam
     const depoisDaBaixa = juntar(base, [r.conta]);
@@ -1619,6 +1629,7 @@ export default function Financeiro() {
             remover("lancamentos", la.id);
             const soltas = excluirLancamento(la, dados.contasPagar);
             if (soltas.length) varios("contasPagar", soltas);
+            refletirEncargo(soltas);
             registrar("Financeiro", `excluiu o lançamento ${la.descricao}`);
           }
           setApagaLa(false);

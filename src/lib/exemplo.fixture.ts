@@ -6,7 +6,7 @@ import { calcularRepasse, CHECK_CONTRATO } from "./locacao";
 import { novaCondicao, plantaVazia, tabelaDaPlanta } from "./planta";
 import { REGRAS } from "./regras";
 import { comValores, novaReserva } from "./reservas";
-import type { Captacao, Certidao, Checklist, Cobranca, Contrato, ContratacaoLocacao, Corretor, Dados, Lead, Parte, Pessoa, Planta, Venda } from "./tipos";
+import type { ContaInquilino, Captacao, Certidao, Checklist, Cobranca, Contrato, ContratacaoLocacao, Corretor, Dados, Lead, Parte, Pessoa, Planta, Venda } from "./tipos";
 
 const pessoa = (nome: string, n: number, doc = ""): Pessoa => ({
   nome,
@@ -375,6 +375,12 @@ export function dadosDemo(): Dados {
     pedidoEm: maisDias(h, -10),
     itens: { iptu: i === 13 ? "atrasada" : "ok", agua: i === 9 ? "pendente" : "ok", energia: i === 3 ? "pendente" : "ok", ...(k.condominio ? { condominio: "ok" as const } : {}) },
   }));
+  // contas completas: uma atrasada há muito tempo, uma a vencer, uma paga e uma que a Sarto paga
+  const completa = (i: number, c: string, detalhes: ContaInquilino["detalhes"]) =>
+    d.contasInquilino.push({ id: `ctr_${i}-${c}`, contratoId: `ctr_${i}`, comp: c, itens: {}, detalhes });
+  completa(1, maisComp(comp, -2), { energia: { valor: 214.3, vencimento: maisDias(h, -40) } });
+  completa(2, comp, { agua: { valor: 96.4, vencimento: maisDias(h, 4) }, energia: { valor: 180, vencimento: maisDias(h, -2), pagoEm: maisDias(h, -3) } });
+  completa(3, comp, { condominio: { valor: 548.9, vencimento: maisDias(h, 5), doDono: 60 } });
   d.funil = [
     {
       id: "fun_1",

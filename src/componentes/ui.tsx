@@ -382,6 +382,21 @@ export function Abas<T extends string>({ itens, atual, onMuda }: { itens: { id: 
   const lista = useRef<HTMLDivElement>(null);
   const marca = useRef<HTMLSpanElement>(null);
   const antes = useRef<{ x: number; w: number } | null>(null);
+  // no celular a lista rola: a aba aberta por link ou aviso não pode ficar escondida
+  // biome-ignore lint/correctness/useExhaustiveDependencies: roda quando a aba muda; a medida vem da tela
+  useLayoutEffect(() => {
+    const l = lista.current;
+    if (!l) return;
+    const mostra = () => {
+      const b = l.querySelector<HTMLElement>('[aria-selected="true"]');
+      if (!b || !l.clientWidth) return;
+      if (b.offsetLeft < l.scrollLeft || b.offsetLeft + b.offsetWidth > l.scrollLeft + l.clientWidth) l.scrollLeft = b.offsetLeft - (l.clientWidth - b.offsetWidth) / 2;
+    };
+    // dentro da gaveta a lista só tem largura depois que ela abre
+    const ro = new ResizeObserver(mostra);
+    ro.observe(l);
+    return () => ro.disconnect();
+  }, [atual]);
   // o marcador desliza até a aba escolhida: só transform, medido depois de desenhar
   useLayoutEffect(() => {
     const l = lista.current;

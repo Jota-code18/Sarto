@@ -6,6 +6,7 @@ import { useFotos } from "@/componentes/uso";
 import { NOME_RESULTADO, resumoDossie, situacaoCert, tipoCert } from "@/lib/certidoes";
 import { faltando, TIPOS_IMOVEL } from "@/lib/comercial";
 import { br, brCompLongo, brHora, hoje, MESES, porExtenso } from "@/lib/datas";
+import { encargosDoMes, modoEncargos, nomeConta } from "@/lib/encargos";
 import { arred, brl, mascaraDoc, num } from "@/lib/formato";
 import { dividirComissao, MARCA, preencher, resumoNegociacao } from "@/lib/juridico";
 import { useSarto } from "@/lib/store";
@@ -147,7 +148,9 @@ function Conteudo({ p }: { p: URLSearchParams }) {
         ["Aluguel recebido", r.bruto],
         [r.taxaPct === 100 ? "Intermediação (1º aluguel)" : `Taxa de administração (${num(r.taxaPct)}%)`, -r.taxa],
       ];
+      if (r.encargos) L.push(["Condomínio e IPTU (inclusos no aluguel)", -r.encargos]);
       if (r.descontos) L.push([r.descontoMotivo || "Descontos", -r.descontos]);
+      const contas = encargosDoMes(k, r.comp, dados.contasInquilino).filter((e) => e.sit === "paga" || e.sit === "atrasada" || e.sit === "a_vencer");
       return (
         <Folha>
           <Topo tag="LOCAÇÃO" titulo="Extrato do proprietário" sub={brCompLongo(r.comp)} />
@@ -185,8 +188,35 @@ function Conteudo({ p }: { p: URLSearchParams }) {
           </table>
           <p className="mt-4 text-[12px] text-cinza">
             {r.status === "pago" ? `Repassado em ${br(r.pagoEm)}.` : `Previsto para ${br(r.previsto)}.`}{" "}
-            {k.encargosNoBoleto && "Condomínio e IPTU cobrados no boleto não compõem este repasse."}
+            {modoEncargos(k) === "no_boleto" && "Condomínio e IPTU cobrados no boleto não compõem este repasse."}
           </p>
+          {contas.length > 0 && (
+            <section className="mt-6">
+              <h2 className="mb-1.5 text-[13px] font-semibold">Contas do imóvel em {brCompLongo(r.comp)}</h2>
+              <table className="tabela text-[12px]">
+                <tbody>
+                  {contas.map((e) => (
+                    <tr key={e.tipo}>
+                      <td>{nomeConta(e.tipo)}</td>
+                      <td>
+                        {e.cotaUnica
+                          ? "Paga em cota única"
+                          : e.sit === "paga"
+                            ? `Paga${e.det.pagoEm ? ` em ${br(e.det.pagoEm)}` : ""}`
+                            : e.sit === "atrasada"
+                              ? `Em atraso${e.det.vencimento ? `, venceu em ${br(e.det.vencimento)}` : ""}`
+                              : e.det.vencimento
+                                ? `Vence em ${br(e.det.vencimento)}`
+                                : "A vencer"}
+                      </td>
+                      {/* o consumo de água e energia é do inquilino: ao proprietário vai só a situação */}
+                      <td className="n">{e.det.valor && (e.tipo === "iptu" || e.tipo === "condominio") ? brl(e.det.valor) : ""}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </section>
+          )}
           <Pe />
         </Folha>
       );

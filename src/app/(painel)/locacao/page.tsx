@@ -2,6 +2,7 @@
 import { useRascunho } from "@/componentes/rascunho";
 import { ChecklistDocumentos } from "@/componentes/documentos";
 import { AbaDossie } from "@/componentes/dossie";
+import { type AlvoConta, CelulaConta, GavetaConta } from "@/componentes/encargos";
 import { FinanceiroLigado } from "@/componentes/financeiroLigado";
 import { useBusca } from "@/componentes/busca";
 import { apagarAnexos } from "@/lib/arquivos";
@@ -44,10 +45,11 @@ import {
 } from "@/componentes/ui";
 import { useParam } from "@/componentes/uso";
 import { montarDossie, parteDoNegocio } from "@/lib/certidoes";
-import { br, brComp, hoje, lerData, maisMeses, prazo } from "@/lib/datas";
+import { br, brComp, competencia, hoje, lerData, maisComp, maisMeses, prazo } from "@/lib/datas";
 import { lerCsv } from "@/lib/extrato";
 import { baixarArquivo, brl, csv, lerValor, mascaraDoc, mascaraTel, novoId, num, semAcento } from "@/lib/formato";
 import { resumoDocumentos, situacaoDocumentos } from "@/lib/documentos";
+import { aPedir, CODIGO, CONTAS, comPedido, encargosDoMes, modoEncargos, textoPedido } from "@/lib/encargos";
 import {
   alertasContrato,
   CHECK_CONTRATO,
@@ -58,7 +60,6 @@ import {
   fimAdministracao,
   intermediacao,
   mobiliaDe,
-  modoEncargos,
   multaRescisoria,
   NOMES_GARANTIA,
   proximoReajuste,
@@ -72,7 +73,7 @@ import { aluguelVigente, comNovoAluguel } from "@/lib/condicoes";
 import { acumulado12, buscarIndice, novoAluguel } from "@/lib/reajuste";
 import { pode } from "@/lib/regras";
 import { acao, useSarto } from "@/lib/store";
-import type { ContaInquilino, ContaTipo, Contrato, Regras } from "@/lib/tipos";
+import type { Contrato, Regras } from "@/lib/tipos";
 import { CondicoesEspeciais } from "@/componentes/condicoes";
 import { entraNaDimob } from "@/lib/dimob";
 
@@ -181,6 +182,18 @@ const TODOS_GRUPOS: GrupoDef[] = [
     ],
   },
   {
+    grupo: "Códigos das contas",
+    descricao: "Com o que se acha a 2ª via no site de cada empresa. Aparecem em Encargos dos imóveis, com botão de copiar.",
+    campos: [
+      { k: "codigos.agua", nome: CODIGO.agua.nome, col: 3, dica: `Fica ${CODIGO.agua.onde}` },
+      { k: "codigos.energia", nome: CODIGO.energia.nome, col: 3, dica: `Fica ${CODIGO.energia.onde}` },
+      { k: "codigos.iptu", nome: CODIGO.iptu.nome, col: 3, dica: `Fica ${CODIGO.iptu.onde}` },
+      { k: "codigos.administradora", nome: "Administradora do condomínio", col: 3 },
+      { k: "codigos.administradoraContato", nome: "Telefone ou e-mail da administradora", col: 3 },
+      { k: "codigos.administradoraSite", nome: "Site da 2ª via do condomínio", col: 3, dica: "Endereço completo, com https://" },
+    ],
+  },
+  {
     grupo: "Multas",
     descricao: "O que se cobra de quem atrasa e de quem sai antes do fim.",
     campos: [
@@ -265,7 +278,7 @@ const TODOS_GRUPOS: GrupoDef[] = [
 ];
 
 /** Na intermediação o proprietário cuida da cobrança e do repasse: somem os campos da administração */
-const SO_ADMINISTRACAO = new Set(["Contrato de administração", "Taxas e repasse"]);
+const SO_ADMINISTRACAO = new Set(["Contrato de administração", "Taxas e repasse", "Códigos das contas"]);
 const GRUPOS: GrupoDef[] = TODOS_GRUPOS.map((g) =>
   SO_ADMINISTRACAO.has(g.grupo) ? { ...g, campos: g.campos.map((c) => ({ ...c, se: (v: Record<string, unknown>) => v.modalidade !== "intermediacao" && (!c.se || c.se(v)) })) } : g,
 );
@@ -428,79 +441,58 @@ function Reajuste({ k, onAplicar }: { k: Contrato; onAplicar: (valor: number, da
   );
 }
 
-const CONTAS: { id: ContaTipo; nome: string }[] = [
-  { id: "iptu", nome: "IPTU" },
-  { id: "condominio", nome: "Condomínio" },
-  { id: "agua", nome: "Água" },
-  { id: "energia", nome: "Energia" },
-];
-
-function Contas({ k }: { k: Contrato }) {
+/** As quatro contas do imóvel nos últimos três meses; o toque registra valor, vencimento e comprovante */
+function Contas({ k, onContrato }: { k: Contrato; onContrato: (p: Partial<Contrato>) => void }) {
   const todas = useSarto((s) => s.dados.contasInquilino);
   const { salvar, avisar } = acao();
-  const comp = hoje().slice(0, 7);
-  const meses = [comp, maisMeses(`${comp}-01`, -1).slice(0, 7), maisMeses(`${comp}-01`, -2).slice(0, 7)];
-  const de = (c: string): ContaInquilino => todas.find((x) => x.contratoId === k.id && x.comp === c) ?? { id: novoId(), contratoId: k.id, comp: c, itens: {} };
-  const itens = CONTAS.filter((c) => c.id !== "condominio" || (k.condominio > 0 && !k.encargosNoBoleto)).filter((c) => c.id !== "iptu" || !k.encargosNoBoleto);
+  const [alvo, setAlvo] = useState<AlvoConta | null>(null);
+  const comp = competencia(hoje());
+  const meses = [comp, maisComp(comp, -1), maisComp(comp, -2)].map((m) => ({ m, es: encargosDoMes(k, m, todas) }));
+  const falta = aPedir(meses[0].es);
   return (
     <div>
       <Tabela>
         <thead>
           <tr>
             <th>Mês</th>
-            {itens.map((i) => (
+            {CONTAS.map((i) => (
               <th key={i.id}>{i.nome}</th>
             ))}
           </tr>
         </thead>
         <tbody>
-          {meses.map((m) => {
-            const ci = de(m);
-            return (
-              <tr key={m}>
-                <td>{brComp(m)}</td>
-                {itens.map((i) => (
-                  <td key={i.id}>
-                    <select
-                      className="campo min-h-9 py-1"
-                      aria-label={`${i.nome} de ${brComp(m)}`}
-                      value={ci.itens[i.id] ?? ""}
-                      onChange={(e) => {
-                        const itensNovos = { ...ci.itens };
-                        if (e.target.value) itensNovos[i.id] = e.target.value as "ok";
-                        else delete itensNovos[i.id];
-                        salvar("contasInquilino", { ...ci, itens: itensNovos });
-                      }}
-                    >
-                      <option value="">Não pedido</option>
-                      <option value="pendente">Pedido</option>
-                      <option value="ok">Pago</option>
-                      <option value="atrasada">Em atraso</option>
-                    </select>
-                  </td>
-                ))}
-              </tr>
-            );
-          })}
+          {meses.map(({ m, es }) => (
+            <tr key={m}>
+              <td>{brComp(m)}</td>
+              {es.map((e) => (
+                <td key={e.tipo}>
+                  <CelulaConta e={e} onAbrir={() => setAlvo({ contratoId: k.id, tipo: e.tipo, comp: m })} />
+                </td>
+              ))}
+            </tr>
+          ))}
         </tbody>
       </Tabela>
-      <div className="mt-3 flex flex-wrap gap-2">
-        <Copiar
-          texto={`Olá, ${k.inquilino.nome.split(" ")[0]}. Aqui é da locação da Sarto. Para manter o controle do imóvel ${k.imovel} em dia, pode me enviar os comprovantes deste mês: ${itens.map((i) => i.nome.toLowerCase()).join(", ")}? Pode ser foto ou PDF.`}
-        >
-          Copiar pedido de comprovantes
-        </Copiar>
-        <Botao
-          pequeno
-          onClick={() => {
-            const ci = de(comp);
-            salvar("contasInquilino", { ...ci, pedidoEm: hoje(), itens: { ...Object.fromEntries(itens.map((i) => [i.id, "pendente"])), ...ci.itens } });
-            avisar("Pedido do mês registrado");
-          }}
-        >
-          Marcar como pedido
-        </Botao>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        {falta.length > 0 && (
+          <>
+            <Copiar texto={textoPedido(k, falta)}>Copiar pedido de comprovantes</Copiar>
+            <Botao
+              pequeno
+              onClick={() => {
+                salvar("contasInquilino", comPedido(k, comp, todas, hoje()));
+                avisar("Pedido do mês registrado");
+              }}
+            >
+              Marcar como pedido
+            </Botao>
+          </>
+        )}
+        <Link href="/locacao/encargos" className="flex min-h-11 items-center px-1 text-[13px] underline underline-offset-4">
+          Ver todos os imóveis
+        </Link>
       </div>
+      <GavetaConta alvo={alvo} onFecha={() => setAlvo(null)} onContrato={onContrato} />
     </div>
   );
 }
@@ -552,7 +544,7 @@ export default function Locacao() {
   const [aberto, setAberto] = useState<string | null>(pc);
   const [ed, setEd] = useState<Contrato | null>(null);
   const pAba = useParam("aba");
-  const [aba, setAba] = useState<"visao" | "documentos" | "contas" | "dados" | "saida" | "dossie">(pAba === "dossie" ? "dossie" : "visao");
+  const [aba, setAba] = useState<"visao" | "documentos" | "contas" | "dados" | "saida" | "dossie">(pAba === "dossie" || pAba === "contas" ? pAba : "visao");
   const [q, setQ] = useBusca("/locacao");
   const [f, setF] = useState<"" | "vermelho" | "amarelo" | "verde">("");
   const [fd, setFd] = useState<"" | "faltando" | "completos">("");
@@ -997,7 +989,7 @@ export default function Locacao() {
                       { id: "visao", nome: "Visão geral" },
                       { id: "documentos", nome: "Documentos" },
                       { id: "dossie", nome: "Dossiê" },
-                      { id: "contas", nome: "Contas do inquilino" },
+                      { id: "contas", nome: "Contas do imóvel" },
                       { id: "dados", nome: "Dados do contrato" },
                       { id: "saida", nome: "Saída" },
                     ]
@@ -1199,7 +1191,7 @@ export default function Locacao() {
                 }}
               />
             )}
-            {aba === "contas" && (existe ? <Contas k={atual} /> : <Nota>Salve o contrato antes de controlar as contas.</Nota>)}
+            {aba === "contas" && (existe ? <Contas k={atual} onContrato={(p) => setEd({ ...atual, ...p })} /> : <Nota>Salve o contrato antes de controlar as contas.</Nota>)}
             {aba === "dados" && (
               <div className="space-y-6">
                 <Formulario grupos={GRUPOS} valor={atual} onMuda={setEd} indice />
@@ -1254,13 +1246,17 @@ export default function Locacao() {
       <Confirmar
         aberta={apaga}
         titulo="Excluir este contrato?"
-        texto="Cobranças e repasses dele também saem. Para contrato que terminou, use Saída: o histórico conta para o informe e a DIMOB."
+        texto="Cobranças, repasses e contas do imóvel também saem. Para contrato que terminou, use Saída: o histórico conta para o informe e a DIMOB."
         sim="Excluir contrato"
         onNao={() => setApaga(false)}
         onSim={() => {
           if (atual) {
             for (const c of dados.cobrancas.filter((x) => x.contratoId === atual.id)) remover("cobrancas", c.id);
             for (const c of dados.repasses.filter((x) => x.contratoId === atual.id)) remover("repasses", c.id);
+            for (const c of dados.contasInquilino.filter((x) => x.contratoId === atual.id)) {
+              for (const d of Object.values(c.detalhes ?? {})) apagarAnexos({ boleto: d.boleto, comprovante: d.comprovante });
+              remover("contasInquilino", c.id);
+            }
             apagarAnexos(atual.anexos, atual.anexosSaida);
             remover("contratos", atual.id);
           }
