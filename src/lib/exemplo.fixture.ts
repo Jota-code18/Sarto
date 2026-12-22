@@ -855,13 +855,23 @@ export function dadosDemo(): Dados {
 
   /* Reservas que a Sarto fez, com clientes inventados e CPFs de exemplo (válidos só na conta dos dígitos) */
   const [exemplo, modelo] = d.empreendimentos;
+  const horas = (n: number) => new Date(Date.now() - n * 3_600_000).toISOString();
   d.reservas = [
+    {
+      ...comValores(
+        { ...novaReserva(exemplo.id, maisDias(h, -2), "203"), id: "res_0", cliente: "Cliente Exemplo Um", cpf: "12345678909", telefone: "62999990000", vaga: "3" },
+        undefined,
+        exemplo,
+        horas(30),
+      ),
+      confirmada: { em: horas(20), por: "Igor" },
+    },
     comValores(
-      { ...novaReserva(exemplo.id, maisDias(h, -2), "203"), id: "res_0", cliente: "Cliente Exemplo Um", cpf: "12345678909", telefone: "62999990000", vaga: "3" },
+      { ...novaReserva(modelo.id, maisDias(h, -1), "102"), id: "res_1", cliente: "Cliente Exemplo Dois", cpf: "11144477735", opcao: "Opção 1" },
       undefined,
-      exemplo,
+      modelo,
+      horas(2),
     ),
-    comValores({ ...novaReserva(modelo.id, maisDias(h, -1), "102"), id: "res_1", cliente: "Cliente Exemplo Dois", cpf: "11144477735", opcao: "Opção 1" }, undefined, modelo),
   ];
   return d;
 }

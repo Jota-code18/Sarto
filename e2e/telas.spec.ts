@@ -64,6 +64,14 @@ test.describe("todas as telas", () => {
       });
 });
 
+test("aviso da tela Início abre o contrato de que fala, não só a tela", async ({ page }) => {
+  await comExemplos(page);
+  await page.goto("/");
+  await page.locator('a[href^="/locacao?c="]').first().click();
+  await expect(page).toHaveURL(/\/locacao\?c=/);
+  await expect(page.locator("dialog[open]")).toBeVisible();
+});
+
 test.describe("abas das telas", () => {
   for (const { href, aba } of ABAS)
     test(`${href} aba ${aba}`, async ({ page, isMobile }) => {

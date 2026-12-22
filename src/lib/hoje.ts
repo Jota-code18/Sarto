@@ -2,12 +2,13 @@ import { faltaAniversario } from "./agenda";
 import { ondeFicaODossie, resumoDossie } from "./certidoes";
 import { CHECK_CORRETOR } from "./comercial";
 import { atraso, ETAPAS_CONTRATO } from "./contratacao";
-import { competencia, diasEntre, hoje, prazo } from "./datas";
+import { agora, competencia, diasEntre, hoje, prazo } from "./datas";
 import { aDescontar, DESCONTAR_DE, nomeConta } from "./financeiro";
 import { brl } from "./formato";
 import { dividirComissao, ETAPAS_VENDA, emContrato, horasAte, prazoPix } from "./juridico";
 import { alertasContrato, intermediacao, situacao } from "./locacao";
 import { colunaDoCard, colunasDe } from "./quadro";
+import { pendenciasDasReservas } from "./reservas";
 import type { Dados, Perfil, Regras } from "./tipos";
 import { dentroPadrao } from "./varredura";
 
@@ -339,6 +340,16 @@ function pendencias(d: Dados, r: Regras): Pend[] {
       href: "/rotina",
       grave: false,
       perfis: ["locacao"],
+    });
+  for (const x of pendenciasDasReservas(d.empreendimentos ?? [], d.reservas ?? [], agora(), h))
+    add({
+      id: x.id,
+      area: "Lançamentos",
+      texto: x.texto,
+      detalhe: x.detalhe,
+      href: x.reserva ? `/lancamentos?r=${x.reserva}` : "/lancamentos",
+      grave: x.grave,
+      perfis: ["comercial", "socios"],
     });
   for (const a of d.aniversarios) {
     const n = faltaAniversario(a.dia, h);
