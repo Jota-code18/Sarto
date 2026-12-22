@@ -163,6 +163,27 @@ describe("títulos da comissão", () => {
     const e2 = baixar({ ...doCorretor, aprovado: { em: "2027-01-31T12:00:00.000Z", por: "S" } }, { contaId: "banco:a", data: "2027-01-31", por: "S" }, CONTAS);
     expect(e2.partidas).toContainEqual({ contaId: "comissoes-corretores-venda", valor: 600000 });
   });
+  it("nome comprido é cortado no tamanho do banco, e só o corretor fica vinculado", () => {
+    const longo = "N".repeat(250);
+    const [receber, doCorretor, doGestor] = titulosDaComissao(
+      { reserva: reserva(), empreendimento: { ...e, nome: longo, incorporadora: longo }, corretor: { id: "c1", nome: longo } },
+      1,
+      "2027-01-10",
+      [],
+    );
+    for (const x of [receber, doCorretor]) {
+      expect(x.descricao).toHaveLength(200);
+      expect(x.quem?.nome).toHaveLength(120);
+    }
+    expect(doGestor.vinculos).toBeUndefined();
+  });
+  it("título de outra origem com o mesmo id não se mistura", () => {
+    const ts = lancar(1);
+    const outra: Titulo = { ...ts[0], id: "outra", origem: { tipo: "locacao", id: "r1" } };
+    expect(impedeComissao(venda(), [outra])).toBeNull();
+    expect(repassesDa("com:r1:1:1", [...ts, { ...ts[1], id: "outro", origem: { tipo: "locacao", id: "com:r1:1:1" } }])).toHaveLength(2);
+    expect(esperamComissao([{ ...ts[1], origem: { tipo: "locacao", id: "sumiu" } }]).size).toBe(0);
+  });
   it("no limite de parcelas, os ids cabem no banco", () => {
     const ts = lancar(MAX_VEZES, [], { id: "a".repeat(40) });
     expect(ts).toHaveLength(MAX_VEZES * 3);

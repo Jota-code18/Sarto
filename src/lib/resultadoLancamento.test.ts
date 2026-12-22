@@ -53,8 +53,10 @@ const reservas = [
 
 describe("resultado do lançamento", () => {
   const lancadas = { r2: [parcela({ recebida: true }), parcela({ vencimento: "2027-01-15" })] };
-  const x = resultadoDoLancamento(e, reservas, corretores, lancadas, AGORA);
+  // calculado dentro de cada teste: fora dele, a mutação não sabe quem confere
+  const ver = () => resultadoDoLancamento(e, reservas, corretores, lancadas, AGORA);
   it("conta só as reservas ativas deste lançamento, por situação", () => {
+    const x = ver();
     expect(x.etapas).toEqual([
       { situacao: "bloqueada", reservas: 2, vgv: 400000 },
       { situacao: "confirmada", reservas: 1, vgv: 600000 },
@@ -63,11 +65,12 @@ describe("resultado do lançamento", () => {
     expect(x.vgv).toBe(1200000);
   });
   it("a comissão prevista é das que ainda não foram lançadas; as outras vêm do financeiro", () => {
+    const x = ver();
     expect(x.comissao).toEqual({ prevista: 5000000, aReceber: 500000, recebida: 500000 });
     expect(x.sarto).toEqual({ prevista: 1500000, aReceber: 150000, recebida: 150000 });
   });
   it("por corretor, a parte dele e o que entrou e ainda não foi pago", () => {
-    expect(x.corretores).toEqual([
+    expect(ver().corretores).toEqual([
       { id: "c2", nome: "Beto", reservas: 1, vgv: 600000, prevista: 1800000, aReceber: 0, recebida: 0, aPagar: 0 },
       { id: "c1", nome: "Ana", reservas: 2, vgv: 400000, prevista: 600000, aReceber: 300000, recebida: 300000, aPagar: 300000 },
       { id: "", nome: "Sem corretor na ficha", reservas: 1, vgv: 200000, prevista: 600000, aReceber: 0, recebida: 0, aPagar: 0 },
@@ -113,5 +116,15 @@ describe("prazos da semana", () => {
   });
   it("sem reserva ativa, o prazo do registro não interessa", () => {
     expect(prazosDaSemana(emp, [], {}, AGORA, HOJE)).toEqual([]);
+    // fila, encerrada e de outro lançamento não contam como ativas
+    expect(prazosDaSemana(emp, [reservas[3], reservas[4], reservas[6]], {}, AGORA, HOJE)).toEqual([]);
+  });
+  it("cada prazo tem o próprio id, e o bloqueio vencido continua na lista", () => {
+    const lancadas = { r2: [parcela(), parcela({ vencimento: "2026-12-16" })] };
+    const ids = [
+      ...prazosDaSemana({ ...emp, registradoEm: "2026-12-04" }, reservas, lancadas, "2026-12-12T15:00:00.000Z", "2026-12-12"),
+      ...prazosDaSemana(emp, [reservas[0]], {}, AGORA, HOJE).slice(-1),
+    ].map((p) => p.id);
+    expect(ids).toEqual(["pagr3", "blor1", "blor6", "comr20", "comr21", "pror3", "registro"]);
   });
 });
