@@ -663,6 +663,10 @@ export interface Empreendimento {
   situacaoManual?: Record<string, SituacaoUnidade>;
   obs: string;
   criadoEm: Dia;
+  /** prazo da incorporadora para registrar a incorporação; até lá, a reserva não vira promessa de compra */
+  registroAte?: Dia;
+  /** quando a incorporação foi registrada */
+  registradoEm?: Dia;
 }
 
 /**
@@ -682,6 +686,9 @@ export interface ReservaLancamento {
   /** só os dígitos */
   telefone: string;
   email: string;
+  profissao?: string;
+  /** banco, agência e conta, ou Pix: para onde a incorporadora devolve o valor se o cliente desistir */
+  conta?: string;
   /** nº da vaga; em branco, a reserva é sem vaga */
   vaga: string;
   /** a condição de pagamento escolhida, como "Opção 1" */
@@ -694,6 +701,16 @@ export interface ReservaLancamento {
   bloco: string;
   colunas: string[];
   valores: number[];
+  /** início do bloqueio de 24 h, enquanto a incorporadora não confirma */
+  bloqueioEm?: string;
+  /** a incorporadora confirmou a reserva */
+  confirmada?: Feito;
+  /** na fila da unidade desde quando; sem isto, a reserva ocupa a unidade */
+  filaEm?: string;
+  /** a reserva caiu: fica no histórico e solta a unidade */
+  encerrada?: Feito & { motivo: string };
+  /** documentos do cliente e o comprovante do pagamento, por item de DOCS_RESERVA */
+  docs?: Anexos;
 }
 
 export interface Venda {

@@ -1,7 +1,7 @@
+import { brHora, type Dia, diasEntre, prazo } from "./datas";
 import { marcarSituacao, type SituacaoAoVivo, situacaoDa } from "./espelho";
 import { cpfValido, novoId, soDigitos } from "./formato";
-import type { Dia } from "./datas";
-import type { Empreendimento, ReservaLancamento, TabelaVendas } from "./tipos";
+import type { Anexos, Empreendimento, Feito, ReservaLancamento, TabelaVendas } from "./tipos";
 
 /** Reservas que a Sarto faz num lançamento, como na planilha: cliente, unidade, vaga, opção e os valores da tabela */
 
@@ -56,11 +56,68 @@ export function valoresDaTabela(e: Empreendimento, unidade: string, vaga: string
   return { versao: t.versao, bloco: b.nome, colunas: [...b.colunas], valores: [...(u.precos[i] ?? [])] };
 }
 
+/** A unidade que a reserva ocupa; quem está na fila ou já saiu não ocupa nenhuma */
+export const ocupa = (r: ReservaLancamento | undefined): string | null => (r && !r.encerrada && !r.filaEm ? r.unidade : null);
+
+/** Por quanto tempo a unidade fica bloqueada para o cliente enquanto a incorporadora não confirma */
+const BLOQUEIO_HORAS = 24;
+/** Depois de confirmada, em quanto tempo o comprovante do pagamento precisa chegar */
+const PAGAMENTO_HORAS = 48;
+const HORA = 3_600_000;
+const mais = (iso: string, horas: number) => new Date(new Date(iso).getTime() + horas * HORA).toISOString();
+
+/** Quando o bloqueio vence. Reserva sem a hora guardada conta desde o começo do dia em que foi feita */
+export const bloqueadaAte = (r: Pick<ReservaLancamento, "bloqueioEm" | "criadoEm">) => mais(r.bloqueioEm ?? `${r.criadoEm}T00:00:00`, BLOQUEIO_HORAS);
+
+export type SituacaoReserva = "fila" | "bloqueada" | "vencida" | "confirmada" | "paga" | "encerrada";
+export const SITUACAO_RESERVA: Record<SituacaoReserva, string> = {
+  fila: "Na fila",
+  bloqueada: "Bloqueada",
+  vencida: "Bloqueio vencido",
+  confirmada: "Confirmada",
+  paga: "Paga",
+  encerrada: "Encerrada",
+};
+
+/** A situação sai do que já está gravado: confirmação, comprovante, fila e hora do bloqueio */
+export function situacaoReserva(r: ReservaLancamento, agora: string): SituacaoReserva {
+  if (r.encerrada) return "encerrada";
+  if (r.filaEm) return "fila";
+  if (r.confirmada) return r.docs?.comprovante ? "paga" : "confirmada";
+  return agora < bloqueadaAte(r) ? "bloqueada" : "vencida";
+}
+
+/** O que a incorporadora pede do cliente, e o comprovante que marca a reserva como paga */
+export const DOCS_RESERVA = [
+  { id: "comprovante", nome: "Comprovante do pagamento da reserva" },
+  { id: "identidade", nome: "Documento com foto e CPF" },
+  { id: "estado_civil", nome: "Certidão de nascimento ou casamento atualizada" },
+  { id: "residencia", nome: "Comprovante de residência de até 90 dias" },
+] as const;
+
+/** O que ainda falta do cliente para a incorporadora fazer o contrato; o pagamento só depois de confirmada */
+export function faltaDoCliente(r: ReservaLancamento): string[] {
+  return [
+    ...DOCS_RESERVA.filter((x) => !r.docs?.[x.id] && (x.id !== "comprovante" || r.confirmada)).map((x) => x.nome),
+    ...(r.telefone ? [] : ["Telefone"]),
+    ...(r.email ? [] : ["E-mail"]),
+    ...(r.profissao?.trim() ? [] : ["Profissão"]),
+    ...(r.conta?.trim() ? [] : ["Conta ou Pix para devolução"]),
+  ];
+}
+
+/** Mensagem pronta para pedir ao cliente o que falta */
+export function pedidoAoCliente(r: ReservaLancamento, e: Pick<Empreendimento, "nome">): string {
+  const nome = r.cliente.trim().split(" ")[0];
+  return [`Olá, ${nome}! Para seguir com a reserva da unidade ${r.unidade} (${e.nome}), preciso de:`, ...faltaDoCliente(r).map((x) => `• ${x}`)].join("\n");
+}
+
 /**
  * Prepara a reserva para gravar. Reserva nova, ou que mudou de unidade ou de vaga, pega os valores da tabela
- * de agora; a que já existia mantém os valores do dia em que foi feita.
+ * de agora; a que já existia mantém os valores do dia em que foi feita. Na fila o preço ainda não está
+ * guardado: vale o da tabela de agora. Unidade nova pede outra confirmação: o bloqueio de 24 h recomeça.
  */
-export function comValores(r: ReservaLancamento, antes: ReservaLancamento | undefined, e: Empreendimento): ReservaLancamento {
+export function comValores(r: ReservaLancamento, antes: ReservaLancamento | undefined, e: Empreendimento, agora: string): ReservaLancamento {
   const limpa: ReservaLancamento = {
     ...r,
     unidade: r.unidade.trim(),
@@ -71,12 +128,57 @@ export function comValores(r: ReservaLancamento, antes: ReservaLancamento | unde
     vaga: r.vaga.trim(),
     obs: r.obs.trim(),
   };
-  const mudou = !antes || antes.unidade !== limpa.unidade || !!antes.vaga !== !!limpa.vaga;
+  if (!limpa.filaEm && antes?.unidade !== limpa.unidade) {
+    limpa.bloqueioEm = agora;
+    limpa.confirmada = undefined;
+  }
+  const mudou = !antes || !!limpa.filaEm || antes.unidade !== limpa.unidade || !!antes.vaga !== !!limpa.vaga;
   if (!mudou) return { ...limpa, versao: antes.versao, bloco: antes.bloco, colunas: antes.colunas, valores: antes.valores };
   return { ...limpa, ...(valoresDaTabela(e, limpa.unidade, limpa.vaga) ?? { versao: "", bloco: "", colunas: [], valores: [] }) };
 }
 
+/** Bloqueia a unidade por mais 24 h: renovação, volta de uma reserva encerrada ou a vez de quem estava na fila */
+export function bloquear(r: ReservaLancamento, e: Empreendimento, agora: string): ReservaLancamento {
+  const livre: ReservaLancamento = { ...r, bloqueioEm: agora, confirmada: undefined, filaEm: undefined, encerrada: undefined };
+  // só quem sai da fila pega o preço de agora; quem já tinha reservado mantém o seu
+  return r.filaEm ? comValores(livre, undefined, e, agora) : livre;
+}
+
+/** Desfaz o encerramento: quem estava na fila volta para ela, e quem tinha a unidade bloqueia de novo */
+export const reabrir = (r: ReservaLancamento, e: Empreendimento, agora: string): ReservaLancamento => (r.filaEm ? { ...r, encerrada: undefined } : bloquear(r, e, agora));
+
+export const MOTIVOS_FIM = ["Cliente desistiu", "Sem pagamento", "A incorporadora não confirmou", "Trocou de unidade", "Outro motivo"] as const;
+export const encerrar = (r: ReservaLancamento, motivo: string, feito: Feito): ReservaLancamento => ({ ...r, encerrada: { ...feito, motivo } });
+
 const daqui = (r: ReservaLancamento, todas: readonly ReservaLancamento[]) => todas.filter((x) => x.empreendimento === r.empreendimento && x.id !== r.id);
+
+/** Outra reserva da Sarto que ocupa a mesma unidade */
+export const donaDa = (r: ReservaLancamento, todas: readonly ReservaLancamento[]) => daqui(r, todas).find((x) => ocupa(x) === r.unidade.trim());
+
+/** Quem espera a unidade, na ordem de chegada */
+export function filaDa(empreendimento: string, unidade: string, todas: readonly ReservaLancamento[]): ReservaLancamento[] {
+  return todas
+    .filter((x) => x.empreendimento === empreendimento && x.unidade === unidade && x.filaEm && !x.encerrada)
+    .sort((a, b) => (a.filaEm ?? "").localeCompare(b.filaEm ?? "") || a.id.localeCompare(b.id));
+}
+
+/** Sem a leitura do site, por quanto tempo a unidade que a Sarto soltou segue como aviso para a fila */
+const SOLTA_HORAS = 48;
+
+/**
+ * Os primeiros da fila que já podem ser chamados: a Sarto não ocupa mais a unidade e ela aparece livre. Onde a
+ * leitura do site não chega (a tela Início), vale a unidade que a própria Sarto soltou há pouco.
+ */
+export function vezDaFila(e: Empreendimento, todas: readonly ReservaLancamento[], aoVivo: SituacaoAoVivo | null, agora: string): { reserva: ReservaLancamento; livre: boolean }[] {
+  const daqui = todas.filter((x) => x.empreendimento === e.id);
+  return [...new Set(daqui.filter((x) => x.filaEm && !x.encerrada).map((x) => x.unidade))].flatMap((n) => {
+    if (daqui.some((x) => ocupa(x) === n)) return [];
+    const [reserva] = filaDa(e.id, n, daqui);
+    const s = situacaoDa(e, n, aoVivo);
+    const solta = s === "sem-leitura" && daqui.some((x) => x.unidade === n && x.encerrada && !x.filaEm && agora < mais(x.encerrada.em, SOLTA_HORAS));
+    return s === "livre" || solta ? [{ reserva, livre: s === "livre" }] : [];
+  });
+}
 
 /** O que impede de gravar a reserva */
 export function faltaNaReserva(r: ReservaLancamento, e: Empreendimento, todas: readonly ReservaLancamento[]): string | null {
@@ -89,14 +191,18 @@ export function faltaNaReserva(r: ReservaLancamento, e: Empreendimento, todas: r
   const n = r.unidade.trim();
   if (!n) return "Diga qual é a unidade.";
   if (!e.tabela.unidades.some((u) => u.n === n)) return `A unidade ${n} não está na tabela.`;
-  const outras = daqui(r, todas);
-  const mesma = outras.find((x) => x.unidade === n);
-  if (mesma) return `A unidade ${n} já tem reserva da Sarto, de ${mesma.cliente}.`;
+  // encerrada não disputa unidade nem vaga: só guarda o histórico
+  const outras = r.encerrada ? [] : daqui(r, todas).filter((x) => !x.encerrada);
+  const repetida = outras.find((x) => x.unidade === n && x.cpf === soDigitos(r.cpf));
+  if (repetida) return `${repetida.cliente} já ${repetida.filaEm ? "está na fila" : "tem reserva"} da unidade ${n}.`;
+  const dona = donaDa(r, outras);
+  if (dona && !r.filaEm) return `A unidade ${n} já tem reserva da Sarto, de ${dona.cliente}.`;
   if (r.vaga.trim()) {
     if (blocoDa(e.tabela, r.vaga) < 0) return "A tabela não tem preço com vaga: deixe a vaga em branco.";
     const v = vagaNorm(r.vaga);
     if (e.totalVagas && /^\d+$/.test(v) && (Number(v) < 1 || Number(v) > e.totalVagas)) return `As vagas vão de 1 a ${e.totalVagas}.`;
-    const outra = outras.find((x) => mesmaVaga(x.vaga, r.vaga));
+    // na fila, a vaga é só a preferência: quem ocupa a unidade pode ter a mesma
+    const outra = r.filaEm ? undefined : outras.find((x) => ocupa(x) && mesmaVaga(x.vaga, r.vaga));
     if (outra) return `A vaga ${r.vaga.trim()} já está na reserva da unidade ${outra.unidade}.`;
   }
   const ops = opcoesDaTabela(e.tabela);
@@ -104,13 +210,15 @@ export function faltaNaReserva(r: ReservaLancamento, e: Empreendimento, todas: r
   return null;
 }
 
-/** O que vale conferir, mas não impede: a unidade ou a vaga já aparecem tomadas */
+/** O que vale conferir, mas não impede: a unidade ou a vaga já aparecem tomadas, ou o site não mostra a reserva */
 export function avisosDaReserva(r: ReservaLancamento, e: Empreendimento, aoVivo: SituacaoAoVivo | null): string[] {
   const avisos: string[] = [];
+  if (r.encerrada) return avisos;
   const n = r.unidade.trim();
   if (n && e.tabela?.unidades.some((u) => u.n === n)) {
     const s = situacaoDa(e, n, aoVivo);
     if (s === "vendida" || s === "indisponivel") avisos.push(`A unidade ${n} aparece como ${s === "vendida" ? "vendida" : "indisponível"}. Confirme com a incorporadora.`);
+    if (s === "livre" && e.fonteSituacao && r.confirmada && !r.filaEm) avisos.push(`A unidade ${n} aparece livre no site, mas a reserva está confirmada. Avise a incorporadora.`);
   }
   if (r.vaga.trim() && aoVivo?.vagasOcupadas.some((v) => mesmaVaga(v, r.vaga)))
     avisos.push(`A vaga ${r.vaga.trim()} aparece ocupada no site. Se não é desta reserva, confirme com a incorporadora.`);
@@ -131,8 +239,9 @@ export const valorFinal = (r: Pick<ReservaLancamento, "colunas" | "valores">) =>
   return r.valores[Math.max(i, 0)] ?? 0;
 };
 
-/** O topo da planilha: quantas reservas, o VGV (soma dos valores finais) e quantas com vaga */
-export function resumoDasReservas(rs: readonly ReservaLancamento[]) {
+/** O topo da planilha: quantas reservas, o VGV (soma dos valores finais) e quantas com vaga. Fila e encerradas não contam */
+export function resumoDasReservas(todas: readonly ReservaLancamento[]) {
+  const rs = todas.filter((r) => ocupa(r) !== null);
   return { total: rs.length, vgv: rs.reduce((s, r) => s + valorFinal(r), 0), comVaga: rs.filter((r) => r.vaga.trim()).length };
 }
 
@@ -153,4 +262,62 @@ export function manualAposReserva(e: Empreendimento, nova: string | null, antiga
   if (antiga && antiga !== nova && situacaoDa(x, antiga, null) === "reservada") x = marcarSituacao(x, antiga, "livre");
   if (nova && situacaoDa(x, nova, null) === "livre") x = marcarSituacao(x, nova, "reservada");
   return x;
+}
+
+/** Os anexos de várias reservas, para saírem junto quando o cadastro é excluído */
+export const anexosDas = (rs: readonly ReservaLancamento[]): Anexos[] => rs.flatMap((r) => (r.docs ? [r.docs] : []));
+
+/** Avisos do prazo começam quando faltam estes dias */
+const REGISTRO_DIAS = 30;
+
+/** O prazo do registro da incorporação, quando está perto ou já passou */
+export function avisoDoRegistro(e: Pick<Empreendimento, "registroAte" | "registradoEm">, hoje: Dia): { texto: string; grave: boolean } | null {
+  if (!e.registroAte || e.registradoEm) return null;
+  const faltam = diasEntre(hoje, e.registroAte);
+  if (faltam > REGISTRO_DIAS) return null;
+  return { texto: `Prazo do registro da incorporação ${faltam < 0 ? "venceu" : "vence"} ${prazo(e.registroAte, hoje)}`, grave: faltam < 0 };
+}
+
+export interface PendenciaReserva {
+  id: string;
+  /** a reserva a abrir; o prazo do registro é do lançamento inteiro */
+  reserva?: string;
+  texto: string;
+  detalhe: string;
+  grave: boolean;
+}
+
+/** O que espera o comercial nos lançamentos: bloqueio, pagamento, fila e prazo do registro */
+export function pendenciasDasReservas(es: readonly Empreendimento[], todas: readonly ReservaLancamento[], agora: string, hoje: Dia): PendenciaReserva[] {
+  return es.flatMap((e) => {
+    const daqui = todas.filter((r) => r.empreendimento === e.id);
+    const ativas = daqui.filter((r) => ocupa(r) !== null);
+    const p: PendenciaReserva[] = [];
+    for (const r of ativas) {
+      const s = situacaoReserva(r, agora);
+      const base = { id: `res${r.id}`, reserva: r.id };
+      if (s === "vencida") p.push({ ...base, texto: `Bloqueio vencido: unidade ${r.unidade}, ${r.cliente}`, detalhe: `${e.nome}: confirme, renove ou encerre`, grave: true });
+      if (s === "bloqueada")
+        p.push({ ...base, texto: `Confirmar a unidade ${r.unidade} com a incorporadora`, detalhe: `${e.nome}: bloqueada até ${brHora(bloqueadaAte(r))}`, grave: false });
+      if (s === "confirmada" && r.confirmada && agora > mais(r.confirmada.em, PAGAMENTO_HORAS))
+        p.push({ ...base, texto: `Reserva sem comprovante: unidade ${r.unidade}, ${r.cliente}`, detalhe: `${e.nome}: confirmada em ${brHora(r.confirmada.em)}`, grave: true });
+    }
+    for (const { reserva: r, livre } of vezDaFila(e, daqui, null, agora))
+      p.push({
+        id: `fil${r.id}`,
+        reserva: r.id,
+        texto: `Unidade ${r.unidade} ${livre ? "livre" : "solta pela Sarto"}: chamar ${r.cliente}`,
+        detalhe: `${e.nome}: 1º da fila`,
+        grave: true,
+      });
+    const registro = ativas.length ? avisoDoRegistro(e, hoje) : null;
+    if (registro)
+      p.push({
+        id: `reg${e.id}`,
+        texto: registro.texto,
+        detalhe: `${e.nome}: ${ativas.length} ${ativas.length === 1 ? "cliente para avisar" : "clientes para avisar"}`,
+        grave: registro.grave,
+      });
+    return p;
+  });
 }

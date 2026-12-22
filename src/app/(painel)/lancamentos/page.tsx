@@ -6,18 +6,29 @@ import { usePosso } from "@/componentes/ficha";
 import { Formulario, type GrupoDef } from "@/componentes/formulario";
 import { useRascunho } from "@/componentes/rascunho";
 import { Botao, Cabecalho, Confirmar, Gaveta, Vazio } from "@/componentes/ui";
+import { useParam } from "@/componentes/uso";
+import { apagarAnexos } from "@/lib/arquivos";
 import { bate } from "@/lib/busca";
 import { hoje } from "@/lib/datas";
 import { faltaNoEmpreendimento, novoEmpreendimento } from "@/lib/espelho";
-import { reservasDo } from "@/lib/reservas";
+import { anexosDas, reservasDo } from "@/lib/reservas";
 import { acao, useSarto } from "@/lib/store";
 import type { Empreendimento } from "@/lib/tipos";
 import { CartaoLancamento } from "./cartao";
 import { MontarTabela } from "./montar";
 
 /** O que a gaveta de cadastro muda: a tabela entra pela planilha ou é montada na tela */
-type Cadastro = Pick<Empreendimento, "id" | "nome" | "incorporadora" | "fonteSituacao" | "totalVagas" | "obs">;
-const cadastroDe = ({ id, nome, incorporadora, fonteSituacao, totalVagas, obs }: Empreendimento): Cadastro => ({ id, nome, incorporadora, fonteSituacao, totalVagas, obs });
+type Cadastro = Pick<Empreendimento, "id" | "nome" | "incorporadora" | "fonteSituacao" | "totalVagas" | "registroAte" | "registradoEm" | "obs">;
+const cadastroDe = ({ id, nome, incorporadora, fonteSituacao, totalVagas, registroAte, registradoEm, obs }: Empreendimento): Cadastro => ({
+  id,
+  nome,
+  incorporadora,
+  fonteSituacao,
+  totalVagas,
+  registroAte,
+  registradoEm,
+  obs,
+});
 
 const GRUPOS: GrupoDef[] = [
   {
@@ -31,7 +42,9 @@ const GRUPOS: GrupoDef[] = [
         col: 6,
         dica: "Endereço https que o site da incorporadora usa para mostrar unidades e vagas livres. Com ele, o espelho se atualiza sozinho; sem ele, a situação é marcada à mão.",
       },
-      { k: "totalVagas", nome: "Total de vagas privativas", tipo: "numero", col: 3 },
+      { k: "totalVagas", nome: "Total de vagas privativas", tipo: "numero", col: 2 },
+      { k: "registroAte", nome: "Prazo do registro", tipo: "data", col: 2, dica: "Até quando a incorporadora precisa registrar a incorporação. O painel avisa 30 dias antes." },
+      { k: "registradoEm", nome: "Registrada em", tipo: "data", col: 2 },
       { k: "obs", nome: "Observações", tipo: "area", col: 6 },
     ],
   },
@@ -48,6 +61,7 @@ export default function Lancamentos() {
   const [reservaInicial, setReservaInicial] = useState<{ empreendimento: string; id: string } | null>(null);
   const lista = dados.empreendimentos;
   const [q, setQ] = useBusca("/lancamentos");
+  const doLink = useParam("r");
   const [abertos, setAbertos] = useState<Record<string, boolean>>({});
   const [ed, setEd] = useState<Cadastro | null>(null);
   const [apaga, setApaga] = useState(false);
@@ -60,7 +74,8 @@ export default function Lancamentos() {
       guardados = JSON.parse(localStorage.getItem(ABERTOS) ?? "{}") ?? {};
     } catch {}
     // da busca geral chega o nome do cliente de uma reserva ou o do empreendimento: o card abre e vem para a vista
-    const r = q ? dados.reservas.find((x) => bate(q, x.cliente, x.cpf, x.telefone, x.email)) : undefined;
+    // da tela Início chega o id da reserva
+    const r = doLink ? dados.reservas.find((x) => x.id === doLink) : q ? dados.reservas.find((x) => bate(q, x.cliente, x.cpf, x.telefone, x.email)) : undefined;
     const alvo = r ? lista.find((x) => x.id === r.empreendimento) : q ? lista.find((x) => bate(q, x.nome, x.incorporadora)) : undefined;
     if (r && alvo) setReservaInicial({ empreendimento: alvo.id, id: r.id });
     setAbertos(alvo ? { ...guardados, [alvo.id]: true } : guardados);
@@ -78,6 +93,7 @@ export default function Lancamentos() {
 
   const cadastros = useMemo(() => lista.map(cadastroDe), [lista]);
   const avisoRascunho = useRascunho("empreendimento", ed, setEd, cadastros);
+  const suas = ed ? dados.reservas.filter((r) => r.empreendimento === ed.id) : [];
   const novo = () => setEd(cadastroDe(novoEmpreendimento(hoje())));
 
   const salvarCadastro = () => {
@@ -173,9 +189,16 @@ export default function Lancamentos() {
       <Confirmar
         aberta={apaga}
         titulo="Excluir o lançamento?"
-        texto="A tabela de vendas e a situação marcada à mão saem do painel."
+        texto={`A tabela de vendas e a situação marcada à mão saem do painel.${
+          suas.length
+            ? ` ${suas.length === 1 ? "A reserva da Sarto sai" : `As ${suas.length} reservas da Sarto saem`} junto, com os dados e os documentos dos clientes. Não dá para desfazer.`
+            : ""
+        }`}
         sim="Excluir"
         onSim={() => {
+          // apagar é apagar: os dados e os documentos dos clientes saem junto
+          apagarAnexos(...anexosDas(suas));
+          for (const r of suas) remover("reservas", r.id);
           if (ed) remover("empreendimentos", ed.id);
           setApaga(false);
           setEd(null);
