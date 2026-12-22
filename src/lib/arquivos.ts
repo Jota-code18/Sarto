@@ -11,7 +11,7 @@ import type { Anexos } from "./tipos";
  */
 const loja = () => createStore("sarto-arquivos", "arquivos");
 const NUVEM = "nuvem:";
-const PASTAS = ["cert", "foto", "modelo", "doc", "contrato", "venda", "captdoc", "conta", "documento"];
+const PASTAS = ["cert", "foto", "modelo", "doc", "contrato", "venda", "captdoc", "conta", "documento", "reserva"];
 
 /** O que a Vercel aceita por pedido, com folga para o resto do formulário */
 const LIMITE_NUVEM = 4 * 1024 * 1024;

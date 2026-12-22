@@ -1,18 +1,33 @@
 import { describe, expect, it } from "vitest";
 import {
+  anexosDas,
+  avisoDoRegistro,
   avisosDaReserva,
+  bloqueadaAte,
+  bloquear,
   blocoDa,
   colunaDaOpcao,
   comValores,
+  DOCS_RESERVA,
+  donaDa,
+  encerrar,
+  faltaDoCliente,
   faltaNaReserva,
+  filaDa,
   manualAposReserva,
   mesmaVaga,
   novaReserva,
+  ocupa,
   opcoesDaTabela,
+  pedidoAoCliente,
+  pendenciasDasReservas,
+  reabrir,
   reservasDo,
   resumoDasReservas,
+  situacaoReserva,
   valorFinal,
   valoresDaTabela,
+  vezDaFila,
 } from "./reservas";
 import type { Empreendimento, ReservaLancamento, TabelaVendas } from "./tipos";
 
@@ -74,6 +89,11 @@ const reserva = (x: Partial<ReservaLancamento> = {}): ReservaLancamento => ({
   ...x,
 });
 
+const AGORA = "2026-12-10T15:00:00.000Z";
+const horas = (n: number, de = AGORA) => new Date(new Date(de).getTime() + n * 3_600_000).toISOString();
+const anexo = { chave: "reserva_x", nome: "arquivo.pdf", em: AGORA, por: "Igor" };
+const igor = { em: AGORA, por: "Igor" };
+
 describe("reservas dos lançamentos", () => {
   it("começa vazia, na unidade escolhida", () => {
     const r = novaReserva("e1", "2026-12-10", "203");
@@ -130,6 +150,7 @@ describe("reservas dos lançamentos", () => {
       reserva({ cliente: "  Maria   Exemplo ", cpf: "123.456.789-09", telefone: "(62) 99999-0000", email: " Maria@Exemplo.COM ", vaga: " 12 ", obs: " ok " }),
       undefined,
       emp(),
+      AGORA,
     );
     expect(nova).toMatchObject({ cliente: "Maria Exemplo", cpf: "12345678909", telefone: "62999990000", email: "maria@exemplo.com", vaga: "12", obs: "ok" });
     expect(nova.valores).toEqual([230000, 23000, 1150, 5750, 115000]);
@@ -137,21 +158,21 @@ describe("reservas dos lançamentos", () => {
 
     // veio tabela nova, mais cara: a reserva feita continua com o preço antigo
     const subiu = emp({ tabela: tabela({ versao: "V4", unidades: tabela().unidades.map((u) => ({ ...u, precos: u.precos.map((b) => b.map((v) => v * 2)) })) }) });
-    const editada = comValores({ ...nova, opcao: "Opção 1", vaga: "13" }, nova, subiu);
+    const editada = comValores({ ...nova, opcao: "Opção 1", vaga: "13" }, nova, subiu, AGORA);
     expect(editada.valores).toEqual(nova.valores);
     expect(editada.versao).toBe("V3");
     expect(editada.opcao).toBe("Opção 1");
 
     // trocou de unidade ou tirou a vaga: valores da tabela de agora
-    expect(comValores({ ...nova, unidade: "102" }, nova, subiu).valores[0]).toBe(660000);
-    expect(comValores({ ...nova, vaga: "" }, nova, subiu).valores[0]).toBe(400000);
-    expect(comValores({ ...nova, unidade: "999" }, nova, subiu)).toMatchObject({ versao: "", bloco: "", colunas: [], valores: [] });
-    expect(comValores(reserva({ unidade: " 102 " }), undefined, emp())).toMatchObject({ unidade: "102", valores: [300000, 30000, 1500, 7500, 150000] });
+    expect(comValores({ ...nova, unidade: "102" }, nova, subiu, AGORA).valores[0]).toBe(660000);
+    expect(comValores({ ...nova, vaga: "" }, nova, subiu, AGORA).valores[0]).toBe(400000);
+    expect(comValores({ ...nova, unidade: "999" }, nova, subiu, AGORA)).toMatchObject({ versao: "", bloco: "", colunas: [], valores: [] });
+    expect(comValores(reserva({ unidade: " 102 " }), undefined, emp(), AGORA)).toMatchObject({ unidade: "102", valores: [300000, 30000, 1500, 7500, 150000] });
   });
 
   it("diz o que falta antes de gravar", () => {
     const e = emp();
-    const outra = reserva({ id: "r0", unidade: "102", vaga: "07", cliente: "João Exemplo" });
+    const outra = reserva({ id: "r0", unidade: "102", vaga: "07", cliente: "João Exemplo", cpf: "11144477735" });
     expect(faltaNaReserva(reserva(), e, [outra])).toBeNull();
     expect(faltaNaReserva(reserva({ vaga: "08", email: "maria@exemplo.com.br", telefone: "6233330000", opcao: "Opção 2" }), e, [outra])).toBeNull();
     expect(faltaNaReserva(reserva({ email: "   " }), e, [])).toBeNull();
@@ -177,11 +198,26 @@ describe("reservas dos lançamentos", () => {
     expect(faltaNaReserva(reserva({ vaga: "3" }), emp({ tabela: tabela({ blocos: [{ nome: "Valores", vaga: false, colunas: COLUNAS }] }) }), [])).toBe(
       "A tabela não tem preço com vaga: deixe a vaga em branco.",
     );
+    // o mesmo cliente não entra duas vezes na mesma unidade
+    expect(faltaNaReserva(reserva({ unidade: "102", cpf: "111.444.777-35" }), e, [outra])).toBe("João Exemplo já tem reserva da unidade 102.");
+    const espera = { ...outra, filaEm: AGORA };
+    expect(faltaNaReserva(reserva({ unidade: "102", cpf: "11144477735" }), e, [espera])).toBe("João Exemplo já está na fila da unidade 102.");
+    // vários por CPF: o mesmo cliente pode ter outra unidade, e quem encerrou pode voltar à mesma
+    expect(faltaNaReserva(reserva({ unidade: "101", cpf: "11144477735" }), e, [outra])).toBeNull();
+    expect(faltaNaReserva(reserva({ unidade: "102", cpf: "11144477735" }), e, [encerrar(outra, "Cliente desistiu", igor)])).toBeNull();
+    // na fila, a unidade ocupada e a vaga dela não impedem; quem está na fila ou saiu não ocupa
+    expect(faltaNaReserva(reserva({ unidade: "102", vaga: "7", filaEm: AGORA }), e, [outra])).toBeNull();
+    expect(faltaNaReserva(reserva({ unidade: "102", vaga: "7" }), e, [espera])).toBeNull();
+    expect(faltaNaReserva(reserva({ unidade: "102", vaga: "7" }), e, [encerrar(outra, "Cliente desistiu", igor)])).toBeNull();
+    expect(faltaNaReserva(encerrar(reserva({ unidade: "102", vaga: "7" }), "Cliente desistiu", igor), e, [outra])).toBeNull();
     // a própria reserva e as de outro lançamento não contam como repetidas
     expect(faltaNaReserva(reserva({ vaga: "7" }), e, [reserva({ vaga: "7" }), { ...outra, empreendimento: "e2" }])).toBeNull();
+    // a primeira e a última vaga valem; espaço em branco é sem vaga; a ordem dos blocos não importa
+    for (const vaga of ["1", "40", "  "]) expect(faltaNaReserva(reserva({ vaga }), e, []), vaga).toBeNull();
+    expect(faltaNaReserva(reserva({ vaga: "5" }), emp({ tabela: tabela({ blocos: [...tabela().blocos].reverse() }) }), [])).toBeNull();
     // sem total de vagas no cadastro, qualquer número vale; vaga com letra também
     expect(faltaNaReserva(reserva({ vaga: "999" }), emp({ totalVagas: undefined }), [])).toBeNull();
-    expect(faltaNaReserva(reserva({ vaga: "G2-15" }), e, [])).toBeNull();
+    for (const vaga of ["G2-15", "G99", "99G"]) expect(faltaNaReserva(reserva({ vaga }), e, []), vaga).toBeNull();
   });
 
   it("vaga 02 e vaga 2 são a mesma; vazia não bate com nada", () => {
@@ -209,14 +245,22 @@ describe("reservas dos lançamentos", () => {
     // sem leitura do site, nada a avisar; reservada não é aviso (pode ser a própria reserva)
     expect(avisosDaReserva(reserva({ vaga: "3" }), site, null)).toEqual([]);
     expect(avisosDaReserva(reserva(), emp({ situacaoManual: { "101": "reservada" } }), null)).toEqual([]);
+    // confirmada, mas livre no site: a incorporadora pode não ter registrado
+    const livre = { unidades: {}, vagasOcupadas: [], em: "x" };
+    const confirmada = reserva({ confirmada: igor });
+    expect(avisosDaReserva(confirmada, site, livre)).toEqual(["A unidade 101 aparece livre no site, mas a reserva está confirmada. Avise a incorporadora."]);
+    expect(avisosDaReserva(reserva(), site, livre)).toEqual([]);
+    expect(avisosDaReserva({ ...confirmada, filaEm: AGORA }, site, livre)).toEqual([]);
+    expect(avisosDaReserva(confirmada, emp(), null)).toEqual([]);
+    expect(avisosDaReserva(encerrar(reserva({ vaga: "3" }), "Cliente desistiu", igor), site, vivo)).toEqual([]);
     // marcada à mão também vale
     expect(avisosDaReserva(reserva(), emp({ situacaoManual: { "101": "vendida" } }), null)).toEqual(["A unidade 101 aparece como vendida. Confirme com a incorporadora."]);
   });
 
   it("lista na ordem em que foram feitas, numeradas, e soma como o topo da planilha", () => {
-    const a = comValores(reserva({ id: "b", criadoEm: "2026-12-12", unidade: "102" }), undefined, emp());
-    const b = comValores(reserva({ id: "a", criadoEm: "2026-12-10", vaga: "5" }), undefined, emp());
-    const c = comValores(reserva({ id: "c", criadoEm: "2026-12-10", empreendimento: "e2" }), undefined, emp());
+    const a = comValores(reserva({ id: "b", criadoEm: "2026-12-12", unidade: "102" }), undefined, emp(), AGORA);
+    const b = comValores(reserva({ id: "a", criadoEm: "2026-12-10", vaga: "5" }), undefined, emp(), AGORA);
+    const c = comValores(reserva({ id: "c", criadoEm: "2026-12-10", empreendimento: "e2" }), undefined, emp(), AGORA);
     const lista = reservasDo({ id: "e1" }, [a, b, c]);
     expect(lista.map((r) => [r.id, r.numero])).toEqual([
       ["a", 1],
@@ -255,5 +299,153 @@ describe("reservas dos lançamentos", () => {
     // com o site, quem diz é o site
     const site = emp({ fonteSituacao: "https://incorporadora.example.com/s" });
     expect(manualAposReserva(site, "101", "102")).toBe(site);
+  });
+
+  it("a situação sai da confirmação, do comprovante, da fila e da hora do bloqueio", () => {
+    const nova = comValores(reserva(), undefined, emp(), AGORA);
+    expect(nova.bloqueioEm).toBe(AGORA);
+    expect(bloqueadaAte(nova)).toBe(horas(24));
+    expect(situacaoReserva(nova, horas(23.9))).toBe("bloqueada");
+    expect(situacaoReserva(nova, horas(24))).toBe("vencida");
+    const confirmada = { ...nova, confirmada: igor };
+    expect(situacaoReserva(confirmada, horas(99))).toBe("confirmada");
+    expect(situacaoReserva({ ...confirmada, docs: { identidade: anexo } }, horas(99))).toBe("confirmada");
+    expect(situacaoReserva({ ...confirmada, docs: { comprovante: anexo } }, horas(99))).toBe("paga");
+    // comprovante sem a confirmação da incorporadora não vale como paga
+    expect(situacaoReserva({ ...nova, docs: { comprovante: anexo } }, AGORA)).toBe("bloqueada");
+    expect(situacaoReserva({ ...confirmada, filaEm: AGORA }, AGORA)).toBe("fila");
+    expect(situacaoReserva(encerrar(confirmada, "Sem pagamento", igor), AGORA)).toBe("encerrada");
+    // sem a hora guardada, conta desde o dia em que foi feita
+    expect(bloqueadaAte({ criadoEm: "2026-12-10" })).toBe(new Date("2026-12-11T00:00:00").toISOString());
+  });
+
+  it("trocar de unidade pede outra confirmação; o resto da ficha não mexe no bloqueio", () => {
+    const antes = { ...comValores(reserva(), undefined, emp(), AGORA), confirmada: igor };
+    expect(comValores({ ...antes, vaga: "9", obs: "x" }, antes, emp(), horas(5))).toMatchObject({ bloqueioEm: AGORA, confirmada: igor });
+    const trocou = comValores({ ...antes, unidade: "102" }, antes, emp(), horas(5));
+    expect(trocou.bloqueioEm).toBe(horas(5));
+    expect(trocou.confirmada).toBeUndefined();
+  });
+
+  it("na fila, o preço é o de agora e a unidade não fica bloqueada", () => {
+    const caro = emp({ tabela: tabela({ versao: "V4", unidades: tabela().unidades.map((u) => ({ ...u, precos: u.precos.map((b) => b.map((v) => v * 2)) })) }) });
+    const espera = comValores(reserva({ filaEm: AGORA }), undefined, emp(), AGORA);
+    expect(espera.bloqueioEm).toBeUndefined();
+    expect(espera.valores[0]).toBe(200000);
+    expect(comValores(espera, espera, caro, horas(9)).valores[0]).toBe(400000);
+    // chegou a vez: guarda o preço de agora e bloqueia por 24 h
+    const vez = bloquear(espera, caro, horas(10));
+    expect(vez).toMatchObject({ versao: "V4", bloqueioEm: horas(10) });
+    expect(vez.valores[0]).toBe(400000);
+    expect(vez.filaEm).toBeUndefined();
+    // renovar o bloqueio de quem já reservou mantém o preço dele
+    const antiga = { ...comValores(reserva(), undefined, emp(), AGORA), confirmada: igor };
+    const renovada = bloquear(antiga, caro, horas(30));
+    expect(renovada).toMatchObject({ versao: "V3", bloqueioEm: horas(30) });
+    expect(renovada.valores[0]).toBe(200000);
+    expect(renovada.confirmada).toBeUndefined();
+  });
+
+  it("encerrar guarda o motivo e solta a unidade; reabrir volta para onde estava", () => {
+    const r = comValores(reserva(), undefined, emp(), AGORA);
+    const fim = encerrar(r, "Cliente desistiu", igor);
+    expect(fim.encerrada).toEqual({ em: AGORA, por: "Igor", motivo: "Cliente desistiu" });
+    expect([ocupa(r), ocupa(fim), ocupa({ ...r, filaEm: AGORA }), ocupa(undefined)]).toEqual(["101", null, null, null]);
+    expect(reabrir(fim, emp(), horas(3))).toMatchObject({ bloqueioEm: horas(3) });
+    expect(ocupa(reabrir(fim, emp(), horas(3)))).toBe("101");
+    const daFila = reabrir(encerrar({ ...r, filaEm: AGORA }, "Outro motivo", igor), emp(), horas(3));
+    expect(daFila.filaEm).toBe(AGORA);
+    expect(daFila.encerrada).toBeUndefined();
+    // encerrada e na fila não entram na conta do topo
+    expect(resumoDasReservas([r, fim, { ...r, filaEm: AGORA }])).toEqual({ total: 1, vgv: 200000, comVaga: 0 });
+  });
+
+  it("a fila é por ordem de chegada, por unidade, e chama o 1º quando a unidade fica livre", () => {
+    const dona = reserva({ id: "d", cliente: "Dona" });
+    const b = reserva({ id: "b", filaEm: horas(2) });
+    const a = reserva({ id: "a", filaEm: horas(1) });
+    const outraUnidade = reserva({ id: "o", unidade: "102", filaEm: AGORA });
+    const saiu = encerrar(reserva({ id: "s", filaEm: AGORA }), "Outro motivo", igor);
+    const todas = [dona, b, a, outraUnidade, saiu, reserva({ id: "x", empreendimento: "e2", filaEm: AGORA })];
+    expect(filaDa("e1", "101", todas).map((r) => r.id)).toEqual(["a", "b"]);
+    expect(filaDa("e1", "101", [{ ...a, id: "z" }, a]).map((r) => r.id)).toEqual(["a", "z"]);
+    expect(donaDa(a, todas)?.id).toBe("d");
+    expect(donaDa(dona, todas)).toBeUndefined();
+    expect(donaDa(outraUnidade, todas)).toBeUndefined();
+
+    const ids = (e: Empreendimento, rs: ReservaLancamento[], vivo: Parameters<typeof vezDaFila>[2] = null, quando = horas(3)) =>
+      vezDaFila(e, rs, vivo, quando).map((x) => [x.reserva.id, x.livre]);
+    // sem o site: a 101 é da dona; a 102 está livre
+    expect(ids(emp(), todas)).toEqual([["o", true]]);
+    expect(ids(emp({ situacaoManual: { "102": "reservada" } }), todas)).toEqual([]);
+    // a fila de outro lançamento e quem saiu da fila não são chamados
+    expect(ids(emp(), [reserva({ id: "x", empreendimento: "e2", filaEm: AGORA }), saiu])).toEqual([]);
+    const solta = [encerrar(dona, "Cliente desistiu", { em: horas(2), por: "Igor" }), a, b];
+    expect(ids(emp(), solta)).toEqual([["a", true]]);
+    // com o site: vale a leitura; sem ela, a unidade que a Sarto soltou nas últimas 48 h
+    const site = emp({ fonteSituacao: "https://incorporadora.example.com/s" });
+    const lido = (s: "livre" | "reservada" = "livre") => ({ unidades: { "101": s }, vagasOcupadas: [], em: "x" });
+    expect(ids(site, solta, lido())).toEqual([["a", true]]);
+    expect(ids(site, solta, lido("reservada"))).toEqual([]);
+    expect(ids(site, solta)).toEqual([["a", false]]);
+    expect(ids(site, solta, null, horas(50))).toEqual([]);
+    expect(ids(site, [a, b])).toEqual([]);
+    expect(ids(site, [a, saiu])).toEqual([]);
+    expect(ids(site, [a, { ...solta[0], unidade: "102" }])).toEqual([]);
+  });
+
+  it("diz o que falta do cliente e monta o pedido", () => {
+    const completa = reserva({
+      email: "maria@exemplo.com",
+      profissao: "Professora",
+      conta: "Pix maria@exemplo.com",
+      docs: Object.fromEntries(DOCS_RESERVA.map((d) => [d.id, anexo])),
+    });
+    expect(faltaDoCliente(completa)).toEqual([]);
+    expect(faltaDoCliente(reserva({ telefone: "", profissao: " ", conta: " ", docs: { comprovante: anexo, identidade: anexo, estado_civil: anexo } }))).toEqual([
+      "Comprovante de residência de até 90 dias",
+      "Telefone",
+      "E-mail",
+      "Profissão",
+      "Conta ou Pix para devolução",
+    ]);
+    // o comprovante só se pede depois que a incorporadora confirma
+    expect(faltaDoCliente({ ...completa, docs: undefined })).not.toContain("Comprovante do pagamento da reserva");
+    expect(faltaDoCliente({ ...completa, docs: undefined, confirmada: igor })[0]).toBe("Comprovante do pagamento da reserva");
+    expect(pedidoAoCliente({ ...completa, conta: "" }, { nome: "Torre Teste" })).toBe(
+      "Olá, Maria! Para seguir com a reserva da unidade 101 (Torre Teste), preciso de:\n• Conta ou Pix para devolução",
+    );
+    expect(anexosDas([completa, reserva()])).toEqual([completa.docs]);
+  });
+
+  it("avisa o prazo do registro 30 dias antes e depois que passa", () => {
+    expect(avisoDoRegistro({}, "2026-12-10")).toBeNull();
+    expect(avisoDoRegistro({ registroAte: "2027-01-10" }, "2026-12-10")).toBeNull();
+    expect(avisoDoRegistro({ registroAte: "2027-01-09" }, "2026-12-10")).toEqual({ texto: "Prazo do registro da incorporação vence em 30 dias", grave: false });
+    expect(avisoDoRegistro({ registroAte: "2026-12-10" }, "2026-12-10")).toEqual({ texto: "Prazo do registro da incorporação vence hoje", grave: false });
+    expect(avisoDoRegistro({ registroAte: "2026-12-08" }, "2026-12-10")).toEqual({ texto: "Prazo do registro da incorporação venceu há 2 dias", grave: true });
+    expect(avisoDoRegistro({ registroAte: "2026-12-08", registradoEm: "2026-12-01" }, "2026-12-10")).toBeNull();
+  });
+
+  it("põe na tela Início o que espera o comercial", () => {
+    const e = emp({ registroAte: "2026-12-20" });
+    const feita = comValores(reserva(), undefined, e, AGORA);
+    const textos = (rs: ReservaLancamento[], quando: string, es = [e]) => pendenciasDasReservas(es, rs, quando, "2026-12-10").map((p) => [p.id, p.texto, p.grave]);
+    const registro = ["rege1", "Prazo do registro da incorporação vence em 10 dias", false];
+    expect(textos([feita], horas(1))).toEqual([["resr1", "Confirmar a unidade 101 com a incorporadora", false], registro]);
+    expect(textos([feita], horas(25))).toEqual([["resr1", "Bloqueio vencido: unidade 101, Maria Exemplo", true], registro]);
+    const confirmada = { ...feita, confirmada: igor };
+    expect(textos([confirmada], horas(48))).toEqual([registro]);
+    expect(textos([confirmada], horas(49))).toEqual([["resr1", "Reserva sem comprovante: unidade 101, Maria Exemplo", true], registro]);
+    expect(textos([{ ...confirmada, docs: { comprovante: anexo } }], horas(49))).toEqual([registro]);
+    // sem reserva ativa, o prazo do registro não chama ninguém; a fila de uma unidade livre chama
+    expect(textos([{ ...feita, filaEm: AGORA }], horas(1))).toEqual([["filr1", "Unidade 101 livre: chamar Maria Exemplo", true]]);
+    const site = emp({ fonteSituacao: "https://incorporadora.example.com/s" });
+    const solta = encerrar(reserva({ id: "d" }), "Cliente desistiu", igor);
+    expect(textos([{ ...feita, filaEm: AGORA }, solta], horas(1), [site])).toEqual([["filr1", "Unidade 101 solta pela Sarto: chamar Maria Exemplo", true]]);
+    expect(textos([{ ...feita, empreendimento: "e2" }, encerrar(feita, "Outro motivo", igor)], horas(1))).toEqual([]);
+    const detalhes = pendenciasDasReservas([e], [feita, reserva({ id: "r2", unidade: "102", confirmada: igor })], horas(1), "2026-12-10").map((p) => p.detalhe);
+    expect(detalhes.at(-1)).toBe("Torre Teste: 2 clientes para avisar");
+    expect(pendenciasDasReservas([e], [feita], horas(1), "2026-12-10").at(-1)?.detalhe).toBe("Torre Teste: 1 cliente para avisar");
   });
 });

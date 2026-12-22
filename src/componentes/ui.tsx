@@ -617,7 +617,7 @@ export const autoCertidoes = (c: CobrancaCert): ItemAuto => ({
 });
 
 /** Onde o arquivo fica no bucket; a pasta decide quem pode baixar */
-export type Pasta = "doc" | "contrato" | "venda" | "captdoc" | "conta" | "documento";
+export type Pasta = "doc" | "contrato" | "venda" | "captdoc" | "conta" | "documento" | "reserva";
 
 /**
  * Anexa PDFs ou fotos, conferidos pelo conteúdo. Um item aceita vários arquivos; tirar um apaga o

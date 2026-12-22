@@ -1,11 +1,27 @@
 "use client";
+import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import type { ImovelSite } from "@/lib/tipos";
 import { pegar } from "@/lib/arquivos";
+import { agora } from "@/lib/datas";
 
-/** Parâmetro da URL. As telas só montam no navegador, então window já existe. */
+/**
+ * Parâmetro da URL com que a tela abriu. Vem do roteador: num link de dentro do painel, a tela monta antes de
+ * window.location mudar, e ler de lá dava o endereço da tela anterior.
+ */
 export function useParam(nome: string) {
-  const [v] = useState(() => (typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get(nome)));
+  const p = useSearchParams();
+  const [v] = useState(() => p.get(nome));
+  return v;
+}
+
+/** A hora de agora, renovada a cada minuto: um prazo que vence com a tela aberta muda sozinho */
+export function useAgora() {
+  const [v, setV] = useState(agora);
+  useEffect(() => {
+    const t = setInterval(() => setV(agora()), 60_000);
+    return () => clearInterval(t);
+  }, []);
   return v;
 }
 
