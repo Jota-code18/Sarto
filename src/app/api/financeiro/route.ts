@@ -1,14 +1,27 @@
-import { aprovarTitulo, bancoLigado, cancelarTitulo, garantirContas, gravarCompromisso, gravarTitulo, lancar, lerLivro, registrarAtividades } from "@/lib/banco";
+import {
+  aprovarTitulo,
+  cancelarComissoes,
+  cancelarTitulo,
+  garantirContas,
+  gravarCompromisso,
+  gravarTitulo,
+  lancar,
+  lerLivro,
+  registrarAtividades,
+  vencerRepasses,
+} from "@/lib/banco";
 import { competencia, hoje } from "@/lib/datas";
-import { areasVisiveis, podeAprovar } from "@/lib/fin/acesso";
+import { ehComissao, esperamComissao, repassesDa } from "@/lib/fin/comissao";
 import { partesDaVez } from "@/lib/fin/compromissos";
 import { baixar, classificacoes, classificar, estornar, LancamentoInvalido, transferir } from "@/lib/fin/lancamentos";
-import { type Acesso, type Livro, montarMes, titulosDoMes } from "@/lib/fin/painel";
+import { type Livro, montarMes, titulosDoMes } from "@/lib/fin/painel";
 import { lerPedido } from "@/lib/fin/pedidos";
 import { PLANO } from "@/lib/fin/plano";
-import { AREAS, type Area, type Compromisso, type Conta, type Titulo } from "@/lib/fin/tipos";
+import type { Compromisso, Conta, Titulo } from "@/lib/fin/tipos";
 import { mesmaOrigem } from "@/lib/protecao";
-import { naoEntrou, type Pedido, quemPede, semPermissao } from "../quem";
+import { quemPede, semPermissao } from "../quem";
+import { ok, type Quem, quemE, recusa } from "./quem";
+import { lancarComissao } from "./vendaLancada";
 
 export const dynamic = "force-dynamic";
 
@@ -20,30 +33,8 @@ export const dynamic = "force-dynamic";
 
 const LIMITE = 16 * 1024;
 const MES = /^\d{4}-(0[1-9]|1[0-2])$/;
-const SEM_CACHE = { "Cache-Control": "no-store" };
-const recusa = (status: number, erro: string) => Response.json({ erro }, { status, headers: SEM_CACHE });
-const ok = (corpo: unknown) => Response.json(corpo, { headers: SEM_CACHE });
 const AREA_HISTORICO = "Financeiro";
-
-interface Quem {
-  nome: string;
-  acesso: Acesso;
-  aprova: (a: Area) => boolean;
-}
-
-function quemE(p: Pedido | null): Quem | Response {
-  if (!bancoLigado()) return recusa(503, "O banco da Sarto não está ligado");
-  if (!p) return naoEntrou();
-  if (p.login && p.eu.trocarSenha) return semPermissao();
-  const { perfil, acessos } = p.quem;
-  const areas = areasVisiveis(perfil, acessos);
-  if (!areas.length) return semPermissao();
-  return {
-    nome: p.login ? p.eu.nome : "Painel",
-    acesso: { areas, veTudo: areas.length === AREAS.length, aprova: areas.filter((a) => podeAprovar(perfil, acessos, a)) },
-    aprova: (a) => podeAprovar(perfil, acessos, a),
-  };
-}
+const ESPERA = "Este repasse espera a comissão da incorporadora entrar";
 
 /** O livro com o plano padrão garantido: a conta que falta no banco entra uma vez */
 async function livro(): Promise<Livro> {
@@ -131,7 +122,10 @@ export async function POST(req: Request) {
         const t = l.titulos.find((x) => x.id === p.id);
         if (!t || !q.acesso.areas.includes(t.area)) return recusa(404, "Conta não encontrada");
         if (!q.aprova(t.area)) return semPermissao();
-        const feito = p.acao === "aprovar" ? await aprovarTitulo(t.id, q.nome) : await cancelarTitulo(t.id);
+        if (p.acao === "aprovar" && esperamComissao(l.titulos).has(t.id)) return recusa(409, ESPERA);
+        // a comissão que não vem leva junto os repasses que esperavam por ela
+        const cancelar = async () => (ehComissao(t) ? (await cancelarComissoes([t.id])) > 0 : cancelarTitulo(t.id));
+        const feito = p.acao === "aprovar" ? await aprovarTitulo(t.id, q.nome) : await cancelar();
         if (!feito) return recusa(409, p.acao === "aprovar" ? "Esta conta já foi aprovada ou paga" : "Esta conta já foi paga ou cancelada");
         await registrar(q, `${p.acao === "aprovar" ? "aprovou" : "cancelou"} a conta ${t.descricao}`);
         return ok({ id: t.id });
@@ -140,12 +134,15 @@ export async function POST(req: Request) {
         if (!q.acesso.veTudo) return semPermissao();
         const t = l.titulos.find((x) => x.id === p.id);
         if (!t) return recusa(404, "Conta não encontrada");
+        if (esperamComissao(l.titulos).has(t.id)) return recusa(409, ESPERA);
         const e = baixar(
           t,
           { contaId: p.contaId, data: p.data, juros: p.juros, multa: p.multa, desconto: p.desconto, por: q.nome, chave: `tela:${p.pedido}` },
           l.contas,
           l.fechadoAte,
         );
+        // antes da baixa: se cair no meio, o repasse segue travado e o pedido pode ser refeito
+        if (ehComissao(t)) await vencerRepasses(t.id, p.data);
         const id = await lancar(e);
         await registrar(q, `${t.lado === "pagar" ? "pagou" : "recebeu"} a conta ${t.descricao}`);
         return ok({ id });
@@ -187,9 +184,26 @@ export async function POST(req: Request) {
         if (!e) return recusa(404, "Lançamento não encontrado");
         if (l.eventos.some((x) => x.estorna === e.id)) return recusa(409, "Este lançamento já foi estornado");
         if (classificacoes(l.eventos).get(e.id)) return recusa(409, "Desfaça a classificação deste movimento antes de estornar");
+        if (e.tipo === "baixa" && e.tituloId && repassesDa(e.tituloId, l.titulos).some((t) => t.situacao === "quitado"))
+          return recusa(409, "O repasse desta comissão já foi pago. Estorne o repasse antes");
         const id = await lancar(estornar(e, { data: hoje(), por: q.nome, chave: `estorno:${e.id}` }, l.contas, l.fechadoAte));
         await registrar(q, `estornou ${e.descricao || "um lançamento"}`);
         return ok({ id });
+      }
+      case "comissao": {
+        if (!q.vendeLancamento) return semPermissao();
+        const r = await lancarComissao(p.reservaId, p.vezes, p.primeiro, l.titulos, q.nome);
+        if ("erro" in r) return recusa(r.status, r.erro);
+        await registrar(q, `lançou a comissão da ${r.texto}, em ${p.vezes === 1 ? "1 parcela" : `${p.vezes} parcelas`}`);
+        return ok({ total: r.total });
+      }
+      case "cancelarComissao": {
+        if (!q.vendeLancamento || !q.aprova("vendas")) return semPermissao();
+        const abertas = l.titulos.filter((t) => ehComissao(t) && t.origem?.id === p.reservaId && t.situacao === "aberto");
+        const n = abertas.length ? await cancelarComissoes(abertas.map((t) => t.id)) : 0;
+        if (!n) return recusa(409, "Não há comissão a receber desta reserva");
+        await registrar(q, `cancelou ${abertas[0].descricao}${n > 1 ? ` e mais ${n - 1}` : ""}`);
+        return ok({ canceladas: n });
       }
       case "compromisso": {
         if (!q.aprova(p.area)) return semPermissao();

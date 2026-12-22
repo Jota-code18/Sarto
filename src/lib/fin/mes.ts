@@ -89,11 +89,11 @@ export interface Vencimentos {
   totais: { pagar: number; receber: number; atrasadoPagar: number; atrasadoReceber: number };
 }
 
-/** O que vence no mês e o que ficou para trás. Nada de mês futuro aparece aqui. */
-export function venceNoMes(titulos: Titulo[], mes: string): Vencimentos {
+/** O que vence no mês e o que ficou para trás. Nada de mês futuro aparece aqui. O que espera outro título não está atrasado. */
+export function venceNoMes(titulos: Titulo[], mes: string, espera: ReadonlySet<string> = new Set()): Vencimentos {
   const abertos = titulos.filter((t) => t.situacao === "aberto").sort((a, b) => a.vencimento.localeCompare(b.vencimento));
   const doMes = abertos.filter((t) => t.vencimento.slice(0, 7) === mes);
-  const atrasados = abertos.filter((t) => t.vencimento < primeiroDia(mes));
+  const atrasados = abertos.filter((t) => t.vencimento < primeiroDia(mes) && !espera.has(t.id));
   const total = (ts: Titulo[]) => ts.reduce((a, t) => a + t.valor, 0);
   const pagar = doMes.filter((t) => t.lado === "pagar");
   const receber = doMes.filter((t) => t.lado === "receber");

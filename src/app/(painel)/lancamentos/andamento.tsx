@@ -1,8 +1,8 @@
 "use client";
-import { CircleCheck, RotateCcw, UserRoundCheck, X } from "lucide-react";
-import { useState } from "react";
+import { CircleCheck, FileSignature, RotateCcw, UserRoundCheck, X } from "lucide-react";
+import { useId, useState } from "react";
 import { Anexar, Botao, Confirmar, Copiar, Escolha, Selo, type Tom } from "@/componentes/ui";
-import { agora, brHora } from "@/lib/datas";
+import { agora, br, brHora, hoje } from "@/lib/datas";
 import {
   bloqueadaAte,
   bloquear,
@@ -24,23 +24,33 @@ import {
 import { acao, useSarto } from "@/lib/store";
 import type { Anexo, Empreendimento, ReservaLancamento } from "@/lib/tipos";
 
-export const TOM_RESERVA: Record<SituacaoReserva, Tom> = { fila: "neutro", bloqueada: "alerta", vencida: "erro", confirmada: "ok", paga: "ok", encerrada: "neutro" };
+export const TOM_RESERVA: Record<SituacaoReserva, Tom> = {
+  fila: "neutro",
+  bloqueada: "alerta",
+  vencida: "erro",
+  confirmada: "ok",
+  paga: "ok",
+  promessa: "forte",
+  encerrada: "neutro",
+};
 
 /** Grava a reserva e, sem o site da incorporadora, acerta a unidade no espelho */
 export function gravarReserva(e: Empreendimento, nova: ReservaLancamento | null, antes: ReservaLancamento | undefined) {
   if (nova) acao().salvar("reservas", nova);
-  const marcado = manualAposReserva(e, ocupa(nova ?? undefined), ocupa(antes));
+  const marcado = manualAposReserva(e, ocupa(nova ?? undefined), ocupa(antes), { nova: !!nova?.promessaEm, antes: !!antes?.promessaEm });
   if (marcado !== e) acao().salvar("empreendimentos", marcado);
 }
 
 /**
- * O andamento de uma reserva já salva: bloqueio, confirmação, fila e fim. Cada botão grava na hora, separado
+ * O andamento de uma reserva já salva: bloqueio, confirmação, promessa, fila e fim. Cada botão grava na hora, separado
  * do que estiver sendo digitado na ficha.
  */
 export function Andamento({ e, r, instante }: { e: Empreendimento; r: ReservaLancamento; instante: string }) {
   const todas = useSarto().dados.reservas;
   const [saindo, setSaindo] = useState(false);
   const [motivo, setMotivo] = useState<string>(MOTIVOS_FIM[0]);
+  const [assinada, setAssinada] = useState(hoje);
+  const idAssinada = useId();
   const s = situacaoReserva(r, instante);
   const dona = donaDa(r, todas);
   const fila = filaDa(e.id, r.unidade, todas);
@@ -61,6 +71,10 @@ export function Andamento({ e, r, instante }: { e: Empreendimento; r: ReservaLan
       {s === "fila" ? "Sair da fila" : "Encerrar"}
     </Botao>
   );
+  const assinar = () => {
+    if (!assinada || assinada < r.criadoEm || assinada > hoje()) return acao().avisar("Confira o dia da assinatura: entre a reserva e hoje.", "erro");
+    mudar({ ...r, promessaEm: assinada }, `Promessa da unidade ${r.unidade} assinada.`);
+  };
   const feitaPor = (f?: { em: string; por: string }) => (f ? `${brHora(f.em)}, por ${f.por}` : "");
 
   return (
@@ -72,6 +86,7 @@ export function Andamento({ e, r, instante }: { e: Empreendimento; r: ReservaLan
           {s === "vencida" && `O bloqueio venceu em ${brHora(bloqueadaAte(r))} sem a confirmação da incorporadora.`}
           {s === "confirmada" && `Confirmada em ${feitaPor(r.confirmada)}. Falta o comprovante do pagamento.`}
           {s === "paga" && `Confirmada em ${feitaPor(r.confirmada)}. Comprovante anexado.`}
+          {s === "promessa" && `Promessa de compra e venda assinada em ${br(r.promessaEm)}.`}
           {s === "fila" &&
             `${fila.findIndex((x) => x.id === r.id) + 1}º na fila da unidade ${r.unidade}, desde ${brHora(r.filaEm ?? "")}. ${dona ? `A reserva é de ${dona.cliente}.` : "A Sarto não tem reserva nela."}`}
           {s === "encerrada" && `${r.encerrada?.motivo}, em ${feitaPor(r.encerrada)}.`}
@@ -89,6 +104,11 @@ export function Andamento({ e, r, instante }: { e: Empreendimento; r: ReservaLan
             Desfazer a confirmação
           </Botao>
         )}
+        {s === "promessa" && !r.comissaoEm && (
+          <Botao tom="texto" icone={RotateCcw} onClick={() => mudar({ ...r, promessaEm: undefined }, "Promessa desfeita.")}>
+            Desfazer a promessa
+          </Botao>
+        )}
         {s === "fila" && !dona && (
           <Botao tom="cheio" icone={UserRoundCheck} onClick={() => mudar(bloquear(r, e, agora()), `Unidade ${r.unidade} bloqueada para ${r.cliente} por 24 h.`)}>
             Passar para a reserva
@@ -102,6 +122,19 @@ export function Andamento({ e, r, instante }: { e: Empreendimento; r: ReservaLan
           sair
         )}
       </div>
+      {(s === "confirmada" || s === "paga") && (
+        <div className="mt-3 flex flex-wrap items-end gap-2 border-t border-linha pt-3">
+          <div>
+            <label htmlFor={idAssinada} className="mb-1 block text-[12px] font-medium">
+              Promessa assinada em
+            </label>
+            <input id={idAssinada} type="date" className="campo" min={r.criadoEm} max={hoje()} value={assinada} onChange={(x) => setAssinada(x.target.value)} />
+          </div>
+          <Botao icone={FileSignature} onClick={assinar}>
+            Marcar promessa assinada
+          </Botao>
+        </div>
+      )}
 
       <Confirmar
         aberta={saindo}
@@ -111,7 +144,7 @@ export function Andamento({ e, r, instante }: { e: Empreendimento; r: ReservaLan
             <p>
               {s === "fila"
                 ? `${r.cliente} deixa de esperar a unidade ${r.unidade}.`
-                : `A unidade ${r.unidade} fica solta${fila.length ? ` e ${fila[0].cliente} passa a ser o próximo` : ""}. Os dados do cliente ficam no histórico.`}
+                : `A unidade ${r.unidade} fica solta${fila.length ? ` e ${fila[0].cliente} passa a ser o próximo` : ""}. Os dados do cliente ficam no histórico.${r.comissaoEm ? " A comissão que falta receber continua no financeiro até ser cancelada." : ""}`}
             </p>
             <Escolha rotulo="Motivo" valor={motivo} onMuda={setMotivo} opcoes={MOTIVOS_FIM.map((m) => ({ id: m as string, nome: m }))} />
           </div>

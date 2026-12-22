@@ -1,4 +1,5 @@
 import { maisDias } from "../datas";
+import { MAX_VEZES } from "./comissao";
 import { ehFrequencia } from "../recorrencia";
 import type { Frequencia } from "../tipos";
 import { AREAS, type Area } from "./tipos";
@@ -11,6 +12,7 @@ import { AREAS, type Area } from "./tipos";
 
 const TETO = 1_000_000_000_00; // R$ 1 bilhão em centavos: acima disso é erro de digitação
 const ID = /^[A-Za-z0-9_.:-]{1,80}$/;
+const RESERVA = /^[A-Za-z0-9_-]{1,40}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MES = /^\d{4}-(0[1-9]|1[0-2])$/;
 const MAX_CLASSIFICAR = 100;
@@ -32,6 +34,8 @@ type Pedido =
   | { acao: "aprovar" | "cancelar"; id: string }
   | { acao: "pagar"; id: string; contaId: string; data: string; juros: number; multa: number; desconto: number; pedido: string }
   | { acao: "estornar"; eventoId: string }
+  | { acao: "comissao"; reservaId: string; vezes: number; primeiro: string }
+  | { acao: "cancelarComissao"; reservaId: string }
   | { acao: "classificar"; eventos: string[]; contaId: string; area: Area; descricao?: string; pedido: string }
   | { acao: "transferir"; de: string; para: string; valor: number; data: string; pedido: string; descricao?: string }
   | {
@@ -144,6 +148,17 @@ export function lerPedido(x: unknown): Lido {
     }
     case "estornar":
       return typeof x.eventoId === "string" && UUID.test(x.eventoId) ? { acao: "estornar", eventoId: x.eventoId } : { erro: "Pedido inválido" };
+    case "comissao": {
+      // valor, percentuais e nomes saem do banco: o navegador só diz qual é a reserva, em quantas vezes e desde quando
+      const vezes = Number.isInteger(x.vezes) && (x.vezes as number) >= 1 && (x.vezes as number) <= MAX_VEZES ? (x.vezes as number) : null;
+      const primeiro = dia(x.primeiro);
+      if (typeof x.reservaId !== "string" || !RESERVA.test(x.reservaId)) return { erro: "Pedido inválido" };
+      if (!vezes) return { erro: `Número de parcelas entre 1 e ${MAX_VEZES}` };
+      if (!primeiro) return { erro: "Data do primeiro recebimento inválida" };
+      return { acao: "comissao", reservaId: x.reservaId, vezes, primeiro };
+    }
+    case "cancelarComissao":
+      return typeof x.reservaId === "string" && RESERVA.test(x.reservaId) ? { acao: "cancelarComissao", reservaId: x.reservaId } : { erro: "Pedido inválido" };
     case "compromisso": {
       const l = lado(x.lado);
       const descricao = texto(x.descricao, 200);

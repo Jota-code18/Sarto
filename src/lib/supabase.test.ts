@@ -2,9 +2,12 @@ import { readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 import { beforeAll, describe, expect, it } from "vitest";
 import { areasVisiveis } from "./fin/acesso";
+import { titulosDaComissao } from "./fin/comissao";
+import { PLANO } from "./fin/plano";
 import { PERMISSOES } from "./permissao";
 import { COLECOES_BANCO } from "./sincronia";
 import { podeVer } from "./telas";
+import type { Empreendimento, ReservaLancamento } from "./tipos";
 
 /** A migração real num Postgres embutido: as políticas são testadas, não lidas */
 const db = new PGlite();
@@ -72,6 +75,7 @@ beforeAll(async () => {
     "0020_empreendimentos.sql",
     "0021_reservas_lancamentos.sql",
     "0022_modelos_comercial.sql",
+    "0023_comissao_lancamento.sql",
   ])
     await db.exec(readFileSync(`supabase/migrations/${m}`, "utf8"));
   for (const id of [SOCIO, LOCACAO, CORRETOR, INATIVO, SEM_CONVITE]) await db.exec(`insert into auth.users values ('${id}')`);
@@ -538,5 +542,55 @@ describe("livro do financeiro (0018)", () => {
     expect(await gravar({ ...vez, id: "outro-id" })).toEqual([{ id: null }]);
     expect(await servidor("select count(*)::int as n from public.fin_titulos where compromisso_id = 'cp1'")).toEqual([{ n: 1 }]);
     await expect(como(SOCIO, `select public.fin_gravar_titulo('${JSON.stringify({ ...t, id: "nt3" })}'::jsonb)`)).rejects.toThrow(/permission denied/);
+  });
+  it("a comissão do lançamento entra inteira, uma vez só, e o cancelamento leva só o que falta receber (0023)", async () => {
+    const venda = {
+      reserva: { id: "rc1", unidade: "702", colunas: ["Valor final"], valores: [200000] } as unknown as ReservaLancamento,
+      empreendimento: { id: "e1", nome: "Torre Teste", incorporadora: "Construtora Teste" } as unknown as Empreendimento,
+      corretor: { id: "c1", nome: "Corretora Teste" },
+    };
+    const titulos = titulosDaComissao(venda, 3, "2027-01-10", []).map((t) => ({ ...t, por: "S" }));
+    const gravar = (ts: unknown[]) => servidor<{ n: number }>(`select public.fin_gravar_titulos('${JSON.stringify(ts)}'::jsonb) as n`);
+    const ver = () =>
+      servidor<{ id: string; situacao: string }>("select id, situacao from public.fin_titulos where id like 'com:rc1:%' order by id").then((l) =>
+        l.map((x) => `${x.id.slice(8)} ${x.situacao}`),
+      );
+    // as contas do plano que a comissão usa
+    for (const c of PLANO.filter((x) => titulos.some((t) => t.partes[0].contaId === x.id)))
+      await servidor(
+        `insert into public.fin_contas (id, nome, natureza, grupo, tipo) values ('${c.id}', '${c.nome.replace(/'/g, "")}', '${c.natureza}', '${c.grupo}', '${c.tipo}') on conflict do nothing`,
+      );
+    // um título quebrado no fim do pacote: nada entra
+    await expect(gravar([...titulos.slice(0, 8), { ...titulos[8], area: "outra" }])).rejects.toThrow();
+    expect(await ver()).toEqual([]);
+    expect(await gravar(titulos)).toEqual([{ n: 9 }]);
+    // o mesmo pedido de novo, ou outro com mais parcelas ao mesmo tempo: o banco recusa inteiro
+    await expect(gravar(titulos)).rejects.toThrow(/já existe/);
+    await expect(gravar(titulosDaComissao(venda, 5, "2027-01-10", []).reverse())).rejects.toThrow(/já existe/);
+    expect(await ver()).toHaveLength(9);
+    expect(await servidor("select origem_tipo, origem_id from public.fin_titulos where id = 'com:rc1:1:2:gestor'")).toEqual([
+      { origem_tipo: "comissao", origem_id: "com:rc1:1:2" },
+    ]);
+
+    // a 1ª entrou: cancelar tudo deixa ela e os repasses dela
+    await servidor("update public.fin_titulos set situacao = 'quitado' where id = 'com:rc1:1:1'");
+    const cancelar = (ids: string[]) => servidor<{ n: number }>(`select public.fin_cancelar_comissao(array[${ids.map((i) => `'${i}'`).join(",")}]) as n`);
+    // repasse ou conta comum não saem por aqui
+    expect(await cancelar(["com:rc1:1:2:corretor"])).toEqual([{ n: 0 }]);
+    expect(await cancelar(["com:rc1:1:1", "com:rc1:1:2", "com:rc1:1:3"])).toEqual([{ n: 2 }]);
+    expect(await ver()).toEqual([
+      "1:1 quitado",
+      "1:1:corretor aberto",
+      "1:1:gestor aberto",
+      "1:2 cancelado",
+      "1:2:corretor cancelado",
+      "1:2:gestor cancelado",
+      "1:3 cancelado",
+      "1:3:corretor cancelado",
+      "1:3:gestor cancelado",
+    ]);
+    // só o servidor chama
+    await expect(como(SOCIO, "select public.fin_cancelar_comissao(array['com:rc1:1:1'])")).rejects.toThrow(/permission denied/);
+    await expect(como(SOCIO, "select public.fin_gravar_titulos('[]'::jsonb)")).rejects.toThrow(/permission denied/);
   });
 });

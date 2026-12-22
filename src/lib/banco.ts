@@ -1,4 +1,5 @@
 import { type AtividadeNova, type Atividade, type Mudancas, type Op, type Registro, ultimaVersao } from "./sincronia";
+import { ORIGENS_COMISSAO } from "./fin/comissao";
 import * as linha from "./fin/linhas";
 import type { Livro } from "./fin/painel";
 import type { Compromisso, Conta, Evento, Titulo } from "./fin/tipos";
@@ -154,12 +155,16 @@ async function lerTodas<T>(caminho: string): Promise<T[]> {
   }
 }
 
+const TITULOS =
+  "/rest/v1/fin_titulos?select=id,lado,descricao,area,quem_id,quem_nome,valor,vencimento,competencia,situacao,compromisso_id,vez,aprovado_em,aprovado_por,documento,obs,origem_tipo,origem_id,fin_titulo_partes(conta_id,valor)&order=id";
+
+/** Só os títulos das comissões dos lançamentos e os repasses delas */
+export const lerComissoes = async (): Promise<Titulo[]> => (await lerTodas<linha.LinhaTitulo>(`${TITULOS}&origem_tipo=in.(${ORIGENS_COMISSAO.join(",")})`)).map(linha.titulo);
+
 export async function lerLivro(): Promise<Livro> {
   const [contas, titulos, eventos, compromissos, fechamento] = await Promise.all([
     lerTodas<linha.LinhaConta>("/rest/v1/fin_contas?select=id,nome,natureza,grupo,tipo,pai,codigo_contabil,ativa&order=id"),
-    lerTodas<linha.LinhaTitulo>(
-      "/rest/v1/fin_titulos?select=id,lado,descricao,area,quem_id,quem_nome,valor,vencimento,competencia,situacao,compromisso_id,vez,aprovado_em,aprovado_por,documento,obs,fin_titulo_partes(conta_id,valor)&order=id",
-    ),
+    lerTodas<linha.LinhaTitulo>(TITULOS),
     lerTodas<linha.LinhaEvento>("/rest/v1/fin_eventos?select=id,tipo,data,competencia,referente,descricao,area,titulo_id,estorna,chave,por,fin_partidas(conta_id,valor)&order=id"),
     lerTodas<linha.LinhaCompromisso>("/rest/v1/fin_compromissos?select=*&order=id"),
     pedir("/rest/v1/fin_fechamento?select=ate").then((r) => r.json() as Promise<{ ate: string }[]>),
@@ -185,6 +190,18 @@ export async function garantirContas(contas: Conta[]) {
 
 /** Devolve o id gravado, ou null quando a vez do compromisso já era um título */
 export const gravarTitulo = (t: Titulo, por: string) => rpc<string | null>("fin_gravar_titulo", { p_titulo: { ...t, por } });
+/** Todos ou nenhum: a comissão de uma reserva, com os repasses. Id repetido faz o banco recusar o pacote inteiro */
+export const gravarTitulos = (ts: Titulo[], por: string) => rpc<number>("fin_gravar_titulos", { p_titulos: ts.map((t) => ({ ...t, por })) });
+/** Cancela as comissões em aberto e os repasses que esperavam por elas; devolve quantas saíram */
+export const cancelarComissoes = (ids: string[]) => rpc<number>("fin_cancelar_comissao", { p_receber: ids });
+/** O repasse vence no dia em que a comissão entrou, antes ou depois do previsto */
+export async function vencerRepasses(receberId: string, dia: string) {
+  await pedir(`/rest/v1/fin_titulos?origem_tipo=eq.comissao&origem_id=eq.${encodeURIComponent(receberId)}&situacao=eq.aberto`, {
+    method: "PATCH",
+    headers: { ...json, Prefer: "return=minimal" },
+    body: JSON.stringify({ vencimento: dia }),
+  });
+}
 export const lancar = (e: Evento) => rpc<string>("fin_lancar", { p_evento: e });
 
 export async function gravarCompromisso(c: Compromisso, por: string) {

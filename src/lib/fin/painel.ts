@@ -1,4 +1,5 @@
 import { competencia, type Dia, maisComp, maisDias } from "../datas";
+import { esperamComissao } from "./comissao";
 import { titulosAGerar } from "./compromissos";
 import { type Caixa, entrouSaiu, type MesPrevisto, previsao, type Resultado, resultadoDoMes, saldos, type Vencimentos, venceNoMes } from "./mes";
 import { type Classificacao, classificacoes } from "./lancamentos";
@@ -47,6 +48,8 @@ export interface PainelMes extends Acesso {
   bancos: Banco[];
   caixa: Caixa | null;
   vence: Vencimentos;
+  /** repasses de comissão que ainda esperam a parte da incorporadora entrar: não se aprova nem paga */
+  espera: string[];
   resultado: Resultado;
   previsao: MesPrevisto[] | null;
   compromissos: Compromisso[];
@@ -80,6 +83,7 @@ export function montarMes(l: Livro, mes: string, hoje: Dia, a: Acesso): PainelMe
   const bancos = a.veTudo ? ativas.filter((c) => DINHEIRO.includes(c.tipo)).map((c) => ({ id: c.id, nome: c.nome, tipo: c.tipo, saldo: saldoHoje.get(c.id) ?? 0 })) : [];
   const situacao = a.veTudo ? classificacoes(l.eventos) : new Map<string, Classificacao | null>();
   const caixa = a.veTudo ? entrouSaiu(l.eventos, l.contas, mes) : null;
+  const espera = esperamComissao(titulos);
   const doCaixa = new Set(caixa?.linhas.map((x) => x.eventoId));
   const emCaixa = bancos.filter((b) => ehBanco(b)).reduce((s, b) => s + b.saldo, 0);
   return {
@@ -90,7 +94,8 @@ export function montarMes(l: Livro, mes: string, hoje: Dia, a: Acesso): PainelMe
     categorias,
     bancos,
     caixa,
-    vence: venceNoMes(titulos, mes),
+    vence: venceNoMes(titulos, mes, espera),
+    espera: [...espera],
     resultado: resultadoDoMes(eventos, titulos, l.contas, mes, l.fechadoAte),
     previsao: a.veTudo ? previsao(l.compromissos, l.titulos, emCaixa, competencia(hoje), MESES_PREVISTOS) : null,
     compromissos,

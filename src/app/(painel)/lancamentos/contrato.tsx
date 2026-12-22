@@ -60,7 +60,7 @@ export function ContratoDaReserva({ e, r, instante, naoSalva }: { e: Empreendime
   const s = situacaoContrato(minuta, envios);
   const daReserva = situacaoReserva(r, instante);
   const ativa = daReserva === "confirmada" || daReserva === "paga";
-  if (!minuta && !envios.length && daReserva === "encerrada") return null;
+  if (!minuta && !envios.length && (daReserva === "encerrada" || daReserva === "promessa")) return null;
 
   const falta = faltaNoContrato(r, e);
   const mudou = minuta ? mudouDepois(minuta, r, e, modelo, hoje()).map(nomeCampo) : [];

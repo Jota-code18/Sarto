@@ -185,6 +185,8 @@ describe("linhas do banco", () => {
         aprovado_por: null,
         documento: null,
         obs: null,
+        origem_tipo: null,
+        origem_id: null,
         fin_titulo_partes: [{ conta_id: "sistemas", valor: 12345 }],
       }),
     ).toEqual({
