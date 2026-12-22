@@ -19,6 +19,7 @@ import {
   SITUACAO_CONTRATO,
   type SituacaoContrato,
   situacaoContrato,
+  vencimentoPassou,
 } from "@/lib/contratoReserva";
 import { agora, brHora, hoje } from "@/lib/datas";
 import { novoId } from "@/lib/formato";
@@ -64,6 +65,7 @@ export function ContratoDaReserva({ e, r, instante, naoSalva }: { e: Empreendime
   const falta = faltaNoContrato(r, e);
   const mudou = minuta ? mudouDepois(minuta, r, e, modelo, hoje()).map(nomeCampo) : [];
   const noClicksign = s === "enviado" || s === "assinado";
+  const venceu = !!minuta && s === "liberada" && vencimentoPassou(minuta, modelo, hoje());
   const impede = impedeAssinatura({ reserva: r, empreendimento: e, minuta, modelo, envios, agora: instante, hoje: hoje() });
 
   const gerar = () => {
@@ -145,11 +147,14 @@ export function ContratoDaReserva({ e, r, instante, naoSalva }: { e: Empreendime
                 : `A ficha mudou depois do contrato: ${lista(mudou)}. Atualize e mande para a Gabi de novo.`}
             </Nota>
           )}
+          {venceu && !mudou.length && (
+            <Nota tom="alerta">O vencimento da reserva escrito no contrato, {minuta.campos.reserva_vencimento}, já passou. Atualize as datas e mande para a Gabi de novo.</Nota>
+          )}
           <div className="flex flex-wrap gap-2">
             <Link className={estiloBotao()} href={`/minutas?m=${minuta.id}`}>
               <FileText size={16} aria-hidden /> Abrir o contrato
             </Link>
-            {mudou.length > 0 && !noClicksign && (
+            {(mudou.length > 0 || venceu) && !noClicksign && (
               <Botao tom="cheio" icone={RefreshCw} onClick={() => (editadaAMao(minuta) ? setRefaz(true) : atualizar())}>
                 Atualizar o contrato
               </Botao>

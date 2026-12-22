@@ -1,7 +1,7 @@
 import type { Assinante } from "./assinaturas";
 import { br, type Dia, maisDias, porExtenso } from "./datas";
 import { arred, brl, mascaraDoc, mascaraTel, num, soDigitos, valorExtenso } from "./formato";
-import { camposDe } from "./juridico";
+import { camposDe, preencher } from "./juridico";
 import { situacaoReserva, valorFinal, valoresDaTabela } from "./reservas";
 import type { Assinatura, Empreendimento, Minuta, Modelo, PapelAssinante, ReservaLancamento, Signatario } from "./tipos";
 
@@ -163,17 +163,17 @@ export function camposDaReserva(r: ReservaLancamento, e: Empreendimento, hoje: D
     ...comExtenso("preco", preco),
     preco_composicao: composicao(r, e),
     ...comExtenso("reserva_valor", reserva, "reserva_extenso"),
-    reserva_vencimento: br(maisDias(hoje, 1)),
     ...comExtenso("entrada", entrada),
     ...comExtenso("entrada_saldo", saldoEntrada),
     entrada_parcelas: saldoEntrada ? (vezes === 1 ? "parcela única" : parcelas(cent(saldoEntrada), vezes, 1, ["parcela", "parcelas"])) : "",
     ...comExtenso("saldo_preco", entrada ? arred(preco - entrada) : 0),
     condicoes_pagamento: condicoesDaReserva(r),
-    data_extenso: porExtenso(hoje),
+    ...datasDe(hoje),
   };
 }
-/** Datas do dia em que o contrato foi gerado: mudam sozinhas e não contam como mudança na ficha */
-const DATAS = ["reserva_vencimento", "data_extenso"];
+/** Datas do contrato: mudam sozinhas e não contam como mudança na ficha. A reserva vence no dia seguinte */
+const datasDe = (hoje: Dia): Record<string, string> => ({ reserva_vencimento: br(maisDias(hoje, 1)), data_extenso: porExtenso(hoje) });
+const DATAS = Object.keys(datasDe("2026-01-01"));
 
 /** O que falta para o contrato sair completo: do cliente e do cadastro do lançamento */
 export function faltaNoContrato(r: ReservaLancamento, e: Empreendimento): { cliente: string[]; lancamento: string[] } {
@@ -246,6 +246,22 @@ export function atualizarMinuta(m: Minuta, r: ReservaLancamento, e: Empreendimen
   return { ...m, titulo: `Contrato de reserva: unidade ${r.unidade}, ${e.nome}`, base, campos, texto: "", status: "rascunho", revisao: undefined };
 }
 
+/** Na liberação, as datas passam a ser as do dia: entre gerar e liberar podem passar dias. Data escrita à mão fica */
+export function datasDaLiberacao(m: Minuta, hoje: Dia): Pick<Minuta, "base" | "campos"> {
+  const base = { ...m.base };
+  const campos = { ...m.campos };
+  for (const [k, v] of Object.entries(datasDe(hoje))) {
+    if (campos[k] === base[k]) campos[k] = v;
+    base[k] = v;
+  }
+  return { base, campos };
+}
+/** O contrato diz um vencimento que já passou. Texto escrito à mão não dá para conferir: vale o que a Gabi revisou */
+export function vencimentoPassou(m: Minuta, modelo: Modelo | undefined, hoje: Dia): boolean {
+  const d = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(m.campos.reserva_vencimento ?? "");
+  return !!d && !!modelo && camposDe(modelo.corpo).includes("reserva_vencimento") && m.texto === preencher(modelo.corpo, m.campos) && `${d[3]}-${d[2]}-${d[1]}` < hoje;
+}
+
 /* ---------- assinatura ---------- */
 
 /** Quem assina o contrato de reserva: o cliente, a incorporadora e a Sarto, em ciência */
@@ -303,6 +319,7 @@ export function impedeAssinatura(x: {
   if (x.envios.some((a) => a.status === "enviado")) return "Este contrato já está no ClickSign, à espera das assinaturas.";
   if (x.minuta?.status !== "liberada") return "O contrato vai para assinatura depois que a Gabi liberar.";
   if (mudouDepois(x.minuta, x.reserva, x.empreendimento, x.modelo, x.hoje).length) return "A ficha mudou depois do contrato. Atualize o contrato e mande para a Gabi de novo.";
+  if (vencimentoPassou(x.minuta, x.modelo, x.hoje)) return "O vencimento da reserva escrito no contrato já passou. Atualize o contrato e mande para a Gabi de novo.";
   return null;
 }
 

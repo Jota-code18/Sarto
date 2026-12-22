@@ -7,7 +7,7 @@ import { usePosso } from "@/componentes/ficha";
 import { Abas, Botao, Busca, Cabecalho, Confirmar, cx, estiloBotao, Fita, Gaveta, Nota, Selo, type Tom, Vazio } from "@/componentes/ui";
 import { useParam } from "@/componentes/uso";
 import { conferir, guardar, pegar } from "@/lib/arquivos";
-import { camposDaReserva } from "@/lib/contratoReserva";
+import { camposDaReserva, datasDaLiberacao } from "@/lib/contratoReserva";
 import { agora, brHora, hoje } from "@/lib/datas";
 import { docxDeTexto, preencherDocx, textoDoDocx } from "@/lib/docx";
 import { baixarArquivo, novoId } from "@/lib/formato";
@@ -135,7 +135,8 @@ function EditarMinuta({ m, onFecha }: { m: Minuta; onFecha: () => void }) {
                   }
                   onClick={() => {
                     const r = feito();
-                    gravar({ ...f, status: "liberada", revisao: r, texto });
+                    const n = f.reservaId ? { ...f, ...datasDaLiberacao(f, hoje()) } : f;
+                    gravar({ ...n, status: "liberada", revisao: r, texto: manual ? texto : preencher(corpo, n.campos) });
                     setManual(true);
                     if (f.vendaId) {
                       const v = dados.vendas.find((x) => x.id === f.vendaId);

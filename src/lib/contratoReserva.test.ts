@@ -5,6 +5,7 @@ import {
   atualizarMinuta,
   camposDaReserva,
   condicoesDaReserva,
+  datasDaLiberacao,
   ehDeReserva,
   entradaDa,
   enviosDaReserva,
@@ -15,6 +16,7 @@ import {
   novaMinutaDaReserva,
   pendenciasDosContratos,
   situacaoContrato,
+  vencimentoPassou,
 } from "./contratoReserva";
 import { docxDeTexto, preencherDocx, textoDoDocx } from "./docx";
 import { liberaSemRevisao, preencher, usaWordDoModelo } from "./juridico";
@@ -256,6 +258,35 @@ describe("a minuta da reserva", () => {
     // vencimento escrito à mão fica
     const comData = { ...m, campos: { ...m.campos, reserva_vencimento: "05/01/2027" } };
     expect(atualizarMinuta(comData, reserva(), emp(), "2026-12-28").campos.reserva_vencimento).toBe("05/01/2027");
+  });
+});
+
+describe("datas do contrato", () => {
+  it("na liberação valem as do dia, e a data escrita à mão fica", () => {
+    const m = minuta();
+    const n = { ...m, ...datasDaLiberacao(m, "2026-12-23") };
+    expect(n.campos.reserva_vencimento).toBe("24/12/2026");
+    expect(n.campos.data_extenso).toContain("23 de dezembro de 2026");
+    expect(n.campos.preco).toBe(m.campos.preco);
+    // refeito depois, a data segue sendo a do dia
+    expect(atualizarMinuta(n, reserva(), emp(), "2026-12-28").campos.reserva_vencimento).toBe("29/12/2026");
+    const aMao = { ...m, campos: { ...m.campos, reserva_vencimento: "05/01/2027" } };
+    expect(datasDaLiberacao(aMao, "2026-12-23").campos.reserva_vencimento).toBe("05/01/2027");
+  });
+  it("vencimento passado não vai para assinatura; no próprio dia, vai", () => {
+    const m = liberada();
+    const envia = (hoje: string, x: Minuta = m) => impedeAssinatura({ reserva: paga(), empreendimento: emp(), minuta: x, modelo, envios: [], agora: AGORA, hoje });
+    expect(m.campos.reserva_vencimento).toBe("21/12/2026");
+    expect(envia("2026-12-21")).toBeNull();
+    expect(envia("2026-12-22")).toContain("já passou");
+    // texto ajustado na revisão: vale o que a Gabi escreveu
+    expect(vencimentoPassou({ ...m, texto: "Vence cinco dias depois da assinatura" }, modelo, "2027-01-10")).toBe(false);
+    // modelo sem a data, sem modelo ou campo que não é data: nada a conferir
+    const semData = { ...modelo, corpo: "{{proponente_nome}}" };
+    expect(vencimentoPassou({ ...m, texto: preencher(semData.corpo, m.campos) }, semData, "2027-01-10")).toBe(false);
+    expect(vencimentoPassou(m, undefined, "2027-01-10")).toBe(false);
+    const livre = { ...m, campos: { ...m.campos, reserva_vencimento: "no dia da assinatura" } };
+    expect(vencimentoPassou({ ...livre, texto: preencher(modelo.corpo, livre.campos) }, modelo, "2027-01-10")).toBe(false);
   });
 });
 
