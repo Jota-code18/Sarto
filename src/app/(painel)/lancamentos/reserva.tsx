@@ -12,28 +12,53 @@ import { avisosDaReserva, colunaDaOpcao, comValores, donaDa, faltaNaReserva, fil
 import { acao, useSarto } from "@/lib/store";
 import type { Empreendimento, ReservaLancamento } from "@/lib/tipos";
 import { Andamento, DocumentosDaReserva, gravarReserva } from "./andamento";
+import { ContratoDaReserva } from "./contrato";
 
 const dinheiro = (v: number) => brl(v, !Number.isInteger(v));
+
+const CIVIL = ["solteiro(a)", "casado(a)", "divorciado(a)", "viúvo(a)", "em união estável"];
 
 /** O que se digita na ficha; situação, documentos e valores ficam fora, para gravar um não mexer no outro */
 type Ficha = Pick<
   ReservaLancamento,
-  "id" | "empreendimento" | "unidade" | "cliente" | "cpf" | "telefone" | "email" | "profissao" | "conta" | "vaga" | "opcao" | "obs" | "criadoEm"
+  | "id"
+  | "empreendimento"
+  | "unidade"
+  | "cliente"
+  | "cpf"
+  | "rg"
+  | "nacionalidade"
+  | "estadoCivil"
+  | "profissao"
+  | "telefone"
+  | "email"
+  | "endereco"
+  | "conta"
+  | "vaga"
+  | "opcao"
+  | "entradaVezes"
+  | "obs"
+  | "criadoEm"
 >;
-const fichaDe = ({ id, empreendimento, unidade, cliente, cpf, telefone, email, profissao, conta, vaga, opcao, obs, criadoEm }: ReservaLancamento): Ficha => ({
-  id,
-  empreendimento,
-  unidade,
-  cliente,
-  cpf,
-  telefone,
-  email,
-  profissao,
-  conta,
-  vaga,
-  opcao,
-  obs,
-  criadoEm,
+const fichaDe = (r: ReservaLancamento): Ficha => ({
+  id: r.id,
+  empreendimento: r.empreendimento,
+  unidade: r.unidade,
+  cliente: r.cliente,
+  cpf: r.cpf,
+  rg: r.rg,
+  nacionalidade: r.nacionalidade,
+  estadoCivil: r.estadoCivil,
+  profissao: r.profissao,
+  telefone: r.telefone,
+  email: r.email,
+  endereco: r.endereco,
+  conta: r.conta,
+  vaga: r.vaga,
+  opcao: r.opcao,
+  entradaVezes: r.entradaVezes,
+  obs: r.obs,
+  criadoEm: r.criadoEm,
 });
 
 /**
@@ -55,7 +80,7 @@ export function GavetaReserva({
   onFecha: () => void;
 }) {
   const { remover, avisar } = acao();
-  const todas = useSarto().dados.reservas;
+  const { reservas: todas, minutas, assinaturas } = useSarto().dados;
   const fichas = useMemo(() => todas.map(fichaDe), [todas]);
   const [ed, setEd] = useState<Ficha | null>(null);
   const [apaga, setApaga] = useState(false);
@@ -75,8 +100,12 @@ export function GavetaReserva({
         { k: "cpf", nome: "CPF", tipo: "doc", obrigatorio: true, col: 2 },
         { k: "telefone", nome: "Telefone", tipo: "tel", col: 2 },
         { k: "email", nome: "E-mail", tipo: "email", col: 2 },
+        { k: "rg", nome: "RG e órgão emissor", col: 2 },
+        { k: "nacionalidade", nome: "Nacionalidade", col: 2, sugestoes: ["brasileira", "brasileiro"] },
+        { k: "estadoCivil", nome: "Estado civil", col: 2, sugestoes: CIVIL },
         { k: "profissao", nome: "Profissão", col: 2 },
-        { k: "conta", nome: "Conta ou Pix para devolução", col: 4, dica: "Banco, agência e conta, ou a chave Pix. É para onde a incorporadora devolve se houver desistência." },
+        { k: "endereco", nome: "Endereço completo", col: 4, dica: "Rua, número, bairro, cidade, UF e CEP, como sai no contrato." },
+        { k: "conta", nome: "Conta ou Pix para devolução", col: 6, dica: "Banco, agência e conta, ou a chave Pix. É para onde a incorporadora devolve se houver desistência." },
       ],
     },
     {
@@ -96,6 +125,7 @@ export function GavetaReserva({
               },
             ]
           : []),
+        { k: "entradaVezes", nome: "Entrada em quantas vezes", tipo: "numero", col: 2, dica: "Em branco, o saldo da entrada é pago de uma vez." },
         { k: "obs", nome: "Observações", tipo: "area", col: 6 },
       ],
     },
@@ -124,9 +154,15 @@ export function GavetaReserva({
     avisar(fila ? `${nova.cliente} entrou na fila da unidade ${nova.unidade}.` : `Reserva da unidade ${nova.unidade} salva.`, "ok");
     onFecha();
   };
+  const pedirExclusao = () => {
+    // contrato enviado ou assinado é prova do que foi combinado: não sai do painel por engano
+    if (assinaturas.some((a) => a.reservaId === antes?.id)) return avisar("Esta reserva tem contrato no ClickSign. Encerre a reserva em vez de excluir.", "erro");
+    setApaga(true);
+  };
   const excluir = () => {
     if (!antes) return;
     apagarAnexos(antes.docs);
+    for (const m of minutas) if (m.reservaId === antes.id) remover("minutas", m.id);
     remover("reservas", antes.id);
     gravarReserva(e, null, antes);
     avisar(`Reserva da unidade ${antes.unidade} excluída.`, "ok");
@@ -145,7 +181,7 @@ export function GavetaReserva({
         rodape={
           <>
             {antes && (
-              <Botao tom="texto" icone={Trash2} onClick={() => setApaga(true)}>
+              <Botao tom="texto" icone={Trash2} onClick={pedirExclusao}>
                 Excluir
               </Botao>
             )}
@@ -181,7 +217,10 @@ export function GavetaReserva({
               </Nota>
             ))}
             {antes ? (
-              <DocumentosDaReserva e={e} r={antes} />
+              <>
+                <DocumentosDaReserva e={e} r={antes} />
+                <ContratoDaReserva e={e} r={antes} instante={instante} naoSalva={JSON.stringify(ed) !== JSON.stringify(fichaDe(antes))} />
+              </>
             ) : (
               <p className="text-[13px] text-cinza">
                 {dona
@@ -241,7 +280,7 @@ export function GavetaReserva({
       <Confirmar
         aberta={apaga}
         titulo="Excluir a reserva?"
-        texto={`Os dados e os documentos do cliente saem do painel e não voltam. Se ele só desistiu, prefira encerrar.${manual && antes && !antes.filaEm && !antes.encerrada ? ` A unidade ${antes?.unidade ?? ""} volta a aparecer livre.` : ""}`}
+        texto={`Os dados, os documentos e o contrato do cliente saem do painel e não voltam. Se ele só desistiu, prefira encerrar.${manual && antes && !antes.filaEm && !antes.encerrada ? ` A unidade ${antes?.unidade ?? ""} volta a aparecer livre.` : ""}`}
         sim="Excluir"
         onSim={excluir}
         onNao={() => setApaga(false)}

@@ -1,7 +1,10 @@
 import { bancoLigado, gravar, lerAtividades, lerMudancas, lerRegistros, registrarAtividades } from "@/lib/banco";
+import { liberaSemRevisao } from "@/lib/juridico";
 import { mesmaOrigem } from "@/lib/protecao";
-import { lerDesde, separarPermitidas, validarPacote } from "@/lib/sincronia";
-import { naoEntrou, pode, quemPede, semPermissao } from "../quem";
+import { pode as podeAgir } from "@/lib/regras";
+import { lerDesde, type Op, separarPermitidas, validarPacote } from "@/lib/sincronia";
+import type { Minuta } from "@/lib/tipos";
+import { naoEntrou, type Pedido, pode, quemPede, semPermissao } from "../quem";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
@@ -36,6 +39,19 @@ export async function GET(req: Request) {
   }
 }
 
+/**
+ * Minuta liberada é a que o jurídico revisou, e é ela que vai para assinatura. De outro perfil, a mudança
+ * que libera (ou mexe no que já foi revisado) não entra.
+ */
+async function liberacoesIndevidas(p: Pedido, ops: Op[]): Promise<Set<string>> {
+  if (podeAgir(p.quem.perfil, "minuta") || p.quem.perfil === "socios") return new Set();
+  const liberadas = ops.flatMap((o) => (o.colecao === "minutas" && o.op === "salvar" && o.dados.status === "liberada" ? [o.dados as unknown as Minuta] : []));
+  if (!liberadas.length) return new Set();
+  const ids = encodeURIComponent(`(${liberadas.map((m) => `"${m.id}"`).join(",")})`);
+  const guardadas = new Map((await lerRegistros(`&colecao=eq.minutas&id=in.${ids}`)).map((r) => [r.id, r.dados as Minuta]));
+  return new Set(liberadas.filter((m) => liberaSemRevisao(m, guardadas.get(m.id))).map((m) => m.id));
+}
+
 export async function POST(req: Request) {
   if (!mesmaOrigem(req)) return recusa(403, "Pedido recusado");
   if (!bancoLigado()) return recusa(503, "Banco desligado");
@@ -57,11 +73,14 @@ export async function POST(req: Request) {
   const { vao, recusadas } = separarPermitidas(p.ops, (c) => pode(quem, c, true));
   // com login, o nome vem da sessão; o que o navegador mandar não conta
   const nome = quem.login ? quem.eu.nome : p.quem;
+  let indevidas = new Set<string>();
   try {
-    if (vao.length) await gravar(vao, nome);
+    indevidas = await liberacoesIndevidas(quem, vao);
+    const entram = vao.filter((o) => !(o.colecao === "minutas" && indevidas.has(o.id)));
+    if (entram.length) await gravar(entram, nome);
     await registrarAtividades(p.atividades, nome);
   } catch {
     return recusa(502, "Não consegui gravar no banco");
   }
-  return Response.json({ ok: true, recusadas: recusadas.length });
+  return Response.json({ ok: true, recusadas: recusadas.length + indevidas.size });
 }

@@ -4,11 +4,13 @@ import {
   comAssinaturas,
   corpoAssinante,
   corpoAutenticacao,
+  corpoDocumento,
   corpoQualificacao,
   eventoDoWebhook,
   faltaNoAssinante,
   statusDoEnvelope,
   validarEnvio,
+  validarEnvioReserva,
 } from "./assinaturas";
 import { ITENS_VISTORIA_ASSINADA } from "./contratacao";
 import { posso } from "./permissao";
@@ -59,6 +61,30 @@ describe("validarEnvio", () => {
     expect("pedido" in v && v.pedido.nomeArquivo).toBe("scriptContrato.pdf");
     const w = validarEnvio(pedido({ nomeArquivo: "" }));
     expect("pedido" in w && w.pedido.nomeArquivo).toBe("Contrato de locação.pdf");
+  });
+});
+
+describe("validarEnvioReserva", () => {
+  const cliente = { ...ana, papel: "proponente" as const };
+  const rui = { ...ana, nome: "Rui Diretor Teste", email: "rui@exemplo.com", papel: "incorporadora" as const };
+  it("aceita só a reserva e quem assina: o documento sai do banco, não da tela", () => {
+    const v = validarEnvioReserva({ reservaId: "res-1", assinantes: [cliente, { ...rui, admin: true }], arquivo: "nuvem:documentos/abc123def456.pdf", texto: "outro contrato" });
+    expect(v).toEqual({ reservaId: "res-1", assinantes: [cliente, rui] });
+  });
+  it("o cliente e a incorporadora assinam sempre", () => {
+    expect(validarEnvioReserva({ reservaId: "res-1", assinantes: [cliente] })).toEqual({ erro: "Falta quem assina como incorporadora" });
+    expect(validarEnvioReserva({ reservaId: "res-1", assinantes: [rui] })).toEqual({ erro: "Falta quem assina como proponente" });
+    expect(validarEnvioReserva({ reservaId: "res-1", assinantes: [] })).toEqual({ erro: "Escolha pelo menos um assinante" });
+    expect(validarEnvioReserva({ reservaId: "../x", assinantes: [cliente, rui] })).toEqual({ erro: "Pedido inválido" });
+    expect(validarEnvioReserva(null)).toEqual({ erro: "Pedido inválido" });
+  });
+  it("o pedido do card da locação não aceita o contrato de reserva", () => {
+    expect(validarEnvio(pedido({ doc: "reserva" }))).toEqual({ erro: "Pedido inválido" });
+  });
+  it("Word e PDF sobem ao ClickSign com o tipo certo", () => {
+    const uri = (nome: string) => corpoDocumento(nome, "QUJD").data.attributes.content_base64;
+    expect(uri("Contrato.pdf")).toBe("data:application/pdf;base64,QUJD");
+    expect(uri("Contrato.docx")).toBe("data:application/vnd.openxmlformats-officedocument.wordprocessingml.document;base64,QUJD");
   });
 });
 
@@ -169,5 +195,12 @@ describe("permissão das assinaturas", () => {
     expect(posso({ perfil: "locacao", acessos: [] }, "assinaturas", true)).toBe(false);
     expect(posso({ perfil: "socios", acessos: [] }, "assinaturas", true)).toBe(false);
     expect(posso({ perfil: "marketing", acessos: [] }, "assinaturas", false)).toBe(false);
+  });
+  it("o comercial lê os modelos para gerar o contrato de reserva, mas quem muda é o jurídico", () => {
+    expect(posso({ perfil: "comercial", acessos: [] }, "modelos", false)).toBe(true);
+    expect(posso({ perfil: "comercial", acessos: [] }, "modelos", true)).toBe(false);
+    expect(posso({ perfil: "juridico", acessos: [] }, "modelos", true)).toBe(true);
+    expect(posso({ perfil: "socios", acessos: [] }, "modelos", true)).toBe(true);
+    expect(posso({ perfil: "comercial", acessos: [] }, "minutas", true)).toBe(true);
   });
 });

@@ -48,12 +48,12 @@ const idDe = (j: { data?: { id?: string } }) => {
 };
 
 /**
- * Cria o envelope, sobe o PDF, cadastra quem assina, liga cada um ao documento e ativa. O aviso aos
+ * Cria o envelope, sobe o documento (PDF ou Word, pelo nome), cadastra quem assina, liga cada um ao documento e ativa. O aviso aos
  * assinantes sai por último; se só ele falhar, o envelope fica ativo e o painel avisa.
  */
-export async function enviarParaAssinatura(nome: string, nomeArquivo: string, pdf: Uint8Array, assinantes: Assinante[]) {
+export async function enviarParaAssinatura(nome: string, nomeArquivo: string, bytes: Uint8Array, assinantes: Assinante[]) {
   const envelopeId = idDe(await pedir("/envelopes", "POST", corpoEnvelope(nome)));
-  const documentoId = idDe(await pedir(`/envelopes/${envelopeId}/documents`, "POST", corpoDocumento(nomeArquivo, Buffer.from(pdf).toString("base64"))));
+  const documentoId = idDe(await pedir(`/envelopes/${envelopeId}/documents`, "POST", corpoDocumento(nomeArquivo, Buffer.from(bytes).toString("base64"))));
   for (const a of assinantes) {
     const id = idDe(await pedir(`/envelopes/${envelopeId}/signers`, "POST", corpoAssinante(a)));
     await pedir(`/envelopes/${envelopeId}/requirements`, "POST", corpoQualificacao(documentoId, id, a.papel));

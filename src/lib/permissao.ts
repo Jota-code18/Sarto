@@ -39,7 +39,8 @@ export const PERMISSOES: Record<string, Perfil[]> = {
   // reservas que a Sarto fez nos lançamentos, com os dados do cliente: quem cuida do comercial
   reservas: ["comercial"],
   dossies: ["comercial", "juridico", "locacao"],
-  modelos: ["juridico"],
+  // o comercial lê para gerar o contrato de reserva; só o jurídico grava (ver SO_LE)
+  modelos: ["juridico", "comercial"],
   minutas: ["comercial", "juridico", "locacao"],
   contasPagar: ["administrativo"],
   lancamentos: ["administrativo"],
@@ -61,6 +62,8 @@ export const PERMISSOES: Record<string, Perfil[]> = {
 const FINANCEIRO = new Set(["contasPagar", "lancamentos", "centrosCusto", "custos", "fichas", "notasFiscais"]);
 /** O navegador só lê: quem grava é a rota do servidor (envio ao ClickSign e o webhook) */
 const SO_SERVIDOR = new Set(["assinaturas", "notasFiscais"]);
+/** Perfis que leem a coleção, mas não gravam */
+const SO_LE: Record<string, Perfil[]> = { modelos: ["comercial"] };
 /** Regras do painel: todos leem, só sócios mudam */
 const SO_LEITURA = new Set(["config"]);
 
@@ -74,6 +77,7 @@ export function posso(q: Quem, colecao: string, gravar: boolean): boolean {
   if (q.perfil === "socios") return true;
   if (SO_LEITURA.has(colecao)) return !gravar;
   if (FINANCEIRO.has(colecao) && q.acessos.includes("financeiro")) return true;
+  if (gravar && SO_LE[colecao]?.includes(q.perfil)) return false;
   return (PERMISSOES[colecao] ?? []).includes(q.perfil);
 }
 

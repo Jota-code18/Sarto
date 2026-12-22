@@ -1,4 +1,4 @@
-import { NOMES_DOC, validarEnvio } from "@/lib/assinaturas";
+import { type Assinante, NOMES_DOC, validarEnvio } from "@/lib/assinaturas";
 import { bancoLigado, lerArquivo } from "@/lib/banco";
 import { clicksignLigado, enviarParaAssinatura, RecusaClicksign } from "@/lib/clicksign";
 import { AGUARDA_MINUTA, minutaAprovada } from "@/lib/contratacao";
@@ -7,7 +7,8 @@ import { mesmaOrigem } from "@/lib/protecao";
 import { tipoReal } from "@/lib/tipoArquivo";
 import type { Assinatura } from "@/lib/tipos";
 import { naoEntrou, pode, quemPede, semPermissao } from "../quem";
-import { conferirEnvios, documentosDoCard, enviosPendentes, guardarEnvio, lerCard } from "./envios";
+import { conferirEnvios, documentosDoCard, enviosDaReserva, enviosPendentes, guardarEnvio, lerCard } from "./envios";
+import { contratoDaReserva } from "./reserva";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -20,6 +21,65 @@ export async function GET() {
   const p = await quemPede();
   if (!p) return naoEntrou();
   return Response.json({ ligado: clicksignLigado() && bancoLigado(), webhook: !!process.env.CLICKSIGN_WEBHOOK_SECRET });
+}
+
+/** O que dizer quando o ClickSign não aceita o envio */
+function motivo(e: unknown) {
+  if (e instanceof RecusaClicksign && e.status === 401) return recusa(502, "O ClickSign recusou a chave de acesso. Confira a chave na Vercel.");
+  if (e instanceof RecusaClicksign && e.status === 429) return recusa(429, "O ClickSign pediu uma pausa. Tente de novo em um minuto.");
+  if (e instanceof RecusaClicksign && e.status < 500 && e.detalhe) return recusa(400, `O ClickSign recusou: ${e.detalhe}`);
+  return recusa(502, "Não consegui enviar ao ClickSign");
+}
+
+type Enviado = Awaited<ReturnType<typeof enviarParaAssinatura>>;
+/** Guarda o envio e responde à tela. Se o banco falhar, o envelope já está no ClickSign: a tela avisa para conferir lá */
+async function responder(r: Enviado, x: Omit<Assinatura, "id" | "documentoId" | "status" | "enviado">, nome: string, texto: string) {
+  const envio: Assinatura = {
+    ...x,
+    id: r.envelopeId,
+    documentoId: r.documentoId,
+    status: "enviado",
+    enviado: { por: nome, em: agora() },
+    ...(r.semAviso ? { semAviso: true } : {}),
+  };
+  try {
+    await guardarEnvio(envio, nome, texto);
+  } catch {
+    return Response.json({ ok: true, envelope: r.envelopeId, naoGuardou: true });
+  }
+  return Response.json({ ok: true, envelope: r.envelopeId, semAviso: !!r.semAviso });
+}
+const semContato = (l: Assinante[]) => l.map((a) => ({ nome: a.nome, papel: a.papel, canal: a.canal }));
+
+/** O contrato de reserva de um lançamento: quem grava reservas manda para assinatura e confere */
+async function daReserva(corpo: Record<string, unknown>, nome: string) {
+  if (corpo.acao === "conferir") {
+    try {
+      return Response.json(await conferirEnvios(await enviosDaReserva(typeof corpo.reservaId === "string" ? corpo.reservaId : "")));
+    } catch {
+      return recusa(502, "Não consegui conferir no ClickSign");
+    }
+  }
+  if (corpo.acao !== "enviar") return recusa(400, "Pedido inválido");
+  let c: Awaited<ReturnType<typeof contratoDaReserva>>;
+  try {
+    c = await contratoDaReserva(corpo);
+  } catch {
+    return recusa(502, "Não consegui ler o contrato no banco");
+  }
+  if ("erro" in c) return recusa(c.status, c.erro);
+  let r: Enviado;
+  try {
+    r = await enviarParaAssinatura(c.nome, c.nomeArquivo, c.bytes, c.assinantes);
+  } catch (e) {
+    return motivo(e);
+  }
+  return responder(
+    r,
+    { contratacaoId: "", reservaId: c.reserva.id, doc: "reserva", arquivo: { chave: "", nome: c.nomeArquivo }, assinantes: semContato(c.assinantes) },
+    nome,
+    `enviou ${c.nome} para assinatura no ClickSign`,
+  );
 }
 
 /**
@@ -39,8 +99,11 @@ export async function POST(req: Request) {
   }
   const quem = await quemPede();
   if (!quem) return naoEntrou();
-  if (!pode(quem, "contratacoes", true) || !pode(quem, "documentos", false)) return semPermissao();
+  const reserva = corpo?.reservaId !== undefined;
+  if (reserva ? !pode(quem, "reservas", true) || !pode(quem, "minutas", false) : !pode(quem, "contratacoes", true) || !pode(quem, "documentos", false)) return semPermissao();
   const nome = quem.login ? quem.eu.nome : typeof corpo.quem === "string" && corpo.quem.trim() ? corpo.quem.trim().slice(0, 120) : "Painel";
+
+  if (reserva) return daReserva(corpo, nome);
 
   if (corpo?.acao === "conferir") {
     const id = typeof corpo.contratacaoId === "string" ? corpo.contratacaoId : "";
@@ -70,31 +133,21 @@ export async function POST(req: Request) {
   }
   if (tipoReal(pdf) !== "pdf") return recusa(415, "O arquivo não é PDF");
 
-  let r: Awaited<ReturnType<typeof enviarParaAssinatura>>;
+  let r: Enviado;
   try {
     r = await enviarParaAssinatura(`${NOMES_DOC[pedido.doc]} · ${imovel}`, pedido.nomeArquivo, pdf, pedido.assinantes);
   } catch (e) {
-    if (e instanceof RecusaClicksign && e.status === 401) return recusa(502, "O ClickSign recusou a chave de acesso. Confira a chave na Vercel.");
-    if (e instanceof RecusaClicksign && e.status === 429) return recusa(429, "O ClickSign pediu uma pausa. Tente de novo em um minuto.");
-    if (e instanceof RecusaClicksign && e.status < 500 && e.detalhe) return recusa(400, `O ClickSign recusou: ${e.detalhe}`);
-    return recusa(502, "Não consegui enviar ao ClickSign");
+    return motivo(e);
   }
-  const envio: Assinatura = {
-    id: r.envelopeId,
-    documentoId: r.documentoId,
-    contratacaoId: pedido.contratacaoId,
-    doc: pedido.doc,
-    arquivo: { chave: pedido.arquivo, nome: pedido.nomeArquivo },
-    assinantes: pedido.assinantes.map((a) => ({ nome: a.nome, papel: a.papel, canal: a.canal })),
-    status: "enviado",
-    enviado: { por: nome, em: agora() },
-    ...(r.semAviso ? { semAviso: true } : {}),
-  };
-  try {
-    await guardarEnvio(envio, nome, `enviou ${NOMES_DOC[pedido.doc].toLowerCase()} de ${imovel} para assinatura no ClickSign`);
-  } catch {
-    // o envelope já está no ClickSign: a tela mostra o aviso para conferir lá
-    return Response.json({ ok: true, envelope: r.envelopeId, naoGuardou: true });
-  }
-  return Response.json({ ok: true, envelope: r.envelopeId, semAviso: !!r.semAviso });
+  return responder(
+    r,
+    {
+      contratacaoId: pedido.contratacaoId,
+      doc: pedido.doc,
+      arquivo: { chave: pedido.arquivo, nome: pedido.nomeArquivo },
+      assinantes: semContato(pedido.assinantes),
+    },
+    nome,
+    `enviou ${NOMES_DOC[pedido.doc].toLowerCase()} de ${imovel} para assinatura no ClickSign`,
+  );
 }

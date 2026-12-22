@@ -71,6 +71,7 @@ beforeAll(async () => {
     "0019_titulo_inteiro.sql",
     "0020_empreendimentos.sql",
     "0021_reservas_lancamentos.sql",
+    "0022_modelos_comercial.sql",
   ])
     await db.exec(readFileSync(`supabase/migrations/${m}`, "utf8"));
   for (const id of [SOCIO, LOCACAO, CORRETOR, INATIVO, SEM_CONVITE]) await db.exec(`insert into auth.users values ('${id}')`);
@@ -150,6 +151,19 @@ describe("políticas do banco", () => {
     expect(await como(SEM, "select name from storage.objects where name like 'notasFiscais/%'")).toEqual([]);
     await db.exec("delete from storage.objects where name = 'notasFiscais/123.xml'");
     await expect(db.exec(`update public.usuarios set acessos = '{tudo}' where id = '${COM}'`)).rejects.toThrow(/check constraint/);
+  });
+  it("comercial lê o modelo de contrato, com o Word, e não muda", async () => {
+    const IGOR = "00000000-0000-0000-0000-000000000008";
+    await db.exec(`insert into auth.users values ('${IGOR}')`);
+    await db.exec(`insert into public.usuarios (id, nome, email, perfil) values ('${IGOR}', 'Comercial', 'co@x', 'comercial')`);
+    await db.exec("insert into public.registros (colecao, id, dados) values ('modelos', 'mo1', '{}')");
+    await db.exec("insert into storage.objects (bucket_id, name) values ('documentos', 'modelos/abc123.docx')");
+    expect(await como(IGOR, "select id from public.registros where colecao = 'modelos'")).toEqual([{ id: "mo1" }]);
+    expect(await como(IGOR, "select name from storage.objects where name like 'modelos/%'")).toEqual([{ name: "modelos/abc123.docx" }]);
+    await expect(grava(IGOR, "modelos", "mo2")).rejects.toThrow(/row-level security/);
+    expect(await como(IGOR, "update public.registros set dados = '{\"corpo\":\"x\"}' where id = 'mo1' returning id")).toEqual([]);
+    expect(await como(CORRETOR, "select id from public.registros where colecao = 'modelos'")).toEqual([]);
+    await db.exec("delete from storage.objects where name = 'modelos/abc123.docx'; delete from public.registros where id = 'mo1'");
   });
   it("lead não entra no banco, nem pelo servidor", async () => {
     await expect(db.exec("insert into public.registros (colecao, id, dados) values ('leads', 'l9', '{}')")).rejects.toThrow(/registros_sem_leads/);
