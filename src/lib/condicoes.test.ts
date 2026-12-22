@@ -187,6 +187,33 @@ describe("mais de um valor de aluguel no contrato", () => {
     expect(cronograma(sem)).toEqual([]);
     expect(proximaFaixa(sem, "2026-01-01")).toBeNull();
   });
+  it("multa de saída de um contrato só escalonado, sem carência, soma cada mês com o seu valor", () => {
+    const c = k("e", {
+      inicio: "2026-01-10",
+      fim: "2028-01-10",
+      aluguel: 2000,
+      faixas: [{ aPartirDoMes: 13, aluguel: 2500 }],
+      rescisoriaModo: "pct_restante",
+      rescisoriaValor: 10,
+    });
+    // saída no começo do 7º mês: 6 aluguéis de 2.000 e 12 de 2.500
+    expect(alugueisRestantes(c, "2026-07-10")).toBe(6 * 2000 + 12 * 2500);
+    expect(multaRescisoria(c, "2026-07-10", REGRAS).valor).toBe(4200);
+  });
+  it("a ordem em que os valores foram digitados não muda a conta", () => {
+    const fora = {
+      ...atipico,
+      faixas: [
+        { aPartirDoMes: 25, aluguel: 1500 },
+        { aPartirDoMes: 13, aluguel: 1200 },
+      ],
+    };
+    expect(proximaFaixa(fora, "2026-06-01")).toEqual({ em: "2027-03-05", aluguel: 1200 });
+    expect(comNovoAluguel(fora, 1100, "2026-09-05").faixas?.map((f) => f.aPartirDoMes)).toEqual([7, 13, 25]);
+  });
+  it("valor que só começaria depois do fim não entra na renovação", () => {
+    expect(aluguelNoFim({ ...atipico, faixas: [...(atipico.faixas ?? []), { aPartirDoMes: 37, aluguel: 9000 }] })).toBe(1500);
+  });
   it("conta os aluguéis do contrato", () => {
     expect(totalDeAlugueis(atipico)).toBe(36);
     expect(totalDeAlugueis({ inicio: "2026-01-10", fim: "2026-01-10" })).toBe(0);
