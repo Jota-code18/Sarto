@@ -12,6 +12,7 @@ import { bate } from "@/lib/busca";
 import { hoje } from "@/lib/datas";
 import { ehDeReserva } from "@/lib/contratoReserva";
 import { faltaNoEmpreendimento, novoEmpreendimento } from "@/lib/espelho";
+import { erroDaRegra, regraDa } from "@/lib/fin/comissao";
 import { anexosDas, reservasDo } from "@/lib/reservas";
 import { acao, useSarto } from "@/lib/store";
 import type { Empreendimento, Modelo } from "@/lib/tipos";
@@ -19,8 +20,8 @@ import { CartaoLancamento } from "./cartao";
 import { MontarTabela } from "./montar";
 
 /** O que a gaveta de cadastro muda: a tabela entra pela planilha ou é montada na tela */
-type Cadastro = Pick<Empreendimento, "id" | "nome" | "incorporadora" | "fonteSituacao" | "totalVagas" | "registroAte" | "registradoEm" | "contrato" | "obs">;
-const cadastroDe = ({ id, nome, incorporadora, fonteSituacao, totalVagas, registroAte, registradoEm, contrato, obs }: Empreendimento): Cadastro => ({
+type Cadastro = Pick<Empreendimento, "id" | "nome" | "incorporadora" | "fonteSituacao" | "totalVagas" | "registroAte" | "registradoEm" | "contrato" | "comissao" | "obs">;
+const cadastroDe = ({ id, nome, incorporadora, fonteSituacao, totalVagas, registroAte, registradoEm, contrato, comissao, obs }: Empreendimento): Cadastro => ({
   id,
   nome,
   incorporadora,
@@ -29,6 +30,7 @@ const cadastroDe = ({ id, nome, incorporadora, fonteSituacao, totalVagas, regist
   registroAte,
   registradoEm,
   contrato,
+  comissao: regraDa({ comissao }),
   obs,
 });
 
@@ -51,6 +53,16 @@ const GRUPOS: GrupoDef[] = [
     ],
   },
 ];
+const COMISSAO: GrupoDef = {
+  grupo: "Comissão",
+  descricao:
+    "O que a incorporadora paga à Sarto em cada venda e quanto disso é do corretor e do gestor. O resto fica com a Sarto. Mudar aqui vale para as comissões lançadas daqui em diante.",
+  campos: [
+    { k: "comissao.pct", nome: "% do preço da unidade", tipo: "numero", col: 2 },
+    { k: "comissao.corretor", nome: "% do corretor", tipo: "numero", col: 2 },
+    { k: "comissao.gestor", nome: "% do gestor", tipo: "numero", col: 2 },
+  ],
+};
 /** Vale para o contrato de todas as reservas do lançamento; o modelo é o que a Gabi subiu */
 const gruposDoContrato = (modelos: Modelo[]): GrupoDef[] => [
   {
@@ -120,7 +132,7 @@ export default function Lancamentos() {
       return novo;
     });
 
-  const grupos = useMemo(() => [...GRUPOS, ...gruposDoContrato(dados.modelos.filter(ehDeReserva))], [dados.modelos]);
+  const grupos = useMemo(() => [...GRUPOS, COMISSAO, ...gruposDoContrato(dados.modelos.filter(ehDeReserva))], [dados.modelos]);
   const cadastros = useMemo(() => lista.map(cadastroDe), [lista]);
   const avisoRascunho = useRascunho("empreendimento", ed, setEd, cadastros);
   const suas = ed ? dados.reservas.filter((r) => r.empreendimento === ed.id) : [];
@@ -129,6 +141,7 @@ export default function Lancamentos() {
   const pedirExclusao = () => {
     if (dados.assinaturas.some((a) => suas.some((r) => r.id === a.reservaId)))
       return avisar("Este lançamento tem contrato de reserva no ClickSign e não pode ser excluído.", "erro");
+    if (suas.some((r) => r.comissaoEm)) return avisar("Este lançamento tem comissão no financeiro e não pode ser excluído.", "erro");
     setApaga(true);
   };
 
@@ -136,7 +149,7 @@ export default function Lancamentos() {
     if (!ed) return;
     const antes = lista.find((x) => x.id === ed.id);
     const e: Empreendimento = { ...(antes ?? novoEmpreendimento(hoje())), ...ed, fonteSituacao: ed.fonteSituacao?.trim() || undefined };
-    const falta = faltaNoEmpreendimento(e);
+    const falta = faltaNoEmpreendimento(e) ?? erroDaRegra(regraDa(e));
     if (falta) return avisar(falta, "erro");
     salvar("empreendimentos", e);
     if (!antes) alternar(e.id, true);

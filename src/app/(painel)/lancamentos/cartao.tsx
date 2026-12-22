@@ -1,5 +1,5 @@
 "use client";
-import { Ban, ChevronDown, CircleCheck, Clock, LayoutGrid, Pencil, Plus, RefreshCw, Upload, UserRound } from "lucide-react";
+import { Ban, ChartNoAxesColumn, ChevronDown, CircleCheck, Clock, LayoutGrid, Pencil, Plus, RefreshCw, Upload, UserRound } from "lucide-react";
 import { type ChangeEvent, type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
 import { Dinheiro } from "@/componentes/formulario";
 import { Botao, Confirmar, cx, Escolha, estiloBotao, Gaveta, ListaInfo, Nota, Selo, type Tom, Vazio } from "@/componentes/ui";
@@ -31,6 +31,7 @@ import type { Empreendimento, ReservaLancamento, SituacaoUnidade, TabelaVendas, 
 import { TOM_RESERVA } from "./andamento";
 import { FiltrosDoEspelho } from "./filtros";
 import { GavetaReserva } from "./reserva";
+import { GavetaResultado } from "./resultado";
 
 type ReservaNumerada = ReservaLancamento & { numero: number };
 
@@ -129,6 +130,7 @@ export function CartaoLancamento({
   const [aberta, setAberta] = useState<string | null>(null);
   const [trocar, setTrocar] = useState<{ tabela: TabelaVendas; avisos: string[] } | null>(null);
   const [lendoArquivo, setLendoArquivo] = useState(false);
+  const [resultado, setResultado] = useState(false);
   const [reservaEd, setReservaEd] = useState<ReservaLancamento | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: só na chegada pela busca geral
   useEffect(() => {
@@ -160,6 +162,7 @@ export function CartaoLancamento({
   };
   const abrirReserva = (r: ReservaLancamento) => {
     setAberta(null);
+    setResultado(false);
     setReservaEd(r);
   };
 
@@ -289,7 +292,17 @@ export function CartaoLancamento({
             {aberto && (
               <>
                 <div className="mb-4">{acoes}</div>
-                {gravaReservas && <ListaReservas e={e} reservas={reservas} aoVivo={aoVivo} instante={instante} onNova={() => reservar()} onAbre={abrirReserva} />}
+                {gravaReservas && (
+                  <ListaReservas
+                    e={e}
+                    reservas={reservas}
+                    aoVivo={aoVivo}
+                    instante={instante}
+                    onNova={() => reservar()}
+                    onAbre={abrirReserva}
+                    onResultado={() => setResultado(true)}
+                  />
+                )}
                 <FiltrosDoEspelho
                   e={e}
                   filtro={filtro}
@@ -416,6 +429,7 @@ export function CartaoLancamento({
         )}
       </Gaveta>
 
+      {resultado && <GavetaResultado e={e} reservas={reservas} instante={instante} onFecha={() => setResultado(false)} onAbre={abrirReserva} />}
       <GavetaReserva e={e} aoVivo={aoVivo} reserva={reservaEd} instante={instante} onFecha={() => setReservaEd(null)} />
 
       <Confirmar
@@ -540,6 +554,7 @@ function ListaReservas({
   instante,
   onNova,
   onAbre,
+  onResultado,
 }: {
   e: Empreendimento;
   reservas: ReservaNumerada[];
@@ -547,6 +562,7 @@ function ListaReservas({
   instante: string;
   onNova: () => void;
   onAbre: (r: ReservaLancamento) => void;
+  onResultado: () => void;
 }) {
   const soma = resumoDasReservas(reservas);
   const ativas = reservas.filter((r) => ocupa(r) !== null);
@@ -567,9 +583,16 @@ function ListaReservas({
             </p>
           )}
         </div>
-        <Botao icone={Plus} onClick={onNova}>
-          Nova reserva
-        </Botao>
+        <div className="flex flex-wrap gap-2">
+          {reservas.length > 0 && (
+            <Botao icone={ChartNoAxesColumn} onClick={onResultado}>
+              Ver resultado
+            </Botao>
+          )}
+          <Botao icone={Plus} onClick={onNova}>
+            Nova reserva
+          </Botao>
+        </div>
       </div>
       {vezDaFila(e, reservas, aoVivo, instante).map(({ reserva: r }) => (
         <div key={r.id} className="mb-2">

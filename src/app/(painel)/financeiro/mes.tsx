@@ -211,7 +211,9 @@ export function MesNovo() {
   const nomeConta = (id: string) => p.bancos.find((b) => b.id === id)?.nome ?? p.categorias.find((c) => c.id === id)?.nome ?? id;
 
   const linhaTitulo = (t: Titulo, atrasado = false) => {
-    const falta = t.lado === "pagar" && !t.aprovado;
+    // repasse de comissão: só se aprova e paga depois que a parte da incorporadora entrar
+    const espera = p.espera.includes(t.id);
+    const falta = t.lado === "pagar" && !t.aprovado && !espera;
     return (
       <li key={t.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-linha py-3 last:border-0">
         <div className="min-w-0">
@@ -224,13 +226,14 @@ export function MesNovo() {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <b className={t.lado === "pagar" ? "text-erro" : "text-ok"}>{dinheiro(t.valor)}</b>
+          {espera && <Selo>Espera a comissão entrar</Selo>}
           {falta && <Selo tom="alerta">Falta aprovar</Selo>}
           {falta && p.aprova.includes(t.area) && (
             <Botao pequeno icone={Check} disabled={ocupado} onClick={() => void enviar({ acao: "aprovar", id: t.id }, "Conta aprovada", (m) => avisar(m, "erro"))}>
               Aprovar
             </Botao>
           )}
-          {p.veTudo && !falta && (
+          {p.veTudo && !falta && !espera && (
             <Botao pequeno tom="cheio" disabled={ocupado} onClick={() => abrirPagamento(t)}>
               {t.lado === "pagar" ? "Pagar" : "Receber"}
             </Botao>

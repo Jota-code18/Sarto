@@ -12,6 +12,7 @@ import { avisosDaReserva, colunaDaOpcao, comValores, donaDa, faltaNaReserva, fil
 import { acao, useSarto } from "@/lib/store";
 import type { Empreendimento, ReservaLancamento } from "@/lib/tipos";
 import { Andamento, DocumentosDaReserva, gravarReserva } from "./andamento";
+import { ComissaoDaReserva } from "./comissao";
 import { ContratoDaReserva } from "./contrato";
 
 const dinheiro = (v: number) => brl(v, !Number.isInteger(v));
@@ -37,6 +38,7 @@ type Ficha = Pick<
   | "vaga"
   | "opcao"
   | "entradaVezes"
+  | "corretorId"
   | "obs"
   | "criadoEm"
 >;
@@ -57,6 +59,7 @@ const fichaDe = (r: ReservaLancamento): Ficha => ({
   vaga: r.vaga,
   opcao: r.opcao,
   entradaVezes: r.entradaVezes,
+  corretorId: r.corretorId,
   obs: r.obs,
   criadoEm: r.criadoEm,
 });
@@ -80,7 +83,7 @@ export function GavetaReserva({
   onFecha: () => void;
 }) {
   const { remover, avisar } = acao();
-  const { reservas: todas, minutas, assinaturas } = useSarto().dados;
+  const { reservas: todas, minutas, assinaturas, corretores } = useSarto().dados;
   const fichas = useMemo(() => todas.map(fichaDe), [todas]);
   const [ed, setEd] = useState<Ficha | null>(null);
   const [apaga, setApaga] = useState(false);
@@ -126,6 +129,17 @@ export function GavetaReserva({
             ]
           : []),
         { k: "entradaVezes", nome: "Entrada em quantas vezes", tipo: "numero", col: 2, dica: "Em branco, o saldo da entrada é pago de uma vez." },
+        {
+          k: "corretorId",
+          nome: "Corretor da venda",
+          tipo: "opcoes",
+          col: 4,
+          opcoes: [
+            { id: "", nome: "A escolher" },
+            // quem saiu da Sarto só aparece na reserva que já era dele
+            ...corretores.filter((c) => c.status !== "inativo" || c.id === ed?.corretorId).map((c) => ({ id: c.id, nome: c.nome })),
+          ],
+        },
         { k: "obs", nome: "Observações", tipo: "area", col: 6 },
       ],
     },
@@ -143,6 +157,7 @@ export function GavetaReserva({
   const tabelaMudou = !!deHoje && !!pronta && (deHoje.versao !== pronta.versao || deHoje.valores.join() !== pronta.valores.join());
   const avisos = pronta ? avisosDaReserva(pronta, e, aoVivo) : [];
   const manual = !e.fonteSituacao;
+  const naoSalva = !!antes && JSON.stringify(ed) !== JSON.stringify(fichaDe(antes));
 
   const gravar = (fila: boolean) => {
     if (!inteira) return;
@@ -157,6 +172,7 @@ export function GavetaReserva({
   const pedirExclusao = () => {
     // contrato enviado ou assinado é prova do que foi combinado: não sai do painel por engano
     if (assinaturas.some((a) => a.reservaId === antes?.id)) return avisar("Esta reserva tem contrato no ClickSign. Encerre a reserva em vez de excluir.", "erro");
+    if (antes?.comissaoEm) return avisar("A comissão desta reserva está no financeiro. Encerre a reserva em vez de excluir.", "erro");
     setApaga(true);
   };
   const excluir = () => {
@@ -219,7 +235,8 @@ export function GavetaReserva({
             {antes ? (
               <>
                 <DocumentosDaReserva e={e} r={antes} />
-                <ContratoDaReserva e={e} r={antes} instante={instante} naoSalva={JSON.stringify(ed) !== JSON.stringify(fichaDe(antes))} />
+                <ContratoDaReserva e={e} r={antes} instante={instante} naoSalva={naoSalva} />
+                <ComissaoDaReserva key={antes.id} e={e} r={antes} naoSalva={naoSalva} />
               </>
             ) : (
               <p className="text-[13px] text-cinza">
