@@ -20,7 +20,7 @@ import {
 } from "./contratoReserva";
 import { docxDeTexto, preencherDocx, textoDoDocx } from "./docx";
 import { liberaSemRevisao, preencher, usaWordDoModelo } from "./juridico";
-import { comValores, novaReserva } from "./reservas";
+import { comValores, novaReserva, situacaoReserva } from "./reservas";
 import type { Assinatura, Empreendimento, Minuta, Modelo, ReservaLancamento, TabelaVendas } from "./tipos";
 
 // tudo inventado: empreendimento, pessoas, valores e CPFs de exemplo (válidos só na conta dos dígitos)
@@ -155,6 +155,23 @@ describe("condições de pagamento do contrato", () => {
     expect(limpo(de(9000, 100012))).toBe("10 parcelas mensais, sendo as 9 primeiras de R$ 9.001,00 e a última de R$ 9.003,00");
     expect(de(9000, 100013)).toBe("");
   });
+  it("duas faixas de mensais: a sobra vai só para a última parcela da última faixa", () => {
+    const r = { opcao: "Opção 1", colunas: ["Valor final", "Entrada", "Opção 1 · 1 a 2", "Opção 1 · 3 a 4"], valores: [1003, 100, 200, 250] };
+    expect(limpo(condicoesDaReserva(r))).toBe(
+      "2 parcelas mensais de R$ 200,00, da 1ª à 2ª; e 2 parcelas mensais, sendo a primeira de R$ 251,00 e a última de R$ 252,00, da 3ª à 4ª",
+    );
+    expect(100 + 2 * 200 + 251 + 252).toBe(1003);
+  });
+  it("coluna sem valor, só balão, sem preço ou sem opção: vazio, mesmo que a conta feche", () => {
+    const r = { opcao: "Opção 1", colunas: ["Valor final", "Entrada", "Opção 1 · 10x", "Opção 1 · 2 balões"], valores: [1000, 100, 90, 0] };
+    expect(condicoesDaReserva(r)).toBe("");
+    expect(condicoesDaReserva({ ...r, valores: [1000, 100, 0, 450] })).toBe("");
+    expect(condicoesDaReserva({ ...r, colunas: r.colunas.slice(0, 2).concat("Opção 1 · 2 balões"), valores: [1000, 100, 450] })).toBe("");
+    expect(condicoesDaReserva({ ...r, valores: [0, 100, 90, 1] })).toBe("");
+    expect(condicoesDaReserva({ ...r, opcao: "" })).toBe("");
+    // 10 parcelas de 80 e 2 balões de 50: a mesma tabela, agora completa
+    expect(condicoesDaReserva({ ...r, valores: [1000, 100, 80, 50] })).not.toBe("");
+  });
   it("tabela montada no painel: entrada e entrega de cada opção, balão único, juros no nome e centavos", () => {
     const r = {
       opcao: "Opção 1",
@@ -213,6 +230,32 @@ describe("campos do contrato", () => {
   });
   it("sem o valor da reserva, o saldo da entrada fica vazio em vez de errado", () => {
     expect(c({}, emp({ contrato: undefined }))).toMatchObject({ reserva_valor: "", reserva_extenso: "", entrada_saldo: "", entrada_parcelas: "", entrada: "R$ 22.000,00" });
+  });
+  it("entrada que não passa do valor da reserva não gera saldo negativo nem parcela de zero", () => {
+    for (const valorReserva of [22000, 30000])
+      expect(c({ entradaVezes: 3 }, emp({ contrato: { valorReserva } }))).toMatchObject({ entrada_saldo: "", entrada_parcelas: "", saldo_preco: "R$ 198.000,00" });
+  });
+  it("vaga sem preço próprio na tabela: não escreve vaga de R$ 0,00", () => {
+    const precos = [tabela.unidades[0].precos[1], tabela.unidades[0].precos[1]];
+    const igual = emp({ tabela: { ...tabela, unidades: [{ ...tabela.unidades[0], precos }] } });
+    expect(c({}, igual).preco_composicao).toBe("");
+  });
+  it("cada dado do cliente vai para o seu campo, sem espaço sobrando; o que falta fica vazio", () => {
+    expect(c({ rg: " 1 SSP ", conta: " Pix x " })).toMatchObject({
+      proponente_rg: "1 SSP",
+      proponente_nacionalidade: "brasileira",
+      proponente_estado_civil: "solteira",
+      proponente_profissao: "professora",
+      proponente_telefone: "(62) 99999-0000",
+      conta_devolucao: "Pix x",
+    });
+    const nada = c({ rg: undefined, nacionalidade: undefined, estadoCivil: undefined, profissao: undefined, endereco: undefined, conta: undefined, telefone: "" });
+    for (const k of ["rg", "nacionalidade", "estado_civil", "profissao", "endereco", "telefone"]) expect(nada[`proponente_${k}`]).toBe("");
+    expect(nada.conta_devolucao).toBe("");
+    expect(faltaNoContrato(reserva({ nacionalidade: "", estadoCivil: "", profissao: "", telefone: "", email: "", conta: "" }), emp({ contrato: undefined }))).toEqual({
+      cliente: ["Nacionalidade", "Estado civil", "Profissão", "Telefone", "E-mail", "Conta ou Pix para devolução"],
+      lancamento: ["Valor da reserva", "Quem assina pela incorporadora", "Quem assina pela Sarto"],
+    });
   });
   it("tabela que mudou depois da reserva não separa o preço da vaga", () => {
     const r = reserva();
@@ -294,6 +337,9 @@ describe("situação e envio do contrato", () => {
   const base = { reserva: paga(), empreendimento: emp(), modelo, envios: [] as Assinatura[], agora: AGORA, hoje: HOJE };
   it("só vai para assinatura liberado pela Gabi, com a reserva confirmada e a ficha igual", () => {
     expect(impedeAssinatura({ ...base, minuta: liberada() })).toBeNull();
+    const docs = { comprovante: { nome: "c.pdf", chave: "nuvem:reservas/abc123.pdf", em: AGORA, por: "Igor" } };
+    expect(situacaoReserva({ ...paga(), docs }, AGORA)).toBe("paga");
+    expect(impedeAssinatura({ ...base, reserva: { ...paga(), docs }, minuta: liberada() })).toBeNull();
     expect(impedeAssinatura({ ...base, minuta: undefined })).toContain("depois que a Gabi liberar");
     expect(impedeAssinatura({ ...base, minuta: { ...liberada(), status: "em_revisao" } })).toContain("depois que a Gabi liberar");
     expect(impedeAssinatura({ ...base, reserva: reserva(), minuta: liberada() })).toContain("confirmada pela incorporadora");

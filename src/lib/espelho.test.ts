@@ -273,6 +273,28 @@ describe("espelho", () => {
       andares(e, null, { ...FILTRO_VAZIO, ...f })
         .flatMap((a) => a.unidades)
         .map((x) => x.n);
+    it("vista separa as unidades, e no andar a 9 vem antes da 10", () => {
+      const tabela = e.tabela && {
+        ...e.tabela,
+        unidades: [
+          { ...u("110", 1, 30, 0, [[1]]), vista: "Praça" },
+          { ...u("19", 1, 30, 0, [[1]]), vista: "Praça" },
+          { ...u("201", 2, 30, 0, [[1]]), vista: "" },
+          u("18", 1, 30, 0, [[1]]),
+          u("001", 0, 30, 0, [[1]]),
+        ],
+      };
+      const x = { ...e, tabela };
+      const lista = (f: Partial<typeof FILTRO_VAZIO>) => andares(x, null, { ...FILTRO_VAZIO, ...f }).map((a) => [a.pavimento, ...a.unidades.map((v) => v.n)]);
+      expect(lista({ vista: "Praça" })).toEqual([[1, "19", "110"]]);
+      expect(lista({})).toEqual([
+        [2, "201"],
+        [1, "18", "19", "110"],
+        [0, "001"],
+      ]);
+      expect(opcoes(x, "vista")).toEqual(["Praça", "Rua"]);
+      expect(alcanceDosFiltros(x).andares).toEqual([0, 1, 2]);
+    });
     it("metragem: limites incluídos, só um lado, e unidade sem área na tabela fica fora", () => {
       expect(so({})).toEqual(["4", "3", "2", "1"]);
       expect(so({ areaDe: 30.77 })).toEqual(["3", "2"]);
