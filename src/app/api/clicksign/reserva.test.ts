@@ -1,8 +1,7 @@
-import PizZip from "pizzip";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { novaMinutaDaReserva } from "@/lib/contratoReserva";
 import { agora, hoje } from "@/lib/datas";
-import { docxDeTexto } from "@/lib/docx";
+import { docxDeTexto, textoDoDocx } from "@/lib/docx";
 import { preencher } from "@/lib/juridico";
 import { comValores, novaReserva } from "@/lib/reservas";
 import type { Op } from "@/lib/sincronia";
@@ -96,12 +95,7 @@ const pedir = async (rota: (r: Request) => Promise<Response>, corpo: unknown) =>
   return { status: r.status, corpo: (await r.json()) as Record<string, unknown> };
 };
 const envio = () => pedir(POST, { acao: "enviar", reservaId: "r1", assinantes });
-const texto = (bytes: Uint8Array) =>
-  new PizZip(bytes)
-    .file("word/document.xml")
-    ?.asText()
-    .replace(/<[^>]+>/g, "")
-    .replace(/\s/g, " ") ?? "";
+const texto = async (bytes: Uint8Array) => (await textoDoDocx(new Blob([bytes as BlobPart]))).replace(/\s+/g, " ");
 
 beforeEach(() => {
   banco.clear();
@@ -121,7 +115,7 @@ describe("contrato de reserva pelo ClickSign", () => {
     const [nome, arquivo, bytes, quemAssina] = enviar.mock.calls[0];
     expect(nome).toBe("Contrato de reserva, unidade 702, Torre Teste");
     expect(arquivo).toBe("Contrato de reserva, unidade 702, Torre Teste.docx");
-    expect(texto(bytes)).toContain("Unidade 702, por R$ 200.000,00, a Ana Exemplo Teste.");
+    expect(await texto(bytes)).toContain("Unidade 702, por R$ 200.000,00, a Ana Exemplo Teste.");
     expect(quemAssina).toHaveLength(2);
     const a = banco.get("assinaturas/env-1") as unknown as Assinatura;
     expect(a).toMatchObject({ reservaId: "r1", doc: "reserva", status: "enviado", enviado: { por: "Igor Teste" } });
@@ -133,18 +127,18 @@ describe("contrato de reserva pelo ClickSign", () => {
     arquivos.set("modelos/abc123.docx", new Uint8Array(await (await docxDeTexto("PAPEL TIMBRADO\nUnidade {{unidade}}, por {{preco}}, a {{proponente_nome}}.")).arrayBuffer()));
     guarda("modelos", { ...modelo, docx: "nuvem:modelos/abc123.docx" } as Modelo);
     await envio();
-    expect(texto(enviar.mock.calls[0][2])).toContain("PAPEL TIMBRADO");
+    expect(await texto(enviar.mock.calls[0][2])).toContain("PAPEL TIMBRADO");
     // texto ajustado na revisão: vai o que foi revisado, não o modelo
     guarda("minutas", { ...liberada, texto: "Texto revisado à mão" } as Minuta);
     banco.delete("assinaturas/env-1");
     await envio();
-    expect(texto(enviar.mock.calls[1][2])).toBe("Texto revisado à mão");
+    expect(await texto(enviar.mock.calls[1][2])).toBe("Texto revisado à mão");
   });
   it("não lê arquivo fora da pasta dos modelos", async () => {
     arquivos.set("fichas/abc123.docx", new Uint8Array(await (await docxDeTexto("DADOS DE OUTRA PASTA")).arrayBuffer()));
     guarda("modelos", { ...modelo, docx: "nuvem:fichas/abc123.docx" } as Modelo);
     await envio();
-    expect(texto(enviar.mock.calls[0][2])).not.toContain("OUTRA PASTA");
+    expect(await texto(enviar.mock.calls[0][2])).not.toContain("OUTRA PASTA");
   });
   it("não sai sem a liberação, com a ficha mudada, sem a confirmação ou pela segunda vez", async () => {
     guarda("minutas", { ...liberada, status: "em_revisao" } as Minuta);
