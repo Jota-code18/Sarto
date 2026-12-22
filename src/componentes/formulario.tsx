@@ -1,6 +1,6 @@
 "use client";
 import { Info, Plus, X } from "lucide-react";
-import { type ReactNode, useEffect, useId, useState } from "react";
+import { Fragment, type ReactNode, useEffect, useId, useState } from "react";
 import { brl, docValido, lerTel, lerValor, mascaraDoc, mascaraTel, soDigitos } from "@/lib/formato";
 import { NOMES_MOBILIA, temMoveis } from "@/lib/locacao";
 import type { PrazoAdministracao } from "@/lib/tipos";
@@ -306,7 +306,7 @@ function Informacao({ sobre, texto }: { sobre: string; texto: string }) {
  * `dicas`: a frase de cada seção vai para o ícone de informação ao lado do título.
  * `indice`: para o formulário que abre sozinho numa gaveta. Fixa no topo uma linha com as seções, que leva
  * a cada uma e marca a que tem campo obrigatório vazio.
- * `depois`: o que a tela põe no fim de uma seção, pelo nome dela (o aluguel escalonado, junto do aluguel).
+ * `depois`: o que a tela põe logo abaixo de um campo, pelo caminho dele (o aluguel escalonado, junto do aluguel).
  */
 export function Formulario<T>({
   grupos,
@@ -358,13 +358,15 @@ export function Formulario<T>({
           const grade = (
             <div className="grid grid-cols-6 gap-x-4 gap-y-4">
               {campos.map((c) => (
-                <Campo
-                  key={c.k}
-                  def={c}
-                  valor={lerCaminho(valor, c.k)}
-                  onMuda={(x) => onMuda(porCaminho(valor, c.k, x))}
-                  {...(c.varios ? { outros: lerCaminho(valor, c.varios.k), onOutros: (x: string[]) => onMuda(porCaminho(valor, (c.varios as { k: string }).k, x)) } : {})}
-                />
+                <Fragment key={c.k}>
+                  <Campo
+                    def={c}
+                    valor={lerCaminho(valor, c.k)}
+                    onMuda={(x) => onMuda(porCaminho(valor, c.k, x))}
+                    {...(c.varios ? { outros: lerCaminho(valor, c.varios.k), onOutros: (x: string[]) => onMuda(porCaminho(valor, (c.varios as { k: string }).k, x)) } : {})}
+                  />
+                  {depois?.[c.k] && <div className="col-span-6">{depois[c.k]}</div>}
+                </Fragment>
               ))}
             </div>
           );
@@ -375,7 +377,6 @@ export function Formulario<T>({
                 <legend className="sr-only">{g.grupo}</legend>
                 {grade}
               </fieldset>
-              {depois?.[g.grupo]}
             </Secao>
           );
         })}

@@ -1229,7 +1229,7 @@ export default function Locacao() {
                   valor={atual}
                   onMuda={setEd}
                   indice
-                  depois={{ "Aluguel e encargos": <AluguelEscalonado key={atual.id} k={atual} onMuda={(m) => setEd({ ...atual, ...m })} /> }}
+                  depois={{ iptuMensal: <AluguelEscalonado key={atual.id} k={atual} onMuda={(m) => setEd({ ...atual, ...m })} /> }}
                 />
                 {!intermediacao(atual) && <CondicoesEspeciais k={atual} onMuda={(m) => setEd({ ...atual, ...m })} />}
               </div>

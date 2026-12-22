@@ -23,7 +23,7 @@ export default {
     "src/lib/planta.ts",
     "src/lib/reservas.ts",
   ],
-  ignorePatterns: [".next", "public", "skill", ".playwright-mcp"],
+  ignorePatterns: [".next", "public", "skill", ".playwright-mcp", ".claude", "test-results"],
   ignoreStatic: true,
   reporters: ["clear-text", "progress", "html"],
   coverageAnalysis: "perTest",

@@ -693,7 +693,7 @@ export default function FunilContrato() {
               valor={ed}
               onMuda={setEd}
               dicas
-              depois={abreContrato(op) ? { Locação: <AluguelEscalonado key={ed.id} k={condicoesDoCard(ed)} onMuda={mudarCondicoes} /> } : undefined}
+              depois={abreContrato(op) ? { aluguel: <AluguelEscalonado key={ed.id} k={condicoesDoCard(ed)} onMuda={mudarCondicoes} /> } : undefined}
             />
             <section className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
