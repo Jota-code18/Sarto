@@ -159,6 +159,22 @@ describe("contrato de reserva pelo ClickSign", () => {
     expect((await envio()).corpo.erro).toContain("já está no ClickSign");
     expect(enviar).toHaveBeenCalledTimes(1);
   });
+  it("no dia do vencimento sai até a meia-noite daqui; no dia seguinte, não", async () => {
+    const corpo = `${modelo.corpo} Vence em {{reserva_vencimento}}.`;
+    const campos = { ...liberada.campos, reserva_vencimento: "22/12/2026" };
+    guarda("modelos", { ...modelo, corpo } as Modelo);
+    guarda("minutas", { ...liberada, campos, texto: preencher(corpo, campos) } as Minuta);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime("2026-12-23T03:30:00Z");
+      expect((await envio()).corpo.erro).toContain("já passou");
+      // 22h30 em Anápolis, já dia 23 no relógio do servidor
+      vi.setSystemTime("2026-12-23T01:30:00Z");
+      expect((await envio()).status).toBe(200);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it("reserva que não existe, assinante faltando e perfil sem acesso são recusados", async () => {
     expect((await pedir(POST, { acao: "enviar", reservaId: "r9", assinantes })).status).toBe(404);
     expect((await pedir(POST, { acao: "enviar", reservaId: "r1", assinantes: assinantes.slice(0, 1) })).status).toBe(400);

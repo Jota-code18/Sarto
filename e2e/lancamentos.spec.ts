@@ -80,7 +80,7 @@ test.describe("lançamentos", () => {
   test("monta a tabela na tela, sem planilha, e muda o preço de uma unidade", async ({ page }) => {
     await page.goto("/lancamentos");
     await page.getByRole("button", { name: "Cadastrar o primeiro" }).click();
-    await page.getByRole("dialog").getByLabel("Nome").fill("Torre Montada");
+    await page.getByRole("group", { name: "Empreendimento" }).getByLabel("Nome").fill("Torre Montada");
     await page.getByRole("dialog").getByRole("button", { name: "Salvar" }).click();
     await expect(page.getByText("Lançamento cadastrado. Agora monte a tabela ou suba a planilha.")).toBeVisible();
 
@@ -132,7 +132,7 @@ test.describe("lançamentos", () => {
 
     // outro lançamento sem tabela montada não recebe o rascunho deste
     await page.getByRole("button", { name: "Novo lançamento" }).first().click();
-    await page.getByRole("dialog").getByLabel("Nome").fill("Torre Sem Tabela");
+    await page.getByRole("group", { name: "Empreendimento" }).getByLabel("Nome").fill("Torre Sem Tabela");
     await page.getByRole("dialog").getByRole("button", { name: "Salvar" }).click();
     await cartao(page, "Torre Sem Tabela").getByRole("button", { name: "Montar a tabela" }).click();
     await expect(page.getByRole("dialog").getByLabel("Até o andar")).toHaveValue("1");
@@ -152,7 +152,7 @@ test.describe("lançamentos", () => {
     await expect(page.getByText("Nenhum lançamento cadastrado.")).toBeVisible();
     await page.getByRole("button", { name: "Cadastrar o primeiro" }).click();
     const gaveta = page.getByRole("dialog");
-    await gaveta.getByLabel("Nome").fill("Torre de Teste");
+    await gaveta.getByRole("group", { name: "Empreendimento" }).getByLabel("Nome").fill("Torre de Teste");
     await gaveta.getByLabel("Endereço da situação no site").fill("http://inseguro.example.com/s");
     await gaveta.getByRole("button", { name: "Salvar" }).click();
     await expect(page.getByText("O endereço da situação precisa começar com https://")).toBeVisible();

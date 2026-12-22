@@ -1,7 +1,7 @@
 import { type Assinante, validarEnvioReserva } from "@/lib/assinaturas";
 import { lerArquivo, lerRegistros } from "@/lib/banco";
 import { impedeAssinatura, minutaDaReserva } from "@/lib/contratoReserva";
-import { agora, hoje } from "@/lib/datas";
+import { agora, hojeNoBrasil } from "@/lib/datas";
 import { docxDeTexto, preencherDocx } from "@/lib/docx";
 import { usaWordDoModelo } from "@/lib/juridico";
 import type { Empreendimento, Minuta, Modelo, ReservaLancamento } from "@/lib/tipos";
@@ -37,7 +37,7 @@ export async function contratoDaReserva(
     minutas.map((r) => r.dados as Minuta),
   );
   const modelo = (minuta && (await lerUm<Modelo>("modelos", minuta.modeloId))) || undefined;
-  const impede = impedeAssinatura({ reserva, empreendimento, minuta, modelo, envios, agora: agora(), hoje: hoje() });
+  const impede = impedeAssinatura({ reserva, empreendimento, minuta, modelo, envios, agora: agora(), hoje: hojeNoBrasil() });
   if (impede || !minuta) return { status: 409, erro: impede ?? "O contrato vai para assinatura depois que a Gabi liberar." };
   const nome = `Contrato de reserva, unidade ${reserva.unidade}, ${empreendimento.nome}`.replace(/[^\p{L}\p{N} .,_-]/gu, "").slice(0, 110);
   try {
