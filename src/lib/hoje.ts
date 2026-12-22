@@ -8,6 +8,7 @@ import { brl } from "./formato";
 import { dividirComissao, ETAPAS_VENDA, emContrato, horasAte, prazoPix } from "./juridico";
 import { alertasContrato, intermediacao, situacao } from "./locacao";
 import { colunaDoCard, colunasDe } from "./quadro";
+import { pendenciasDosContratos } from "./contratoReserva";
 import { pendenciasDasReservas } from "./reservas";
 import type { Dados, Perfil, Regras } from "./tipos";
 import { dentroPadrao } from "./varredura";
@@ -341,7 +342,11 @@ function pendencias(d: Dados, r: Regras): Pend[] {
       grave: false,
       perfis: ["locacao"],
     });
-  for (const x of pendenciasDasReservas(d.empreendimentos ?? [], d.reservas ?? [], agora(), h))
+  const daReserva = [
+    ...pendenciasDasReservas(d.empreendimentos ?? [], d.reservas ?? [], agora(), h),
+    ...pendenciasDosContratos(d.empreendimentos ?? [], d.reservas ?? [], d.minutas, d.assinaturas ?? [], agora()),
+  ];
+  for (const x of daReserva)
     add({
       id: x.id,
       area: "Lançamentos",

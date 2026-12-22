@@ -22,6 +22,8 @@ export default {
     "src/lib/fin/acesso.ts",
     "src/lib/planta.ts",
     "src/lib/reservas.ts",
+    "src/lib/espelho.ts",
+    "src/lib/contratoReserva.ts",
   ],
   ignorePatterns: [".next", "public", "skill", ".playwright-mcp", ".claude", "test-results"],
   ignoreStatic: true,

@@ -1,6 +1,7 @@
 import { emailsDe, procuradorDe, telsDe } from "./contatos";
 import { ITENS_VISTORIA_ASSINADA } from "./contratacao";
 import { cpfValido, mascaraDoc, soDigitos, telDeFora } from "./formato";
+import { MIME } from "./tipoArquivo";
 import type { Assinatura, CanalAssinatura, Checklist, ContratacaoLocacao, Feito, PapelAssinante, Pessoa } from "./tipos";
 
 /**
@@ -12,6 +13,8 @@ export const NOMES_PAPEL: Record<PapelAssinante, string> = {
   procurador: "Procurador do proprietário",
   inquilino: "Inquilino",
   fiador: "Fiador",
+  proponente: "Proponente",
+  incorporadora: "Incorporadora",
   testemunha: "Testemunha",
   sarto: "Sarto",
   vistoriador: "Vistoriador",
@@ -24,14 +27,19 @@ const ROLE: Record<PapelAssinante, string> = {
   procurador: "sign",
   inquilino: "lessee",
   fiador: "guarantor",
+  // reserva de preferência não é compra e venda: assinam como partes, sem o papel de comprador ou vendedor
+  proponente: "sign",
+  incorporadora: "sign",
   testemunha: "witness",
   sarto: "sign",
   vistoriador: "sign",
   outro: "sign",
 };
-export const NOMES_DOC: Record<Assinatura["doc"], string> = { contrato: "Contrato de locação", vistoria: "Laudo de vistoria de entrada" };
+export const NOMES_DOC: Record<Assinatura["doc"], string> = { contrato: "Contrato de locação", vistoria: "Laudo de vistoria de entrada", reserva: "Contrato de reserva" };
+/** Os documentos do card da locação; o contrato de reserva tem envio próprio */
+export type DocDoCard = Exclude<Assinatura["doc"], "reserva">;
 /** O tipo do PDF assinado no catálogo de documentos */
-export const TIPO_ASSINADO: Record<Assinatura["doc"], string> = { contrato: "contrato_locacao", vistoria: "vistoria_entrada" };
+export const TIPO_ASSINADO: Record<DocDoCard, string> = { contrato: "contrato_locacao", vistoria: "vistoria_entrada" };
 
 export interface Assinante {
   nome: string;
@@ -43,7 +51,7 @@ export interface Assinante {
 }
 export interface PedidoEnvio {
   contratacaoId: string;
-  doc: Assinatura["doc"];
+  doc: DocDoCard;
   /** chave do PDF no bucket do painel */
   arquivo: string;
   nomeArquivo: string;
@@ -77,7 +85,30 @@ export function validarEnvio(x: unknown): { pedido: PedidoEnvio } | { erro: stri
   const doc = o.doc === "vistoria" ? "vistoria" : o.doc === "contrato" ? "contrato" : null;
   const arquivo = texto(o.arquivo, 80);
   if (!ID.test(contratacaoId) || !doc || !PDF.test(arquivo)) return { erro: "Pedido inválido" };
-  const lista = Array.isArray(o.assinantes) ? o.assinantes : [];
+  const quem = lerAssinantes(o.assinantes);
+  if ("erro" in quem) return quem;
+  const nomeArquivo = `${
+    texto(o.nomeArquivo, 90)
+      .replace(/\.pdf$/i, "")
+      .replace(/[^\p{L}\p{N} ._-]/gu, "") || NOMES_DOC[doc]
+  }.pdf`;
+  return { pedido: { contratacaoId, doc, arquivo, nomeArquivo, assinantes: quem.assinantes } };
+}
+
+/** O pedido do contrato de reserva: o documento sai da minuta liberada, então a tela só diz de quem é e quem assina */
+export function validarEnvioReserva(x: unknown): { reservaId: string; assinantes: Assinante[] } | { erro: string } {
+  const o = (x && typeof x === "object" ? x : {}) as Record<string, unknown>;
+  const reservaId = texto(o.reservaId, 60);
+  if (!ID.test(reservaId)) return { erro: "Pedido inválido" };
+  const quem = lerAssinantes(o.assinantes);
+  if ("erro" in quem) return quem;
+  for (const papel of ["proponente", "incorporadora"] as const)
+    if (!quem.assinantes.some((a) => a.papel === papel)) return { erro: `Falta quem assina como ${NOMES_PAPEL[papel].toLowerCase()}` };
+  return { reservaId, assinantes: quem.assinantes };
+}
+
+function lerAssinantes(x: unknown): { assinantes: Assinante[] } | { erro: string } {
+  const lista = Array.isArray(x) ? x : [];
   if (!lista.length) return { erro: "Escolha pelo menos um assinante" };
   if (lista.length > MAX_ASSINANTES) return { erro: `No máximo ${MAX_ASSINANTES} assinantes` };
   const assinantes: Assinante[] = [];
@@ -93,12 +124,7 @@ export function validarEnvio(x: unknown): { pedido: PedidoEnvio } | { erro: stri
   }
   const emails = assinantes.flatMap((a) => (a.email ? [a.email] : []));
   if (new Set(emails).size !== emails.length) return { erro: "Dois assinantes com o mesmo e-mail" };
-  const nomeArquivo = `${
-    texto(o.nomeArquivo, 90)
-      .replace(/\.pdf$/i, "")
-      .replace(/[^\p{L}\p{N} ._-]/gu, "") || NOMES_DOC[doc]
-  }.pdf`;
-  return { pedido: { contratacaoId, doc, arquivo, nomeArquivo, assinantes } };
+  return { assinantes };
 }
 
 /** Proprietário (ou o procurador dele), inquilino e fiador do card, prontos para conferir e completar na tela */
@@ -124,8 +150,9 @@ export function assinantesDoCard(c: Pick<ContratacaoLocacao, "proprietario" | "i
 export const corpoEnvelope = (nome: string) => ({
   data: { type: "envelopes", attributes: { name: nome.slice(0, 200), locale: "pt-BR", auto_close: true, remind_interval: 3, block_after_refusal: true } },
 });
+/** O ClickSign recebe PDF e Word; o tipo segue a extensão do nome */
 export const corpoDocumento = (nomeArquivo: string, base64: string) => ({
-  data: { type: "documents", attributes: { filename: nomeArquivo, content_base64: `data:application/pdf;base64,${base64}` } },
+  data: { type: "documents", attributes: { filename: nomeArquivo, content_base64: `data:${/\.docx$/i.test(nomeArquivo) ? MIME.docx : MIME.pdf};base64,${base64}` } },
 });
 export function corpoAssinante(a: Assinante) {
   const cpf = a.cpf && cpfValido(a.cpf) ? mascaraDoc(a.cpf) : "";
@@ -195,7 +222,7 @@ export function comAssinaturas(check: Checklist, envios: Assinatura[]): { check:
     if (a.doc === "contrato") {
       if (a.status !== "cancelado") marca("enviado", a.enviado);
       if (a.status === "assinado") marca("assinado", a.concluido);
-    } else if (a.status === "assinado") for (const i of ITENS_VISTORIA_ASSINADA) marca(i, a.concluido);
+    } else if (a.doc === "vistoria" && a.status === "assinado") for (const i of ITENS_VISTORIA_ASSINADA) marca(i, a.concluido);
   }
   return { check: n, doClicksign };
 }

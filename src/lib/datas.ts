@@ -4,6 +4,8 @@ export type Dia = string;
 const p2 = (n: number) => String(n).padStart(2, "0");
 const isoDe = (d: Date): Dia => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
 export const hoje = (): Dia => isoDe(new Date());
+/** O dia no Brasil, para as rotas: o servidor roda em UTC e, depois das 21h, já estaria no dia seguinte */
+export const hojeNoBrasil = (d = new Date()): Dia => new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Sao_Paulo" }).format(d);
 export const agora = () => new Date().toISOString();
 export const paraData = (d: Dia) => {
   const [a, m, dd] = d.slice(0, 10).split("-").map(Number);

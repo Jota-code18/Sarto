@@ -37,7 +37,7 @@ import {
   textoFicha,
 } from "@/lib/contratacao";
 import { baixarArquivo, brl, novoId } from "@/lib/formato";
-import { docxDeTexto } from "@/lib/arquivos";
+import { docxDeTexto } from "@/lib/docx";
 import { agora, br, brHora, hoje, maisMeses } from "@/lib/datas";
 import { levarParaContrato, type Partes, resumoDocumentos, situacaoDocumentos } from "@/lib/documentos";
 import { mobiliaDe, NOMES_GARANTIA, renovar } from "@/lib/locacao";

@@ -1,17 +1,21 @@
 import { describe, expect, it } from "vitest";
 import {
+  alcanceDosFiltros,
   andares,
   enderecoDaFonte,
-  FILTRO_VAZIO,
   faltaNoEmpreendimento,
+  FILTRO_VAZIO,
+  filtrosAMais,
   lerSituacao,
   marcarSituacao,
+  menorValor,
   novoEmpreendimento,
   opcoes,
   resumoDoEspelho,
   situacaoDa,
   situacaoDoTexto,
   tabelaDasAbas,
+  temFiltro,
 } from "./espelho";
 import type { Empreendimento } from "./tipos";
 
@@ -232,11 +236,114 @@ describe("espelho", () => {
       andares(e, aoVivo, { ...FILTRO_VAZIO, ...f })
         .flatMap((a) => a.unidades)
         .map((u) => u.n);
-    expect(so({ soLivres: true })).toEqual(["201", "101"]);
+    expect(so({ situacao: "livre" })).toEqual(["201", "101"]);
+    expect(so({ situacao: "reservada" })).toEqual(["102"]);
     expect(so({ tipologia: "Studio amplo" })).toEqual(["102"]);
-    expect(so({ vista: "Rua", ate: 205000 })).toEqual(["101"]);
+    expect(so({ vista: "Rua", valorAte: 205000 })).toEqual(["101"]);
     expect(opcoes(e, "tipologia")).toEqual(["Studio", "Studio amplo"]);
     expect(opcoes(e, "vista")).toEqual(["Avenida", "Rua"]);
+  });
+  describe("faixas do filtro", () => {
+    const u = (n: string, pavimento: number, area: number, varanda: number, precos: number[][]) => ({ n, pavimento, tipologia: "Studio", area, varanda, vista: "Rua", precos });
+    const e = empreendimento({
+      tabela: {
+        versao: "V1",
+        titulo: "",
+        arquivo: "",
+        importadaEm: "x",
+        blocos: [
+          { nome: "Sem vaga", vaga: false, colunas: ["Valor final", "Parcela"] },
+          { nome: "Com vaga", vaga: true, colunas: ["Valor final", "Parcela"] },
+        ],
+        unidades: [
+          u("1", 0, 30, 0, [[100, 10], [150]]),
+          u("2", 1, 30.77, 5, [
+            [200, 20],
+            [250, 25],
+          ]),
+          u("3", 2, 45, 0, [
+            [300, 30],
+            [350, 35],
+          ]),
+          u("4", 3, 0, 8, [[], []]),
+        ],
+      },
+    });
+    const so = (f: Partial<typeof FILTRO_VAZIO>) =>
+      andares(e, null, { ...FILTRO_VAZIO, ...f })
+        .flatMap((a) => a.unidades)
+        .map((x) => x.n);
+    it("vista separa as unidades, e no andar a 9 vem antes da 10", () => {
+      const tabela = e.tabela && {
+        ...e.tabela,
+        unidades: [
+          { ...u("110", 1, 30, 0, [[1]]), vista: "Praça" },
+          { ...u("19", 1, 30, 0, [[1]]), vista: "Praça" },
+          { ...u("201", 2, 30, 0, [[1]]), vista: "" },
+          u("18", 1, 30, 0, [[1]]),
+          u("001", 0, 30, 0, [[1]]),
+        ],
+      };
+      const x = { ...e, tabela };
+      const lista = (f: Partial<typeof FILTRO_VAZIO>) => andares(x, null, { ...FILTRO_VAZIO, ...f }).map((a) => [a.pavimento, ...a.unidades.map((v) => v.n)]);
+      expect(lista({ vista: "Praça" })).toEqual([[1, "19", "110"]]);
+      expect(lista({})).toEqual([
+        [2, "201"],
+        [1, "18", "19", "110"],
+        [0, "001"],
+      ]);
+      expect(opcoes(x, "vista")).toEqual(["Praça", "Rua"]);
+      expect(alcanceDosFiltros(x).andares).toEqual([0, 1, 2]);
+    });
+    it("metragem: limites incluídos, só um lado, e unidade sem área na tabela fica fora", () => {
+      expect(so({})).toEqual(["4", "3", "2", "1"]);
+      expect(so({ areaDe: 30.77 })).toEqual(["3", "2"]);
+      expect(so({ areaAte: 30 })).toEqual(["1"]);
+      expect(so({ areaDe: 30, areaAte: 45 })).toEqual(["3", "2", "1"]);
+      // os dois trocados querem dizer a mesma faixa
+      expect(so({ areaDe: 40, areaAte: 30 })).toEqual(["2", "1"]);
+    });
+    it("andar: o térreo é um andar como os outros", () => {
+      expect(so({ andarAte: 0 })).toEqual(["1"]);
+      expect(so({ andarDe: 0, andarAte: 1 })).toEqual(["2", "1"]);
+      expect(so({ andarDe: 2 })).toEqual(["4", "3"]);
+      expect(so({ andarDe: 1, andarAte: 0 })).toEqual(["2", "1"]);
+    });
+    it("varanda, com ou sem", () => {
+      expect(so({ varanda: "com" })).toEqual(["4", "2"]);
+      expect(so({ varanda: "sem" })).toEqual(["3", "1"]);
+    });
+    it("valor: o bloco e a coluna escolhidos é que contam, e quem não tem o valor fica fora", () => {
+      expect(so({ valorDe: 200 })).toEqual(["3", "2"]);
+      expect(so({ valorAte: 200 })).toEqual(["2", "1"]);
+      expect(so({ bloco: 1, valorAte: 250 })).toEqual(["2", "1"]);
+      expect(so({ coluna: 1, valorDe: 20, valorAte: 25 })).toEqual(["2"]);
+      expect(so({ bloco: 1, coluna: 1, valorAte: 30 })).toEqual(["2"]);
+      expect(so({ bloco: 7, valorAte: 30 })).toEqual([]);
+    });
+    it("menor valor das unidades mostradas, na coluna do filtro", () => {
+      const us = e.tabela?.unidades ?? [];
+      expect(menorValor([...us].reverse(), FILTRO_VAZIO)).toBe(100);
+      expect(menorValor(us, { ...FILTRO_VAZIO, bloco: 1, coluna: 1 })).toBe(25);
+      expect(menorValor([], FILTRO_VAZIO)).toBe(0);
+      expect(menorValor([us[3]], FILTRO_VAZIO)).toBe(0);
+    });
+    it("alcance: andares em ordem, menor e maior área e se há varanda para separar", () => {
+      expect(alcanceDosFiltros(e)).toEqual({ andares: [0, 1, 2, 3], areaMin: 30, areaMax: 45, varanda: true });
+      expect(alcanceDosFiltros({ ...e, tabela: undefined })).toEqual({ andares: [], areaMin: 0, areaMax: 0, varanda: false });
+      const tabela = e.tabela;
+      if (!tabela) throw new Error("sem tabela");
+      expect(alcanceDosFiltros({ ...e, tabela: { ...tabela, unidades: tabela.unidades.filter((x) => x.varanda > 0) } }).varanda).toBe(false);
+      expect(alcanceDosFiltros({ ...e, tabela: { ...tabela, unidades: tabela.unidades.filter((x) => !x.varanda) } }).varanda).toBe(false);
+    });
+    it("sabe se há filtro em uso e quantos estão guardados em Mais filtros", () => {
+      expect(temFiltro(FILTRO_VAZIO)).toBe(false);
+      expect(temFiltro({ ...FILTRO_VAZIO })).toBe(false);
+      expect(temFiltro({ ...FILTRO_VAZIO, andarDe: 0 })).toBe(true);
+      expect(filtrosAMais({ ...FILTRO_VAZIO, tipologia: "Studio", areaDe: 30, situacao: "livre", valorAte: 9 })).toBe(0);
+      expect(filtrosAMais({ ...FILTRO_VAZIO, andarDe: 0, andarAte: 3, situacao: "vendida" })).toBe(2);
+      expect(filtrosAMais({ ...FILTRO_VAZIO, andarAte: 0, varanda: "com", bloco: 1, coluna: 1, valorDe: 5 })).toBe(4);
+    });
   });
   it("o cadastro pede nome e endereço https", () => {
     const e = novoEmpreendimento("2026-12-19");

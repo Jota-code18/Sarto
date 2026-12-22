@@ -3,7 +3,7 @@ import { br, diasEntre, hoje, porExtenso } from "./datas";
 import { arred, brl, mascaraDoc, valorExtenso } from "./formato";
 import { textoCondicoes } from "./condicoes";
 import { COLUNA_ASSINATURA, checklistDoCard, type EtapaContrato } from "./contratacao";
-import type { Checklist, Contrato, Dossie, Participante, Regras, Venda } from "./tipos";
+import type { Checklist, Contrato, Dossie, Minuta, Modelo, Participante, Regras, Venda } from "./tipos";
 
 /**
  * Funil de contrato de venda (issue #79): da venda fechada ao cartório, no mesmo desenho do
@@ -201,6 +201,27 @@ export function preencher(corpo: string, campos: Record<string, string>) {
   return corpo.replace(/\{\{\s*([\w.]+)\s*\}\}/g, (tudo, k: string) => campos[k]?.trim() || tudo);
 }
 
+/** Liberada, a minuta sai no Word do modelo só enquanto o texto dele ainda for o que a Gabi revisou */
+export const usaWordDoModelo = (m: Pick<Minuta, "campos" | "texto">, modelo: Modelo | undefined): modelo is Modelo & { docx: string } =>
+  !!modelo?.docx && preencher(modelo.corpo, m.campos) === m.texto;
+
+const igual = (a: object = {}, b: object = {}) => {
+  const [x, y] = [a, b] as Record<string, unknown>[];
+  return [...new Set([...Object.keys(x), ...Object.keys(y)])].every((k) => x[k] === y[k]);
+};
+/** Título, notas e prazo podem mudar depois da revisão; isto não */
+const REVISADO = ["texto", "modeloId", "vendaId", "contratoId", "reservaId"] as const;
+
+/**
+ * Só quem revisa libera uma minuta. Quem não revisa pode regravar a que já está liberada, desde que nada
+ * do que foi revisado tenha mudado. O servidor confere antes de gravar.
+ */
+export function liberaSemRevisao(nova: Minuta, guardada: Minuta | undefined): boolean {
+  if (nova.status !== "liberada") return false;
+  if (guardada?.status !== "liberada") return true;
+  return REVISADO.some((k) => nova[k] !== guardada[k]) || !igual(nova.campos, guardada.campos) || !igual(nova.base, guardada.base) || !igual(nova.revisao, guardada.revisao);
+}
+
 export const camposVazios = (corpo: string, campos: Record<string, string>) => camposDe(corpo).filter((k) => !campos[k]?.trim());
 
 const NOME_CAMPO: Record<string, string> = {
@@ -250,6 +271,35 @@ const NOME_CAMPO: Record<string, string> = {
   exclusividade: "Exclusividade",
   imovel_endereco: "Endereço do imóvel",
   aviso_dias: "Dias de aviso prévio",
+  proponente_nome: "Nome do proponente",
+  proponente_doc: "CPF do proponente",
+  proponente_rg: "RG do proponente",
+  proponente_nacionalidade: "Nacionalidade do proponente",
+  proponente_estado_civil: "Estado civil do proponente",
+  proponente_profissao: "Profissão do proponente",
+  proponente_endereco: "Endereço do proponente",
+  proponente_email: "E-mail do proponente",
+  proponente_telefone: "Telefone do proponente",
+  proponente_qualificacao: "Qualificação do proponente",
+  conta_devolucao: "Conta ou Pix para devolução",
+  empreendimento: "Empreendimento",
+  incorporadora: "Incorporadora",
+  unidade: "Unidade",
+  unidade_descricao: "Descrição da unidade",
+  vaga: "Vaga",
+  tabela_versao: "Versão da tabela",
+  preco_composicao: "Composição do preço",
+  reserva_valor: "Valor da reserva",
+  reserva_extenso: "Valor da reserva por extenso",
+  reserva_vencimento: "Vencimento da reserva",
+  entrada: "Entrada",
+  entrada_extenso: "Entrada por extenso",
+  entrada_saldo: "Saldo da entrada",
+  entrada_saldo_extenso: "Saldo da entrada por extenso",
+  entrada_parcelas: "Parcelas da entrada",
+  saldo_preco: "Saldo do preço",
+  saldo_preco_extenso: "Saldo do preço por extenso",
+  condicoes_pagamento: "Condições de pagamento",
 };
 export const nomeCampo = (k: string) => NOME_CAMPO[k] ?? k.replace(/_/g, " ");
 

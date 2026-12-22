@@ -10,16 +10,17 @@ import { useParam } from "@/componentes/uso";
 import { apagarAnexos } from "@/lib/arquivos";
 import { bate } from "@/lib/busca";
 import { hoje } from "@/lib/datas";
+import { ehDeReserva } from "@/lib/contratoReserva";
 import { faltaNoEmpreendimento, novoEmpreendimento } from "@/lib/espelho";
 import { anexosDas, reservasDo } from "@/lib/reservas";
 import { acao, useSarto } from "@/lib/store";
-import type { Empreendimento } from "@/lib/tipos";
+import type { Empreendimento, Modelo } from "@/lib/tipos";
 import { CartaoLancamento } from "./cartao";
 import { MontarTabela } from "./montar";
 
 /** O que a gaveta de cadastro muda: a tabela entra pela planilha ou é montada na tela */
-type Cadastro = Pick<Empreendimento, "id" | "nome" | "incorporadora" | "fonteSituacao" | "totalVagas" | "registroAte" | "registradoEm" | "obs">;
-const cadastroDe = ({ id, nome, incorporadora, fonteSituacao, totalVagas, registroAte, registradoEm, obs }: Empreendimento): Cadastro => ({
+type Cadastro = Pick<Empreendimento, "id" | "nome" | "incorporadora" | "fonteSituacao" | "totalVagas" | "registroAte" | "registradoEm" | "contrato" | "obs">;
+const cadastroDe = ({ id, nome, incorporadora, fonteSituacao, totalVagas, registroAte, registradoEm, contrato, obs }: Empreendimento): Cadastro => ({
   id,
   nome,
   incorporadora,
@@ -27,6 +28,7 @@ const cadastroDe = ({ id, nome, incorporadora, fonteSituacao, totalVagas, regist
   totalVagas,
   registroAte,
   registradoEm,
+  contrato,
   obs,
 });
 
@@ -48,6 +50,33 @@ const GRUPOS: GrupoDef[] = [
       { k: "obs", nome: "Observações", tipo: "area", col: 6 },
     ],
   },
+];
+/** Vale para o contrato de todas as reservas do lançamento; o modelo é o que a Gabi subiu */
+const gruposDoContrato = (modelos: Modelo[]): GrupoDef[] => [
+  {
+    grupo: "Contrato de reserva",
+    descricao: modelos.length
+      ? "O painel preenche o modelo com a ficha de cada cliente, e a Gabi revisa antes de sair para assinatura."
+      : "Ainda não há modelo de contrato de reserva. A Gabi sobe o Word da incorporadora em Minutas e modelos, com os campos entre chaves duplas, e ele aparece aqui.",
+    campos: [
+      { k: "contrato.modeloId", nome: "Modelo do contrato", tipo: "opcoes", col: 4, opcoes: [{ id: "", nome: "A escolher" }, ...modelos.map((m) => ({ id: m.id, nome: m.nome }))] },
+      { k: "contrato.valorReserva", nome: "Valor da reserva", tipo: "dinheiro", col: 2, dica: "O valor fixo que o cliente paga para reservar, abatido da entrada." },
+    ],
+  },
+  ...(
+    [
+      ["incorporadora", "Quem assina pela incorporadora"],
+      ["sarto", "Quem assina pela Sarto"],
+    ] as const
+  ).map(([k, grupo]) => ({
+    grupo,
+    campos: [
+      { k: `contrato.${k}.nome`, nome: "Nome completo", col: 6 as const },
+      { k: `contrato.${k}.email`, nome: "E-mail", tipo: "email" as const, col: 2 as const },
+      { k: `contrato.${k}.tel`, nome: "Celular", tipo: "tel" as const, col: 2 as const },
+      { k: `contrato.${k}.cpf`, nome: "CPF", tipo: "doc" as const, col: 2 as const },
+    ],
+  })),
 ];
 
 /** quais cards ficam abertos neste aparelho; sem escolha, só abre quando há um lançamento só */
@@ -91,10 +120,17 @@ export default function Lancamentos() {
       return novo;
     });
 
+  const grupos = useMemo(() => [...GRUPOS, ...gruposDoContrato(dados.modelos.filter(ehDeReserva))], [dados.modelos]);
   const cadastros = useMemo(() => lista.map(cadastroDe), [lista]);
   const avisoRascunho = useRascunho("empreendimento", ed, setEd, cadastros);
   const suas = ed ? dados.reservas.filter((r) => r.empreendimento === ed.id) : [];
   const novo = () => setEd(cadastroDe(novoEmpreendimento(hoje())));
+
+  const pedirExclusao = () => {
+    if (dados.assinaturas.some((a) => suas.some((r) => r.id === a.reservaId)))
+      return avisar("Este lançamento tem contrato de reserva no ClickSign e não pode ser excluído.", "erro");
+    setApaga(true);
+  };
 
   const salvarCadastro = () => {
     if (!ed) return;
@@ -171,7 +207,7 @@ export default function Lancamentos() {
           ed && (
             <>
               {lista.some((x) => x.id === ed.id) && (
-                <Botao tom="texto" icone={Trash2} onClick={() => setApaga(true)}>
+                <Botao tom="texto" icone={Trash2} onClick={pedirExclusao}>
                   Excluir
                 </Botao>
               )}
@@ -183,7 +219,7 @@ export default function Lancamentos() {
         }
       >
         {avisoRascunho}
-        {ed && <Formulario grupos={GRUPOS} valor={ed} onMuda={setEd} />}
+        {ed && <Formulario grupos={grupos} valor={ed} onMuda={setEd} />}
       </Gaveta>
 
       <Confirmar
@@ -198,6 +234,7 @@ export default function Lancamentos() {
         onSim={() => {
           // apagar é apagar: os dados e os documentos dos clientes saem junto
           apagarAnexos(...anexosDas(suas));
+          for (const m of dados.minutas) if (suas.some((r) => r.id === m.reservaId)) remover("minutas", m.id);
           for (const r of suas) remover("reservas", r.id);
           if (ed) remover("empreendimentos", ed.id);
           setApaga(false);

@@ -540,7 +540,7 @@ export interface Documento {
 }
 
 /** Quem assina no ClickSign e por onde recebe o pedido */
-export type PapelAssinante = "proprietario" | "procurador" | "inquilino" | "fiador" | "testemunha" | "sarto" | "vistoriador" | "outro";
+export type PapelAssinante = "proprietario" | "procurador" | "inquilino" | "fiador" | "proponente" | "incorporadora" | "testemunha" | "sarto" | "vistoriador" | "outro";
 export type CanalAssinatura = "email" | "whatsapp";
 /**
  * Um envio ao ClickSign (issue #81): um envelope com um PDF do card. Só o servidor grava: a rota
@@ -572,9 +572,12 @@ export interface Assinatura {
   /** o id do envelope no ClickSign */
   id: string;
   documentoId: string;
+  /** o card da locação; vazio no contrato de reserva */
   contratacaoId: string;
-  doc: "contrato" | "vistoria";
-  /** o PDF enviado, do bucket do painel */
+  /** a reserva do lançamento, no contrato de reserva */
+  reservaId?: string;
+  doc: "contrato" | "vistoria" | "reserva";
+  /** o PDF enviado, do bucket do painel; o contrato de reserva é montado na hora do envio e não tem chave */
   arquivo: { chave: string; nome: string };
   assinantes: { nome: string; papel: PapelAssinante; canal: CanalAssinatura }[];
   status: "enviado" | "assinado" | "cancelado";
@@ -582,6 +585,8 @@ export interface Assinatura {
   concluido?: Feito;
   /** o PDF assinado, guardado em documentos */
   documentoAssinado?: string;
+  /** o PDF assinado do contrato de reserva, na pasta das reservas */
+  assinado?: Anexo;
   /** o pedido saiu, mas o aviso aos assinantes não: reenviar pelo ClickSign */
   semAviso?: boolean;
 }
@@ -683,6 +688,22 @@ export interface Planta {
   /** preço sem vaga escrito à mão numa unidade; vale mais que o do m² */
   precos: Record<string, number>;
 }
+/** Quem assina o contrato de reserva por uma empresa */
+export interface Signatario {
+  nome: string;
+  email: string;
+  tel: string;
+  cpf: string;
+}
+/** O que vale para o contrato de reserva de todas as unidades do lançamento */
+interface ContratoLancamento {
+  /** o modelo da incorporadora, em Minutas e modelos */
+  modeloId?: string;
+  /** o valor fixo que o cliente paga pela reserva, abatido da entrada */
+  valorReserva?: number;
+  incorporadora?: Partial<Signatario>;
+  sarto?: Partial<Signatario>;
+}
 /** Empreendimento em lançamento: tabela de vendas e de onde vem a situação das unidades */
 export interface Empreendimento {
   id: string;
@@ -702,6 +723,7 @@ export interface Empreendimento {
   registroAte?: Dia;
   /** quando a incorporação foi registrada */
   registradoEm?: Dia;
+  contrato?: ContratoLancamento;
 }
 
 /**
@@ -722,6 +744,14 @@ export interface ReservaLancamento {
   telefone: string;
   email: string;
   profissao?: string;
+  /** com o órgão emissor, como sai no contrato */
+  rg?: string;
+  nacionalidade?: string;
+  estadoCivil?: string;
+  /** rua, número, bairro, cidade, UF e CEP */
+  endereco?: string;
+  /** em quantas vezes o cliente paga a entrada, depois de abatido o valor da reserva */
+  entradaVezes?: number;
   /** banco, agência e conta, ou Pix: para onde a incorporadora devolve o valor se o cliente desistir */
   conta?: string;
   /** nº da vaga; em branco, a reserva é sem vaga */
@@ -849,6 +879,10 @@ export interface Minuta {
   modeloId: string;
   vendaId?: string;
   contratoId?: string;
+  /** a reserva do lançamento de onde o contrato saiu */
+  reservaId?: string;
+  /** o que a ficha da reserva preencheu: se ela mudar, o contrato precisa ser refeito */
+  base?: Record<string, string>;
   campos: Record<string, string>;
   texto: string;
   status: "rascunho" | "em_revisao" | "ajustar" | "liberada";

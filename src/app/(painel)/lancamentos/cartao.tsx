@@ -2,7 +2,7 @@
 import { Ban, ChevronDown, CircleCheck, Clock, LayoutGrid, Pencil, Plus, RefreshCw, Upload, UserRound } from "lucide-react";
 import { type ChangeEvent, type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
 import { Dinheiro } from "@/componentes/formulario";
-import { Botao, Busca, Confirmar, cx, Escolha, estiloBotao, Gaveta, ListaInfo, Nota, Selo, type Tom, Vazio } from "@/componentes/ui";
+import { Botao, Confirmar, cx, Escolha, estiloBotao, Gaveta, ListaInfo, Nota, Selo, type Tom, Vazio } from "@/componentes/ui";
 import { useAgora } from "@/componentes/uso";
 import { bate } from "@/lib/busca";
 import { agora, br, brHora, hoje, prazo } from "@/lib/datas";
@@ -13,13 +13,14 @@ import {
   grandeDemais,
   MARCAVEIS,
   marcarSituacao,
-  opcoes,
+  menorValor,
   resumoDoEspelho,
   SITUACOES,
   type SituacaoAoVivo,
   type SituacaoNoEspelho,
   situacaoDa,
   tabelaDasAbas,
+  temFiltro,
 } from "@/lib/espelho";
 import { brl, brlInteiro, mascaraDoc, num } from "@/lib/formato";
 import { lerAbasXlsx } from "@/lib/planilha";
@@ -28,6 +29,7 @@ import { avisoDoRegistro, bloqueadaAte, filaDa, novaReserva, ocupa, resumoDasRes
 import { acao } from "@/lib/store";
 import type { Empreendimento, ReservaLancamento, SituacaoUnidade, TabelaVendas, UnidadeVenda } from "@/lib/tipos";
 import { TOM_RESERVA } from "./andamento";
+import { FiltrosDoEspelho } from "./filtros";
 import { GavetaReserva } from "./reserva";
 
 type ReservaNumerada = ReservaLancamento & { numero: number };
@@ -142,7 +144,13 @@ export function CartaoLancamento({
         .filter((a) => a.unidades.length)
     : [];
   const mostradas = pisos.reduce((s, a) => s + a.unidades.length, 0);
-  const filtrando = filtro !== FILTRO_VAZIO || !!q;
+  const filtrando = temFiltro(filtro) || !!q;
+  const menor = filtrando
+    ? menorValor(
+        pisos.flatMap((a) => a.unidades),
+        filtro,
+      )
+    : 0;
   const unidade = e.tabela?.unidades.find((u) => u.n === aberta) ?? null;
   const daSarto = new Map(reservas.filter((r) => ocupa(r) !== null).map((r) => [r.unidade, r]));
   const somaReservas = resumoDasReservas(reservas);
@@ -282,44 +290,27 @@ export function CartaoLancamento({
               <>
                 <div className="mb-4">{acoes}</div>
                 {gravaReservas && <ListaReservas e={e} reservas={reservas} aoVivo={aoVivo} instante={instante} onNova={() => reservar()} onAbre={abrirReserva} />}
-                <div className="mb-4 flex flex-wrap items-end gap-2">
-                  <Busca valor={q} onMuda={setQ} placeholder="Buscar unidade, tipologia ou vista" />
-                  <Escolha
-                    rotulo="Tipologia"
-                    valor={filtro.tipologia}
-                    onMuda={(tipologia) => setFiltro({ ...filtro, tipologia })}
-                    opcoes={[{ id: "", nome: "Tipologias" }, ...opcoes(e, "tipologia").map((t) => ({ id: t, nome: t }))]}
-                  />
-                  <Escolha
-                    rotulo="Vista"
-                    valor={filtro.vista}
-                    onMuda={(vista) => setFiltro({ ...filtro, vista })}
-                    opcoes={[{ id: "", nome: "Vistas" }, ...opcoes(e, "vista").map((t) => ({ id: t, nome: t }))]}
-                  />
-                  <label className="flex min-h-11 items-center gap-2 text-[14px]" htmlFor={`${corpo}-ate`}>
-                    Até
-                    <Dinheiro id={`${corpo}-ate`} valor={filtro.ate} onMuda={(ate) => setFiltro({ ...filtro, ate })} className="w-36" />
-                  </label>
-                  <label className="flex min-h-11 items-center gap-2 text-[14px]">
-                    <input type="checkbox" className="size-4" checked={filtro.soLivres} onChange={(x) => setFiltro({ ...filtro, soLivres: x.target.checked })} />
-                    Só livres
-                  </label>
-                  {filtrando && (
-                    <Botao
-                      tom="texto"
-                      onClick={() => {
-                        setFiltro(FILTRO_VAZIO);
-                        setQ("");
-                      }}
-                    >
-                      Limpar
-                    </Botao>
-                  )}
-                </div>
+                <FiltrosDoEspelho
+                  e={e}
+                  filtro={filtro}
+                  onMuda={setFiltro}
+                  q={q}
+                  onBusca={setQ}
+                  onLimpar={
+                    filtrando
+                      ? () => {
+                          setFiltro(FILTRO_VAZIO);
+                          setQ("");
+                        }
+                      : undefined
+                  }
+                />
 
                 <Legenda comSarto={gravaReservas && daSarto.size > 0} />
                 <p className="mb-3 text-[13px] text-cinza" role="status">
-                  {filtrando ? `${mostradas} de ${resumo.total} unidades com esses filtros.` : `${resumo.total} unidades em ${pisos.length} andares.`}
+                  {filtrando
+                    ? `${mostradas} de ${resumo.total} unidades com esses filtros.${menor ? ` ${e.tabela.blocos[filtro.bloco]?.colunas[filtro.coluna] || "Valor"} a partir de ${dinheiro(menor)}.` : ""}`
+                    : `${resumo.total} unidades em ${pisos.length} andares.`}
                 </p>
 
                 {pisos.length === 0 ? (

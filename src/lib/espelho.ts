@@ -236,24 +236,79 @@ export function resumoDoEspelho(e: Empreendimento, aoVivo: SituacaoAoVivo | null
 export interface FiltroEspelho {
   tipologia: string;
   vista: string;
-  soLivres: boolean;
-  /** preço máximo pelo 1º bloco; 0 é sem limite */
-  ate: number;
+  situacao: SituacaoNoEspelho | "";
+  /** área privativa em m²; 0 é sem limite */
+  areaDe: number;
+  areaAte: number;
+  /** o térreo é o andar 0, por isso "sem limite" aqui é null */
+  andarDe: number | null;
+  andarAte: number | null;
+  varanda: "" | "com" | "sem";
+  /** qual valor da tabela conta: o bloco (sem ou com vaga) e a coluna dele (valor final, entrada, parcela) */
+  bloco: number;
+  coluna: number;
+  /** 0 é sem limite */
+  valorDe: number;
+  valorAte: number;
 }
-export const FILTRO_VAZIO: FiltroEspelho = { tipologia: "", vista: "", soLivres: false, ate: 0 };
+export const FILTRO_VAZIO: FiltroEspelho = {
+  tipologia: "",
+  vista: "",
+  situacao: "",
+  areaDe: 0,
+  areaAte: 0,
+  andarDe: null,
+  andarAte: null,
+  varanda: "",
+  bloco: 0,
+  coluna: 0,
+  valorDe: 0,
+  valorAte: 0,
+};
+export const temFiltro = (f: FiltroEspelho) => (Object.keys(FILTRO_VAZIO) as (keyof FiltroEspelho)[]).some((k) => f[k] !== FILTRO_VAZIO[k]);
+/** Quantos dos filtros guardados em "Mais filtros" estão em uso ("só livres" fica fora, à vista) */
+export const filtrosAMais = (f: FiltroEspelho) =>
+  [f.andarDe !== null || f.andarAte !== null, f.varanda, f.situacao && f.situacao !== "livre", f.bloco || f.coluna, f.valorDe].filter(Boolean).length;
+
+/** Dentro da faixa, com os limites incluídos; quem digita os dois trocados quis dizer a mesma faixa */
+function naFaixa(v: number, a: number | null, b: number | null) {
+  const [de, ate] = a !== null && b !== null && a > b ? [b, a] : [a, b];
+  return (de === null || v >= de) && (ate === null || v <= ate);
+}
+/** Área e valor: 0 no filtro é sem limite, e a unidade sem o dado na tabela não entra na faixa */
+const naMedida = (v: number, de: number, ate: number) => (!de && !ate) || (v > 0 && naFaixa(v, de || null, ate || null));
+const valorDoFiltro = (u: UnidadeVenda, f: FiltroEspelho) => u.precos[f.bloco]?.[f.coluna] ?? 0;
 
 /** Andares de cima para baixo, como o prédio; no andar, as unidades em ordem */
 export function andares(e: Empreendimento, aoVivo: SituacaoAoVivo | null, f: FiltroEspelho): { pavimento: number; unidades: UnidadeVenda[] }[] {
   const ok = (u: UnidadeVenda) =>
     (!f.tipologia || u.tipologia === f.tipologia) &&
     (!f.vista || u.vista === f.vista) &&
-    (!f.soLivres || situacaoDa(e, u.n, aoVivo) === "livre") &&
-    (!f.ate || precoBase(u) <= f.ate);
+    (!f.situacao || situacaoDa(e, u.n, aoVivo) === f.situacao) &&
+    (!f.varanda || (f.varanda === "com") === u.varanda > 0) &&
+    naFaixa(u.pavimento, f.andarDe, f.andarAte) &&
+    naMedida(u.area, f.areaDe, f.areaAte) &&
+    naMedida(valorDoFiltro(u, f), f.valorDe, f.valorAte);
   const por = new Map<number, UnidadeVenda[]>();
   for (const u of (e.tabela?.unidades ?? []).filter(ok)) por.set(u.pavimento, [...(por.get(u.pavimento) ?? []), u]);
   return [...por.entries()]
     .sort((a, b) => b[0] - a[0])
     .map(([pavimento, us]) => ({ pavimento, unidades: us.sort((a, b) => a.n.localeCompare(b.n, undefined, { numeric: true })) }));
+}
+
+/** O menor valor entre as unidades mostradas, na coluna que o filtro usa; 0 quando nenhuma tem esse valor */
+export const menorValor = (us: UnidadeVenda[], f: FiltroEspelho) => us.map((u) => valorDoFiltro(u, f)).reduce((m, v) => (v > 0 && (!m || v < m) ? v : m), 0);
+
+/** O que a tabela tem para filtrar: os andares e a menor e a maior área. Filtro que não separa nada não aparece */
+export function alcanceDosFiltros(e: Empreendimento) {
+  const us = e.tabela?.unidades ?? [];
+  const areas = us.map((u) => u.area).filter((a) => a > 0);
+  return {
+    andares: [...new Set(us.map((u) => u.pavimento))].sort((a, b) => a - b),
+    areaMin: areas.length ? Math.min(...areas) : 0,
+    areaMax: areas.length ? Math.max(...areas) : 0,
+    varanda: us.some((u) => u.varanda > 0) && us.some((u) => !(u.varanda > 0)),
+  };
 }
 
 /** Valores distintos de um campo, para os filtros */

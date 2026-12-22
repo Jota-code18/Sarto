@@ -45,6 +45,25 @@ test.describe("lançamentos", () => {
     await exemplo.getByRole("button", { name: "Limpar" }).click();
     await expect(exemplo.getByText("12 unidades em 3 andares.")).toBeVisible();
 
+    // metragem à vista: áreas de 34, 38, 42 e 46 m² por andar
+    await exemplo.getByLabel("Metragem de").fill("40");
+    await expect(exemplo.getByText("6 de 12 unidades com esses filtros.")).toBeVisible();
+    await exemplo.getByLabel("Metragem até").fill("42,5");
+    await expect(exemplo.getByText(/^3 de 12 unidades com esses filtros\. Valor final a partir de R\$\s235\.000\.$/)).toBeVisible();
+    // o resto fica em "Mais filtros", que conta quantos estão em uso
+    await exemplo.getByRole("button", { name: "Mais filtros" }).click();
+    await exemplo.getByLabel("Andar de").selectOption("2º");
+    await exemplo.getByLabel("Vaga no preço").selectOption("Com vaga (+ R$ 20.000)");
+    await exemplo.getByLabel("Filtrar o valor por").selectOption("Entrada 10%");
+    await expect(exemplo.getByText(/^2 de 12 unidades com esses filtros\. Entrada 10% a partir de R\$\s26\.000\.$/)).toBeVisible();
+    await expect(exemplo.getByRole("button", { name: "Mais filtros (2)" })).toBeVisible();
+    await exemplo.getByLabel("Entrada 10% até").fill("26000");
+    await expect(exemplo.getByText("1 de 12 unidades com esses filtros.")).toBeVisible();
+    await expect(exemplo.getByRole("button", { name: /^Unidade 203,/ })).toBeVisible();
+    await exemplo.getByRole("button", { name: "Limpar" }).click();
+    await expect(exemplo.getByLabel("Metragem de")).toHaveValue("");
+    await expect(exemplo.getByText("12 unidades em 3 andares.")).toBeVisible();
+
     await exemplo.getByRole("button", { name: /^Unidade 102,/ }).click();
     const gaveta = page.getByRole("dialog");
     await expect(gaveta.getByText("Unidade 102")).toBeVisible();
@@ -61,7 +80,7 @@ test.describe("lançamentos", () => {
   test("monta a tabela na tela, sem planilha, e muda o preço de uma unidade", async ({ page }) => {
     await page.goto("/lancamentos");
     await page.getByRole("button", { name: "Cadastrar o primeiro" }).click();
-    await page.getByRole("dialog").getByLabel("Nome").fill("Torre Montada");
+    await page.getByRole("group", { name: "Empreendimento" }).getByLabel("Nome").fill("Torre Montada");
     await page.getByRole("dialog").getByRole("button", { name: "Salvar" }).click();
     await expect(page.getByText("Lançamento cadastrado. Agora monte a tabela ou suba a planilha.")).toBeVisible();
 
@@ -113,7 +132,7 @@ test.describe("lançamentos", () => {
 
     // outro lançamento sem tabela montada não recebe o rascunho deste
     await page.getByRole("button", { name: "Novo lançamento" }).first().click();
-    await page.getByRole("dialog").getByLabel("Nome").fill("Torre Sem Tabela");
+    await page.getByRole("group", { name: "Empreendimento" }).getByLabel("Nome").fill("Torre Sem Tabela");
     await page.getByRole("dialog").getByRole("button", { name: "Salvar" }).click();
     await cartao(page, "Torre Sem Tabela").getByRole("button", { name: "Montar a tabela" }).click();
     await expect(page.getByRole("dialog").getByLabel("Até o andar")).toHaveValue("1");
@@ -133,7 +152,7 @@ test.describe("lançamentos", () => {
     await expect(page.getByText("Nenhum lançamento cadastrado.")).toBeVisible();
     await page.getByRole("button", { name: "Cadastrar o primeiro" }).click();
     const gaveta = page.getByRole("dialog");
-    await gaveta.getByLabel("Nome").fill("Torre de Teste");
+    await gaveta.getByRole("group", { name: "Empreendimento" }).getByLabel("Nome").fill("Torre de Teste");
     await gaveta.getByLabel("Endereço da situação no site").fill("http://inseguro.example.com/s");
     await gaveta.getByRole("button", { name: "Salvar" }).click();
     await expect(page.getByText("O endereço da situação precisa começar com https://")).toBeVisible();

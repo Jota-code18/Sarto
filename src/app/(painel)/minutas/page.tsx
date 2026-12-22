@@ -1,15 +1,21 @@
 "use client";
 import { FileDown, FileUp, Plus, Printer, Trash2 } from "lucide-react";
+import Link from "next/link";
 import { useState } from "react";
 import { useBusca } from "@/componentes/busca";
+import { usePosso } from "@/componentes/ficha";
 import { Abas, Botao, Busca, Cabecalho, Confirmar, cx, estiloBotao, Fita, Gaveta, Nota, Selo, type Tom, Vazio } from "@/componentes/ui";
 import { useParam } from "@/componentes/uso";
-import { docxDeTexto, guardar, pegar, preencherDocx, textoDoDocx, conferir } from "@/lib/arquivos";
-import { agora, brHora } from "@/lib/datas";
+import { conferir, guardar, pegar } from "@/lib/arquivos";
+import { camposDaReserva, datasDaLiberacao } from "@/lib/contratoReserva";
+import { agora, brHora, hoje } from "@/lib/datas";
+import { docxDeTexto, preencherDocx, textoDoDocx } from "@/lib/docx";
 import { baixarArquivo, novoId } from "@/lib/formato";
-import { camposDaVenda, camposDe, camposDoContrato, camposVazios, horasAte, MARCA, nomeCampo, preencher } from "@/lib/juridico";
+import { camposDaVenda, camposDe, camposDoContrato, camposVazios, horasAte, MARCA, nomeCampo, preencher, usaWordDoModelo } from "@/lib/juridico";
+import { novoEmpreendimento } from "@/lib/espelho";
 import { taxaAdm } from "@/lib/locacao";
 import { pode, quemPode } from "@/lib/regras";
+import { novaReserva } from "@/lib/reservas";
 import { acao, useSarto } from "@/lib/store";
 import type { Minuta, Modelo } from "@/lib/tipos";
 import { bate } from "@/lib/busca";
@@ -20,6 +26,11 @@ const ST: Record<Minuta["status"], { nome: string; tom: Tom }> = {
   ajustar: { nome: "Ajustar", tom: "erro" },
   liberada: { nome: "Liberada", tom: "ok" },
 };
+
+/** Campos de frase inteira: precisam de mais espaço para conferir */
+const LONGOS = new Set(["condicoes", "condicoes_pagamento", "unidade_descricao", "preco_composicao", "proponente_endereco"]);
+/** O que o contrato de reserva de um lançamento preenche sozinho, para quem monta o modelo */
+const CAMPOS_RESERVA = Object.keys(camposDaReserva(novaReserva("", hoje()), novoEmpreendimento(hoje()), hoje()));
 
 function EditarMinuta({ m, onFecha }: { m: Minuta; onFecha: () => void }) {
   const { dados, perfil, regras } = useSarto();
@@ -49,7 +60,7 @@ function EditarMinuta({ m, onFecha }: { m: Minuta; onFecha: () => void }) {
       .trim()}.docx`;
     try {
       // liberada usa o arquivo da Gabi só se o texto dele ainda for o que ela revisou
-      const usaWord = modelo?.docx && (liberada ? preencher(corpo, f.campos) === f.texto : !manual);
+      const usaWord = liberada ? usaWordDoModelo(f, modelo) : !manual;
       if (modelo?.docx && usaWord) {
         const b = await pegar(modelo.docx);
         if (!b) return avisar("O modelo .docx está em outro navegador", "erro");
@@ -124,7 +135,8 @@ function EditarMinuta({ m, onFecha }: { m: Minuta; onFecha: () => void }) {
                   }
                   onClick={() => {
                     const r = feito();
-                    gravar({ ...f, status: "liberada", revisao: r, texto });
+                    const n = f.reservaId ? { ...f, ...datasDaLiberacao(f, hoje()) } : f;
+                    gravar({ ...n, status: "liberada", revisao: r, texto: manual ? texto : preencher(corpo, n.campos) });
                     setManual(true);
                     if (f.vendaId) {
                       const v = dados.vendas.find((x) => x.id === f.vendaId);
@@ -148,6 +160,11 @@ function EditarMinuta({ m, onFecha }: { m: Minuta; onFecha: () => void }) {
             </Nota>
           ) : (
             <Nota tom="alerta">{MARCA} Só sai sem a marca depois que a Gabi liberar.</Nota>
+          )}
+          {f.reservaId && dados.reservas.some((r) => r.id === f.reservaId) && (
+            <Link className={estiloBotao()} href={`/lancamentos?r=${f.reservaId}`}>
+              Ver a reserva
+            </Link>
           )}
           {!modelo?.validado && f.status !== "liberada" && <Nota>Modelo provisório: a Gabi precisa validar em Modelos antes de liberar qualquer minuta feita com ele.</Nota>}
 
@@ -179,7 +196,7 @@ function EditarMinuta({ m, onFecha }: { m: Minuta; onFecha: () => void }) {
                       <label className="mb-1 block text-[12px] font-medium" htmlFor={`c_${k}`}>
                         {nomeCampo(k)}
                       </label>
-                      {k === "condicoes" || k.endsWith("qualificacao") ? (
+                      {LONGOS.has(k) || k.endsWith("qualificacao") ? (
                         <textarea
                           id={`c_${k}`}
                           className="campo"
@@ -287,6 +304,7 @@ function EditarModelo({ m, onFecha }: { m: Modelo; onFecha: () => void }) {
   const { salvar, avisar, registrar, feito, remover } = acao();
   const [f, setF] = useState(m);
   const gabi = pode(perfil, "minuta");
+  const grava = usePosso("modelos", true);
   const subir = async (arq?: File) => {
     if (!arq) return;
     const motivo = await conferir(arq, ["docx"]);
@@ -309,60 +327,66 @@ function EditarModelo({ m, onFecha }: { m: Modelo; onFecha: () => void }) {
       sub={f.validado ? `Validado por ${f.validado.por}` : "Sem validação"}
       onFecha={onFecha}
       rodape={
-        <>
-          <Botao
-            tom="texto"
-            onClick={() => {
-              remover("modelos", f.id);
-              onFecha();
-            }}
-            icone={Trash2}
-          >
-            Excluir
-          </Botao>
-          <Botao
-            disabled={!f.nome || !f.corpo}
-            onClick={() => {
-              // qualquer mudança no texto derruba a validação
-              salvar("modelos", { ...f, validado: f.corpo === m.corpo ? f.validado : undefined });
-              avisar("Modelo salvo");
-              onFecha();
-            }}
-          >
-            Salvar
-          </Botao>
-          <Botao
-            tom="cheio"
-            disabled={!gabi || !f.corpo || !f.nome}
-            title={gabi ? undefined : `Quem valida: ${quemPode("minuta")}`}
-            onClick={() => {
-              salvar("modelos", { ...f, validado: feito() });
-              registrar("Jurídico", `validou o modelo ${f.nome}`);
-              avisar("Modelo validado");
-              onFecha();
-            }}
-          >
-            Validar modelo
-          </Botao>
-        </>
+        grava && (
+          <>
+            <Botao
+              tom="texto"
+              onClick={() => {
+                remover("modelos", f.id);
+                onFecha();
+              }}
+              icone={Trash2}
+            >
+              Excluir
+            </Botao>
+            <Botao
+              disabled={!f.nome || !f.corpo}
+              onClick={() => {
+                // qualquer mudança no texto derruba a validação
+                salvar("modelos", { ...f, validado: f.corpo === m.corpo ? f.validado : undefined });
+                avisar("Modelo salvo");
+                onFecha();
+              }}
+            >
+              Salvar
+            </Botao>
+            <Botao
+              tom="cheio"
+              disabled={!gabi || !f.corpo || !f.nome}
+              title={gabi ? undefined : `Quem valida: ${quemPode("minuta")}`}
+              onClick={() => {
+                salvar("modelos", { ...f, validado: feito() });
+                registrar("Jurídico", `validou o modelo ${f.nome}`);
+                avisar("Modelo validado");
+                onFecha();
+              }}
+            >
+              Validar modelo
+            </Botao>
+          </>
+        )
       }
     >
       <div className="space-y-4">
         <div className="grid gap-4 sm:grid-cols-2">
           <label className="text-[12px] font-medium">
             Nome
-            <input className="campo mt-1" value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} />
+            <input className="campo mt-1" value={f.nome} disabled={!grava} onChange={(e) => setF({ ...f, nome: e.target.value })} />
           </label>
           <label className="text-[12px] font-medium">
             Grupo
-            <input className="campo mt-1" value={f.grupo} onChange={(e) => setF({ ...f, grupo: e.target.value })} />
+            <input className="campo mt-1" value={f.grupo} disabled={!grava} onChange={(e) => setF({ ...f, grupo: e.target.value })} />
           </label>
         </div>
-        <label className="flex cursor-pointer items-center justify-center gap-2 border border-dashed border-nevoa px-4 py-4 hover:border-carvao">
-          <FileUp size={18} />
-          {f.docxNome ? `Trocar ${f.docxNome}` : "Usar o .docx da Gabi"}
-          <input type="file" accept=".docx" className="sr-only" onChange={(e) => subir(e.target.files?.[0])} />
-        </label>
+        {grava ? (
+          <label className="flex cursor-pointer items-center justify-center gap-2 border border-dashed border-nevoa px-4 py-4 hover:border-carvao">
+            <FileUp size={18} />
+            {f.docxNome ? `Trocar ${f.docxNome}` : "Usar o .docx da Gabi"}
+            <input type="file" accept=".docx" className="sr-only" onChange={(e) => subir(e.target.files?.[0])} />
+          </label>
+        ) : (
+          <Nota>Quem muda e valida os modelos é o jurídico.</Nota>
+        )}
         <p className="text-[13px] text-cinza">
           No Word, escreva os campos entre chaves duplas, por exemplo {"{{vendedor_nome}}"}. Campos que o painel já preenche:{" "}
           {[
@@ -385,10 +409,29 @@ function EditarModelo({ m, onFecha }: { m: Modelo; onFecha: () => void }) {
           ].join(", ")}
           .
         </p>
+        <details className="rounded-[var(--radius-campo)] border border-linha px-3 text-[13px]">
+          <summary className="flex min-h-11 cursor-pointer items-center font-medium focus-visible:outline-2 focus-visible:outline-carvao">
+            Campos do contrato de reserva de lançamento
+          </summary>
+          <dl className="grid gap-x-4 gap-y-1 pb-3 sm:grid-cols-[auto_1fr]">
+            {CAMPOS_RESERVA.map((k) => (
+              <div key={k} className="contents">
+                <dt className="break-all font-medium">{`{{${k}}}`}</dt>
+                <dd className="mb-2 text-cinza sm:mb-0">{nomeCampo(k)}</dd>
+              </div>
+            ))}
+          </dl>
+        </details>
         {f.docx ? (
           <div className="max-h-[480px] overflow-y-auto whitespace-pre-wrap bg-giz p-5">{f.corpo}</div>
         ) : (
-          <textarea className="campo min-h-[480px] leading-relaxed" value={f.corpo} onChange={(e) => setF({ ...f, corpo: e.target.value })} aria-label="Texto do modelo" />
+          <textarea
+            className="campo min-h-[480px] leading-relaxed"
+            value={f.corpo}
+            disabled={!grava}
+            onChange={(e) => setF({ ...f, corpo: e.target.value })}
+            aria-label="Texto do modelo"
+          />
         )}
       </div>
     </Gaveta>
@@ -398,6 +441,7 @@ function EditarModelo({ m, onFecha }: { m: Modelo; onFecha: () => void }) {
 export default function Minutas() {
   const { dados, regras } = useSarto();
   const { salvar } = acao();
+  const gravaModelos = usePosso("modelos", true);
   const pm = useParam("m");
   const pc = useParam("contrato");
   const [ab, setAb] = useState<string | null>(pm);
@@ -445,9 +489,11 @@ export default function Minutas() {
         texto={`Preenche o modelo com os dados do negócio, sem IA. Nada sai sem a Gabi liberar; prazo de ${regras.prazoMinutaHoras}h.`}
       >
         {aba === "modelos" ? (
-          <Botao tom="cheio" onClick={() => setMod({ id: novoId(), nome: "", grupo: "Venda", corpo: "" })}>
-            <Plus size={16} /> Novo modelo
-          </Botao>
+          gravaModelos && (
+            <Botao tom="cheio" onClick={() => setMod({ id: novoId(), nome: "", grupo: "Venda", corpo: "" })}>
+              <Plus size={16} /> Novo modelo
+            </Botao>
+          )
         ) : (
           <Botao tom="cheio" onClick={() => setNova(true)}>
             <Plus size={16} /> Nova minuta
