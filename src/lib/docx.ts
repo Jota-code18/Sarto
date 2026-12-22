@@ -24,7 +24,25 @@ export async function preencherDocx(b: Blob, campos: Record<string, string>, avi
 
 export async function textoDoDocx(b: Blob) {
   const [{ default: PizZip }, { default: Docx }] = await Promise.all([import("pizzip"), import("docxtemplater")]);
-  return new Docx(new PizZip(await b.arrayBuffer()), { delimiters: { start: "{{", end: "}}" } }).getFullText() as string;
+  const z = new PizZip(await b.arrayBuffer());
+  // só abre o modelo para recusar campo mal escrito; o texto pronto dele vem sem quebra entre os parágrafos
+  new Docx(z, { delimiters: { start: "{{", end: "}}" } });
+  return textoDoXml(z.file("word/document.xml")?.asText() ?? "");
+}
+const ENTIDADE: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
+/** O texto do Word, um parágrafo por linha. O campo partido em pedaços pelo Word volta inteiro */
+function textoDoXml(xml: string) {
+  return xml
+    .replace(/<mc:Fallback>[\s\S]*?<\/mc:Fallback>/g, "")
+    .split("</w:p>")
+    .map((p) =>
+      [...p.matchAll(/<w:t(?:\s[^>]*)?>([^<]*)<\/w:t>|<w:(br|cr|tab)(?:\s[^>]*)?\/>/g)]
+        .map((m) => (m[2] ? (m[2] === "tab" ? " " : "\n") : m[1]))
+        .join("")
+        .replace(/&(amp|lt|gt|quot|apos);/g, (_, e: string) => ENTIDADE[e]),
+    )
+    .join("\n")
+    .trim();
 }
 
 /** Texto simples em .docx, sem biblioteca extra: o mínimo que o Word abre. */
