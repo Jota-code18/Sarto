@@ -28,12 +28,12 @@ const soCom = (page: Page, montar: (d: Dados) => void, perfil = "socios") =>
   comExemplos(page, perfil, (d) => {
     const modelo = d.contratos[0];
     d.contratos = [modelo];
+    d.contasInquilino = [];
+    d.contasPagar = [];
+    d.cobrancas = [];
+    d.repasses = [];
     montar(d);
     d.contratos = d.contratos.slice(1);
-    d.contasInquilino = d.contasInquilino.filter((c) => !c.contratoId.startsWith("ctr_"));
-    d.contasPagar = [];
-    d.cobrancas = d.cobrancas.filter((c) => !c.contratoId.startsWith("ctr_"));
-    d.repasses = [];
   });
 const celula = (page: Page, conta: string, imovel: string) => page.getByRole("button", { name: new RegExp(`^${conta} de .*, Imóvel ${imovel}:`) });
 /** Um PDF mínimo com uma linha de texto */
