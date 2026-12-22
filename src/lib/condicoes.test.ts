@@ -2,15 +2,21 @@ import { brl } from "./formato";
 import { describe, expect, it } from "vitest";
 import {
   aluguelDaComp,
+  aluguelNoFim,
   aluguelVigente,
   alugueisRestantes,
   comNovoAluguel,
   condicoesDe,
   cronograma,
+  faltaNasFaixas,
   lerCarencia,
+  maisUmValor,
   numeroDoAluguel,
   primeiraCompPaga,
+  proximaFaixa,
+  temCondicoes,
   textoCondicoes,
+  totalDeAlugueis,
 } from "./condicoes";
 import { k } from "./locacao.fixture";
 import { alertasContrato, calcularRepasse, gerarCobrancas, multaRescisoria, proximoReajuste, renovar } from "./locacao";
@@ -120,10 +126,114 @@ describe("contrato atípico: multa, reajuste e avisos", () => {
     const ren = renovar(atipico, "2031-03-05", 1700);
     expect(aluguelVigente(ren, "2029-06-01")).toBe(1700);
   });
+  it("reajuste no meio do escalonado não apaga os valores combinados para depois nem muda o que já passou", () => {
+    const c = k("e", { inicio: "2026-01-10", fim: "2029-01-10", aluguel: 2000, faixas: [{ aPartirDoMes: 25, aluguel: 2500 }] });
+    const r = comNovoAluguel(c, 2100, "2027-01-10");
+    expect(r.aluguel).toBe(2000);
+    expect(r.faixas).toEqual([
+      { aPartirDoMes: 13, aluguel: 2100 },
+      { aPartirDoMes: 25, aluguel: 2500 },
+    ]);
+    expect(["2026-06-01", "2027-06-01", "2028-06-01"].map((d) => aluguelVigente(r, d))).toEqual([2000, 2100, 2500]);
+    // reajuste no mesmo mês da faixa troca o valor dela, sem repetir o nº
+    expect(comNovoAluguel(c, 2600, "2028-01-10").faixas).toEqual([{ aPartirDoMes: 25, aluguel: 2600 }]);
+  });
+  it("a renovação começa outro período: o que estava combinado para depois do fim não volta", () => {
+    const c = k("e", {
+      inicio: "2026-01-10",
+      fim: "2028-01-10",
+      aluguel: 2000,
+      faixas: [
+        { aPartirDoMes: 13, aluguel: 2200 },
+        { aPartirDoMes: 37, aluguel: 9000 },
+      ],
+    });
+    const r = renovar(c, "2030-01-10", 2400);
+    expect(["2026-06-01", "2027-06-01", "2028-06-01", "2029-06-01"].map((d) => aluguelVigente(r, d))).toEqual([2000, 2200, 2400, 2400]);
+  });
+  it("a renovação parte do último valor do contrato", () => {
+    expect(aluguelNoFim(atipico)).toBe(1500);
+    expect(aluguelNoFim(k("s", { aluguel: 900 }))).toBe(900);
+    expect(aluguelNoFim({ ...atipico, fim: "" })).toBe(1000);
+  });
   it("lê a carência como a pessoa escreve", () => {
     expect(lerCarencia("2")).toEqual([2]);
     expect(lerCarencia("2 a 4, 7")).toEqual([2, 3, 4, 7]);
     expect(lerCarencia("x, 0, -1")).toEqual([]);
+  });
+});
+
+describe("mais de um valor de aluguel no contrato", () => {
+  it("o valor seguinte começa um ano depois do último", () => {
+    expect(maisUmValor([])).toEqual([{ aPartirDoMes: 13, aluguel: 0 }]);
+    const fora = [
+      { aPartirDoMes: 25, aluguel: 1500 },
+      { aPartirDoMes: 13, aluguel: 1200 },
+    ];
+    expect(maisUmValor(fora).at(-1)).toEqual({ aPartirDoMes: 37, aluguel: 0 });
+    expect(fora).toHaveLength(2);
+  });
+  it("valor em branco e nº repetido travam: a cobrança sairia errada", () => {
+    expect(faltaNasFaixas()).toEqual([]);
+    expect(faltaNasFaixas([{ aPartirDoMes: 13, aluguel: 1200 }])).toEqual([]);
+    expect(faltaNasFaixas([{ aPartirDoMes: 13, aluguel: 0 }])).toEqual(["valor do aluguel a partir do nº 13"]);
+    const repetido = { aPartirDoMes: 13, aluguel: 1200 };
+    expect(faltaNasFaixas([repetido, { ...repetido }, { ...repetido }, { aPartirDoMes: 25, aluguel: 1 }])).toEqual(["um valor só a partir do aluguel nº 13"]);
+  });
+  it("sem a data de início, vale o 1º valor e não há cronograma", () => {
+    const sem = { ...atipico, inicio: "", carencia: undefined, faixas: [{ aPartirDoMes: 13, aluguel: 1200 }] };
+    expect(aluguelVigente(sem, "2030-01-01")).toBe(1000);
+    expect(totalDeAlugueis(sem)).toBe(0);
+    expect(cronograma(sem)).toEqual([]);
+    expect(proximaFaixa(sem, "2026-01-01")).toBeNull();
+  });
+  it("multa de saída de um contrato só escalonado, sem carência, soma cada mês com o seu valor", () => {
+    const c = k("e", {
+      inicio: "2026-01-10",
+      fim: "2028-01-10",
+      aluguel: 2000,
+      faixas: [{ aPartirDoMes: 13, aluguel: 2500 }],
+      rescisoriaModo: "pct_restante",
+      rescisoriaValor: 10,
+    });
+    // saída no começo do 7º mês: 6 aluguéis de 2.000 e 12 de 2.500
+    expect(alugueisRestantes(c, "2026-07-10")).toBe(6 * 2000 + 12 * 2500);
+    expect(multaRescisoria(c, "2026-07-10", REGRAS).valor).toBe(4200);
+  });
+  it("a ordem em que os valores foram digitados não muda a conta", () => {
+    const fora = {
+      ...atipico,
+      faixas: [
+        { aPartirDoMes: 25, aluguel: 1500 },
+        { aPartirDoMes: 13, aluguel: 1200 },
+      ],
+    };
+    expect(proximaFaixa(fora, "2026-06-01")).toEqual({ em: "2027-03-05", aluguel: 1200 });
+    expect(comNovoAluguel(fora, 1100, "2026-09-05").faixas?.map((f) => f.aPartirDoMes)).toEqual([7, 13, 25]);
+  });
+  it("valor que só começaria depois do fim não entra na renovação", () => {
+    expect(aluguelNoFim({ ...atipico, faixas: [...(atipico.faixas ?? []), { aPartirDoMes: 37, aluguel: 9000 }] })).toBe(1500);
+  });
+  it("conta os aluguéis do contrato", () => {
+    expect(totalDeAlugueis(atipico)).toBe(36);
+    expect(totalDeAlugueis({ inicio: "2026-01-10", fim: "2026-01-10" })).toBe(0);
+  });
+  it("diz a próxima mudança de valor; depois da última, ou fora do contrato, nenhuma", () => {
+    expect(proximaFaixa(atipico, "2026-06-01")).toEqual({ em: "2027-03-05", aluguel: 1200 });
+    expect(proximaFaixa(atipico, "2027-03-05")).toEqual({ em: "2028-03-05", aluguel: 1500 });
+    expect(proximaFaixa(atipico, "2028-03-05")).toBeNull();
+    expect(proximaFaixa({ ...atipico, fim: "2028-03-05" }, "2027-06-01")).toBeNull();
+    expect(proximaFaixa(k("s"), "2026-06-01")).toBeNull();
+  });
+  it("o bloco Condições especiais abre pelo que é dele, não pelo escalonado", () => {
+    expect(temCondicoes({})).toBe(false);
+    expect(temCondicoes({ faixas: [{ aPartirDoMes: 13, aluguel: 1 }] } as never)).toBe(false);
+    expect([{ carencia: [2] }, { primeiroReajuste: "2029-01-01" }, { indiceSubstituto: "IPCA" as const }, { multaSemAviso: 1 }].map(temCondicoes)).toEqual([
+      true,
+      true,
+      true,
+      true,
+    ]);
   });
 });
 

@@ -31,6 +31,10 @@ async function conferir(page: Page, isMobile: boolean) {
     );
     expect.soft(pequenos, "alvo de toque pequeno").toEqual([]);
   }
+  // a cor se mede com a tela parada: o marcador das abas passa por cima das outras enquanto desliza
+  await page.evaluate(() =>
+    Promise.allSettled(document.getAnimations().flatMap((a) => (a.effect?.getComputedTiming().iterations === Number.POSITIVE_INFINITY ? [] : [a.finished]))),
+  );
   const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();
   expect
     .soft(

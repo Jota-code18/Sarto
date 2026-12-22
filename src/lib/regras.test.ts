@@ -7,7 +7,7 @@ import { captacaoDoAnuncio, funilDoAnuncio, tipoDaCaptacao } from "./comercial";
 import { dadosDemo } from "./exemplo.fixture";
 import { lerCsv } from "./extrato";
 import { cnpjValido, cpfValido, csv, lerTel, lerValor, linkWhats, mascaraTel, valorExtenso } from "./formato";
-import { camposDe, camposVazios, dividirComissao, etapaDaVenda, itensDaVenda, pendenciasVenda, preencher, prazoPix } from "./juridico";
+import { camposDe, camposDoContrato, camposVazios, dividirComissao, etapaDaVenda, itensDaVenda, pendenciasVenda, preencher, prazoPix } from "./juridico";
 import { acrescimos, alertasContrato, calcularRepasse, corContrato, gerarCobrancas, situacao, taxaAdm, valorTaxaAdm } from "./locacao";
 import { MODELOS_PROVISORIOS } from "./modelos";
 import { acumulado12, novoAluguel } from "./reajuste";
@@ -363,6 +363,16 @@ describe("pós-venda", () => {
     expect(camposDe(c)).toEqual(["a", "b"]);
     expect(preencher(c, { a: "X" })).toBe("Entre X e {{ b }}, X.");
     expect(camposVazios(c, { a: "X", b: " " })).toEqual(["b"]);
+  });
+  it("minuta de locação leva o aluguel escalonado para as condições especiais; a de administração, não", () => {
+    const corpo = (id: string) => MODELOS_PROVISORIOS.find((m) => m.id === id)?.corpo ?? "";
+    const k = { ...dadosDemo().contratos[0], aluguel: 1000, carencia: undefined, primeiroReajuste: undefined, indiceSubstituto: undefined, multaSemAviso: undefined };
+    const esc = { ...k, faixas: [{ aPartirDoMes: 13, aluguel: 1200 }] };
+    const minuta = preencher(corpo("mod_locacao"), camposDoContrato(esc, 10, corpo("mod_locacao")));
+    expect(minuta).toMatch(/CONDIÇÕES ESPECIAIS\nAluguel escalonado: a partir do nº 13, R\$\s1\.200,00\./);
+    expect(camposDoContrato(esc, 10, corpo("mod_adm")).condicoes).toBeUndefined();
+    // sem condição especial o campo continua à vista, para alguém preencher
+    expect(camposDoContrato({ ...k, faixas: undefined }, 10, corpo("mod_locacao")).condicoes).toBeUndefined();
   });
   it("modelos provisórios nascem sem validação", () => {
     expect(MODELOS_PROVISORIOS.every((m) => !m.validado && camposDe(m.corpo).length > 2)).toBe(true);

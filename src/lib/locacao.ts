@@ -1,5 +1,5 @@
 import { competencia, type Dia, diaNoMes, diasEntre, hoje, maisDias, maisDiasUteis, maisMeses } from "./datas";
-import { aluguelDaComp, aluguelVigente, alugueisRestantes, comNovoAluguel, mesDoContrato, primeiraComp, primeiraCompPaga } from "./condicoes";
+import { aluguelDaComp, aluguelVigente, alugueisRestantes, comNovoAluguel, primeiraComp, primeiraCompPaga, proximaFaixa } from "./condicoes";
 import { avisoDaGarantia, encargosDoMes, encargosInclusosDoMes, encargosNoBoletoDoMes, nomeNaFrase } from "./encargos";
 import { arred, brl } from "./formato";
 import { mesmoCodigo } from "./jetimob";
@@ -183,10 +183,13 @@ export function multaRescisoria(k: Contrato, saida: Dia, r: Regras, semAviso = f
   return { faltam, mesesFaltam, rescisoria, aviso, valor, sarto, proprietario: arred(valor - sarto) };
 }
 
-/** Fim do período atual do contrato de administração; com renovação automática, o próximo aniversário */
+/** Administração sem data de fim: vale até o proprietário ou a Sarto avisar que quer encerrar */
+export const admIndeterminada = (k: Pick<Contrato, "adm">) => k.adm?.prazo === "indeterminado";
+
+/** Fim do período atual do contrato de administração; com renovação automática, o próximo aniversário. Prazo indeterminado não tem fim. */
 export function fimAdministracao(k: Contrato, r: Regras, ref: Dia = hoje()): Dia | null {
   const a = k.adm;
-  if (!a?.inicio) return null;
+  if (!a?.inicio || admIndeterminada(k)) return null;
   const meses = a.meses || r.admMeses;
   let fim = maisMeses(a.inicio, meses);
   if (a.renovaAuto !== false) for (let i = 0; fim < ref && i < 200; i++) fim = maisMeses(fim, meses);
@@ -196,23 +199,13 @@ export function fimAdministracao(k: Contrato, r: Regras, ref: Dia = hoje()): Dia
 /** Renova o contrato: novo prazo e novo valor; a taxa de renovação cai no 1º aluguel do período */
 export function renovar(k: Contrato, fim: Dia, aluguel: number, feito?: Renovacao["feito"]): Contrato {
   const em = maisDias(k.fim, 1);
-  return { ...comNovoAluguel(k, aluguel, em), fim, ultimoReajuste: em, renovacoes: [...(k.renovacoes ?? []), { em, fim, aluguel, feito }] };
+  return { ...comNovoAluguel(k, aluguel, em, true), fim, ultimoReajuste: em, renovacoes: [...(k.renovacoes ?? []), { em, fim, aluguel, feito }] };
 }
 
 /** 12 meses depois do último; com reajuste adiado no contrato, nunca antes do primeiro combinado */
 export function proximoReajuste(k: Pick<Contrato, "ultimoReajuste" | "primeiroReajuste">) {
   const base = maisMeses(k.ultimoReajuste, 12);
   return k.primeiroReajuste && k.primeiroReajuste > base ? k.primeiroReajuste : base;
-}
-
-/** Próxima mudança de valor do escalonado (faixa nova ou carência), a partir de um dia */
-function proximaFaixa(k: Contrato, ref: Dia = hoje()): { em: Dia; aluguel: number } | null {
-  if (!k.faixas?.length) return null;
-  const n = mesDoContrato(k, ref);
-  const f = k.faixas.filter((x) => x.aPartirDoMes > n).sort((a, b) => a.aPartirDoMes - b.aPartirDoMes)[0];
-  if (!f) return null;
-  const em = maisMeses(k.inicio, f.aPartirDoMes - 1);
-  return em < k.fim ? { em, aluguel: f.aluguel } : null;
 }
 
 /** doc: true pede o arquivo (anexo no contrato) */

@@ -216,9 +216,12 @@ type ModoPagamento = "vencido" | "antecipado";
 /** Separados: o inquilino paga condomínio e IPTU direto. No boleto: somam ao aluguel. Inclusos: o aluguel já cobre, e a Sarto paga e desconta do repasse. */
 export type ModoEncargos = "separados" | "no_boleto" | "inclusos";
 
+export type PrazoAdministracao = "determinado" | "indeterminado";
 /** Contrato de administração com o proprietário (adesão e procuração) */
 interface Administracao {
   inicio?: Dia;
+  /** vazio é com prazo; indeterminado vale até alguém avisar que quer encerrar: não vence nem renova */
+  prazo?: PrazoAdministracao;
   /** vigência em meses; o comum é 12 */
   meses?: number;
   renovaAuto?: boolean;
@@ -502,6 +505,8 @@ interface FichaLocacao {
   honorarios?: number;
   /** fora da DIMOB: só quando a Sarto não recebe os aluguéis (a intermediação já fica fora) */
   semDimob?: boolean;
+  /** prazo do contrato de administração; vai para o contrato ao ativar */
+  admPrazo?: PrazoAdministracao;
   cep?: string;
   /** renovação: novo fim e novo valor */
   novoFim?: Dia;

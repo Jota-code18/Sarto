@@ -1,4 +1,4 @@
-import { textoCondicoes } from "./condicoes";
+import { faltaNasFaixas, textoCondicoes } from "./condicoes";
 import { br } from "./datas";
 import { brl, mascaraDoc, mascaraTel, semAcento } from "./formato";
 import { emailsDe, pixDe, procuradorDe, telsDe } from "./contatos";
@@ -184,6 +184,8 @@ export function faltaParaContrato(c: ContratacaoLocacao, check: Checklist = chec
     if (!c.inquilino.nome.trim()) f.push("Nome do inquilino");
     if (!c.proprietario.nome.trim()) f.push("Nome do proprietário");
     if (!(c.aluguel > 0)) f.push("Valor do aluguel");
+    // escalonado: o contrato só nasce com todos os valores
+    for (const x of faltaNasFaixas(c.ficha?.faixas)) f.push(x.charAt(0).toUpperCase() + x.slice(1));
   }
   const ids = new Set(etapasDa(op).map((e) => e.id));
   for (const e of ATE_ASSINATURA.filter((x) => ids.has(x.id))) for (const i of e.itens) if (i.id === ITEM_MINUTA_APROVADA ? !minutaAprovada(check) : !check[i.id]) f.push(i.nome);
@@ -229,7 +231,7 @@ export function textoFicha(c: ContratacaoLocacao): string {
     );
   linhas.push(
     "",
-    `Aluguel: ${v(c.aluguel, brl)}`,
+    `Aluguel: ${v(c.aluguel, brl)}${abreContrato(op) && f.faixas?.length ? " no começo (escalonado: os outros valores estão em Condições especiais)" : ""}`,
     `Condomínio: ${v(f.condominio, brl)}. IPTU por mês: ${v(f.iptuMensal, brl)}. Encargos: ${f.encargos ? encargos[f.encargos] : "a combinar"}`,
     `Pagamento: ${f.pagamento === "antecipado" ? "antecipado (1º aluguel na assinatura)" : f.pagamento === "vencido" ? "vencido (paga o mês usado)" : "a combinar"}, vencimento dia ${v(f.diaVencimento)}`,
     `Início: ${v(f.inicio, br)}. Prazo: ${v(f.meses)} meses. Reajuste anual pelo ${f.indice ?? "IPCA"}`,
@@ -243,6 +245,7 @@ export function textoFicha(c: ContratacaoLocacao): string {
     `Mobília: ${mobiliaDe(f) ? NOMES_MOBILIA[mobiliaDe(f) as keyof typeof NOMES_MOBILIA] : "a combinar"}${temMoveis(f) ? `. Móveis: ${v(f.moveis)}` : ""}`,
     `Aviso prévio para sair: ${v(f.avisoPrevioDias)} dias`,
     `Multa rescisória: ${resc}`,
+    ...(f.admPrazo && op !== "intermediacao" ? [`Contrato de administração: ${f.admPrazo === "indeterminado" ? "prazo indeterminado" : "com prazo"}`] : []),
     `Pintura e limpeza na entrega: ${v(f.entrega)}`,
     `Cláusulas especiais: ${v(f.clausulas)}`,
   );

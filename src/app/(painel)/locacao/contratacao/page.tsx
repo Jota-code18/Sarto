@@ -5,15 +5,15 @@ import Link from "next/link";
 import { useState } from "react";
 import { EnvioClickSign } from "@/componentes/assinatura";
 import { AbaDossie } from "@/componentes/dossie";
-import { CondicoesEspeciais } from "@/componentes/condicoes";
+import { AluguelEscalonado, CondicoesEspeciais } from "@/componentes/condicoes";
 import { FimDoContrato, Pareceres, PastaDrive } from "@/componentes/contrato";
 import { ChecklistDocumentos } from "@/componentes/documentos";
-import { CAMPO_TEM_PROCURADOR, CAMPOS_PESSOA, campoPix, camposMobilia, Formulario, GRUPO_PROCURADOR, type GrupoDef } from "@/componentes/formulario";
+import { CAMPO_TEM_PROCURADOR, CAMPOS_PESSOA, campoPix, camposMobilia, Formulario, GRUPO_PROCURADOR, type GrupoDef, PRAZOS_ADM } from "@/componentes/formulario";
 import { Kanban, SeletorColuna, useColunas } from "@/componentes/quadro";
 import { useBusca } from "@/componentes/busca";
 import { Abas, autoCertidoes, Botao, Busca, Cabecalho, Confirmar, Copiar, Fita, Gaveta, type ItemAuto, Itens, Nota, Selo, Vazio } from "@/componentes/ui";
 import { useParam } from "@/componentes/uso";
-import { condicoesDe } from "@/lib/condicoes";
+import { aluguelNoFim, aluguelVigente, type Condicoes, condicoesDe } from "@/lib/condicoes";
 import { comAssinaturas } from "@/lib/assinaturas";
 import { cobrarCertidoes, comCertidoes, montarDossie, parteDoNegocio } from "@/lib/certidoes";
 import {
@@ -70,6 +70,16 @@ const GRUPOS: GrupoDef[] = [
   GRUPO_PROCURADOR,
 ];
 
+/** O contrato que o card vai virar, para o cronograma do aluguel e as condições especiais */
+const condicoesDoCard = (c: ContratacaoLocacao) => ({
+  ...c.ficha,
+  inicio: c.ficha?.inicio ?? "",
+  fim: c.ficha?.inicio ? maisMeses(c.ficha.inicio, c.ficha.meses || 30) : "",
+  pagamento: c.ficha?.pagamento ?? "vencido",
+  aluguel: c.aluguel,
+  indice: c.ficha?.indice ?? "IPCA",
+});
+
 /** Ficha-resumo: o que o jurídico precisa para redigir. Nada é obrigatório; o vazio sai como "a combinar". */
 const comGarantia =
   (...t: string[]) =>
@@ -119,6 +129,15 @@ const FICHA: GrupoDef[] = [
       { k: "ficha.condominio", nome: "Condomínio", tipo: "dinheiro", col: 2, se: nova },
       { k: "ficha.iptuMensal", nome: "IPTU por mês", tipo: "dinheiro", col: 2, se: nova },
       { k: "ficha.cep", nome: "CEP do imóvel", col: 2, se: nova, dica: "Vai para a DIMOB" },
+      {
+        k: "ficha.admPrazo",
+        nome: "Prazo da administração",
+        tipo: "opcoes",
+        col: 4,
+        opcoes: PRAZOS_ADM,
+        se: (v) => v.operacao !== "intermediacao" && nova(v),
+        dica: "Do contrato entre a Sarto e o proprietário",
+      },
       {
         k: "ficha.semDimob",
         nome: "Fora da DIMOB",
@@ -305,6 +324,7 @@ export default function FunilContrato() {
       }
     : {};
 
+  const mudarCondicoes = (m: Condicoes) => ed && setEd({ ...ed, ficha: { ...ed.ficha, ...m } });
   const gravar = (c: ContratacaoLocacao) => {
     salvar("contratacoes", c);
     setEd(c);
@@ -347,7 +367,7 @@ export default function FunilContrato() {
       if (!alvo) return avisar("O contrato escolhido não existe mais", "erro");
       const n =
         op === "renovacao" && ed.ficha?.novoFim
-          ? renovar(alvo, ed.ficha.novoFim, ed.ficha.novoAluguel || alvo.aluguel, quem)
+          ? renovar(alvo, ed.ficha.novoFim, ed.ficha.novoAluguel || aluguelNoFim(alvo), quem)
           : encerraContrato(op)
             ? { ...alvo, status: "encerrando" as const, saida: { ...alvo.saida, aviso: alvo.saida.aviso ?? quem } }
             : alvo;
@@ -401,7 +421,9 @@ export default function FunilContrato() {
       mobilia: mobiliaDe(fx),
       moveis: fx.moveis,
       // intermediação: a Sarto só fez a locação; sem administração, cobrança nem repasse
-      ...(op === "intermediacao" ? { modalidade: "intermediacao" as const, honorarios: fx.honorarios ?? 0 } : { adm: { renovaAuto: true } }),
+      ...(op === "intermediacao"
+        ? { modalidade: "intermediacao" as const, honorarios: fx.honorarios ?? 0 }
+        : { adm: { renovaAuto: true, prazo: fx.admPrazo ?? ("determinado" as const) } }),
       // DIMOB: entra a locação que a Sarto administra, salvo se a ficha disse que não
       dimob: op !== "intermediacao" && !fx.semDimob,
       ...(fx.cep ? { cep: fx.cep } : {}),
@@ -498,7 +520,10 @@ export default function FunilContrato() {
             <>
               <span className="block font-medium leading-snug">{c.imovel}</span>
               <span className="block text-[12px] text-cinza">{c.inquilino.nome || "Inquilino a informar"}</span>
-              <span className="mt-1.5 block tabular-nums">{brl(c.aluguel, false)}</span>
+              <span className="mt-1.5 block tabular-nums">
+                {brl(c.aluguel, false)}
+                {abreContrato(c.operacao) && !!c.ficha?.faixas?.length && <span className="text-[12px] text-cinza"> no começo, escalonado</span>}
+              </span>
               <span className="mt-1.5 flex flex-wrap gap-1">
                 {c.operacao && c.operacao !== "nova" && <Selo>{NOMES_OPERACAO[c.operacao]}</Selo>}
                 {c.ficha?.enviada && <Selo>Ficha no jurídico</Selo>}
@@ -596,7 +621,7 @@ export default function FunilContrato() {
                       setEd({
                         ...ed,
                         contratoId: e.target.value || undefined,
-                        ...(k && !ed.imovel ? { imovel: k.imovel, bairro: k.bairro, codigo: ed.codigo || k.codigo, aluguel: k.aluguel } : {}),
+                        ...(k && !ed.imovel ? { imovel: k.imovel, bairro: k.bairro, codigo: ed.codigo || k.codigo, aluguel: aluguelVigente(k, hoje()) } : {}),
                         ...(k && !ed.inquilino.nome ? { inquilino: k.inquilino, proprietario: k.proprietario } : {}),
                       });
                     }}
@@ -663,7 +688,13 @@ export default function FunilContrato() {
                 {existe && e.id === "vistoria_assinatura" && <EnvioClickSign card={ed} doc="vistoria" />}
               </div>
             ))}
-            <Formulario grupos={GRUPOS} valor={ed} onMuda={setEd} dicas />
+            <Formulario
+              grupos={GRUPOS}
+              valor={ed}
+              onMuda={setEd}
+              dicas
+              depois={abreContrato(op) ? { aluguel: <AluguelEscalonado key={ed.id} k={condicoesDoCard(ed)} onMuda={mudarCondicoes} /> } : undefined}
+            />
             <section className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-[13px] font-semibold uppercase tracking-wide">Ficha-resumo para o jurídico</h3>
@@ -674,20 +705,7 @@ export default function FunilContrato() {
                 )}
               </div>
               <Formulario grupos={FICHA} valor={ed} onMuda={setEd} dicas />
-              {abreContrato(op) && (
-                <CondicoesEspeciais
-                  semAviso
-                  k={{
-                    ...ed.ficha,
-                    inicio: ed.ficha?.inicio ?? "",
-                    fim: ed.ficha?.inicio ? maisMeses(ed.ficha.inicio, ed.ficha.meses || 30) : "",
-                    pagamento: ed.ficha?.pagamento ?? "vencido",
-                    aluguel: ed.aluguel,
-                    indice: ed.ficha?.indice ?? "IPCA",
-                  }}
-                  onMuda={(m) => setEd({ ...ed, ficha: { ...ed.ficha, ...m } })}
-                />
-              )}
+              {abreContrato(op) && <CondicoesEspeciais semAviso k={condicoesDoCard(ed)} onMuda={mudarCondicoes} />}
               <div className="flex flex-wrap gap-2">
                 <Botao pequeno tom="cheio" disabled={!existe || !ed.imovel} title={!existe ? "Salve o card antes" : undefined} onClick={encaminhar} icone={Forward}>
                   Encaminhar ao jurídico

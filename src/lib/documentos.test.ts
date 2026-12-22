@@ -129,6 +129,13 @@ describe("contrato de administração e taxas", () => {
     expect(alertasContrato(sem, [], [], REGRAS, "2026-12-01").some((x) => x.tipo === "administracao")).toBe(true);
     expect(alertasContrato(k, [], [], REGRAS, "2027-02-01").some((x) => x.tipo === "administracao")).toBe(false);
   });
+  it("administração com prazo indeterminado não vence nem avisa, mesmo com vigência antiga preenchida", () => {
+    const adm = { inicio: "2026-01-01", meses: 12, renovaAuto: false };
+    const k = contrato({ adm: { ...adm, prazo: "indeterminado" } });
+    expect(fimAdministracao(k, REGRAS, "2026-12-01")).toBeNull();
+    expect(alertasContrato(k, [], [], REGRAS, "2026-12-01").some((x) => x.tipo === "administracao")).toBe(false);
+    expect(fimAdministracao(contrato({ adm: { ...adm, prazo: "determinado" } }), REGRAS, "2026-12-01")).toBe("2027-01-01");
+  });
   it("garantia: tipo pelo texto antigo; caução é do inquilino e fica a devolver", () => {
     expect(tipoGarantia({ garantia: "Seguro fiança Loft" })).toBe("seguro_fianca");
     expect(tipoGarantia({ garantia: "CredAluga" })).toBe("fianca_empresa");
@@ -300,12 +307,24 @@ describe("funil de contrato por operação e ficha-resumo", () => {
     expect(t).toContain("Reajuste anual pelo IPCA");
     expect(t).not.toContain("Condições especiais");
   });
+  it("a ficha diz o prazo da administração quando ele foi escolhido; na intermediação não há administração", () => {
+    expect(textoFicha(card())).not.toContain("Contrato de administração");
+    expect(textoFicha(card({ ficha: { admPrazo: "indeterminado" } }))).toContain("Contrato de administração: prazo indeterminado");
+    expect(textoFicha(card({ ficha: { admPrazo: "determinado" } }))).toContain("Contrato de administração: com prazo");
+    expect(textoFicha(card({ operacao: "intermediacao", ficha: { admPrazo: "indeterminado" } }))).not.toContain("prazo indeterminado");
+  });
+  it("escalonado sem valor trava a ativação do card", () => {
+    const sem = card({ ficha: { faixas: [{ aPartirDoMes: 13, aluguel: 0 }] } });
+    expect(faltaParaContrato(sem)).toContain("Valor do aluguel a partir do nº 13");
+    expect(faltaParaContrato({ ...sem, ficha: { faixas: [{ aPartirDoMes: 13, aluguel: 2200 }] } }).some((x) => /nº 13/.test(x))).toBe(false);
+  });
   it("a ficha leva as condições especiais do contrato atípico", () => {
     const t = textoFicha(card({ ficha: { indice: "IGP-M", carencia: [2], faixas: [{ aPartirDoMes: 13, aluguel: 1200 }] } }));
     expect(t).toContain("Reajuste anual pelo IGP-M");
     expect(t).toContain(`Condições especiais:
 - Carência: aluguel nº 2
 - Aluguel escalonado: a partir do nº 13, ${brl(1200)}`);
+    expect(t).toContain(`Aluguel: ${brl(2000)} no começo (escalonado: os outros valores estão em Condições especiais)`);
     // fora da locação nova (renovação, aditivo, distrato), as condições não entram
     expect(textoFicha(card({ operacao: "aditivo", ficha: { carencia: [2] } }))).not.toContain("Condições especiais");
   });

@@ -20,6 +20,7 @@ import {
   GRUPO_PROCURADOR,
   type GrupoDef,
   obrigatoriosVazios,
+  PRAZOS_ADM,
 } from "@/componentes/formulario";
 import { pixDe, procuradorDe, telsDe } from "@/lib/contatos";
 import {
@@ -57,6 +58,7 @@ import {
   caucaoADevolver,
   chavesTravadasNoContrato,
   corContrato,
+  admIndeterminada,
   fimAdministracao,
   intermediacao,
   mobiliaDe,
@@ -69,12 +71,12 @@ import {
   tipoGarantia,
   valorTaxaAdm,
 } from "@/lib/locacao";
-import { aluguelVigente, comNovoAluguel } from "@/lib/condicoes";
+import { aluguelNoFim, aluguelVigente, comNovoAluguel, faltaNasFaixas, proximaFaixa } from "@/lib/condicoes";
 import { acumulado12, buscarIndice, novoAluguel } from "@/lib/reajuste";
 import { pode } from "@/lib/regras";
 import { acao, useSarto } from "@/lib/store";
 import type { Contrato, Regras } from "@/lib/tipos";
-import { CondicoesEspeciais } from "@/componentes/condicoes";
+import { AluguelEscalonado, CondicoesEspeciais } from "@/componentes/condicoes";
 import { entraNaDimob } from "@/lib/dimob";
 
 const COR = { verde: "ok", amarelo: "alerta", vermelho: "erro" } as const;
@@ -85,6 +87,8 @@ const comGarantia =
   (...t: string[]) =>
   (v: Record<string, unknown>) =>
     t.includes(String(v.garantiaTipo ?? ""));
+
+const admComPrazo = (v: Record<string, unknown>) => !admIndeterminada(v as Pick<Contrato, "adm">);
 
 /**
  * Na ordem em que o contrato acontece, como no JetImob: o imóvel e as partes, o prazo, o que o inquilino
@@ -238,9 +242,11 @@ const TODOS_GRUPOS: GrupoDef[] = [
     descricao: "O contrato entre a Sarto e o proprietário, separado do de locação.",
     campos: [
       { k: "adm.inicio", nome: "Assinado em", tipo: "data", col: 2 },
-      { k: "adm.meses", nome: "Vigência (meses)", tipo: "numero", col: 2, dica: "Vazio: o de Configurações" },
-      { k: "adm.avisoDias", nome: "Aviso para não renovar (dias)", tipo: "numero", col: 2, dica: "Vazio: o de Configurações" },
-      { k: "adm.renovaAuto", nome: "Renova sozinho no fim", tipo: "sim", col: 2 },
+      { k: "adm.prazo", nome: "Prazo", tipo: "opcoes", col: 2, opcoes: PRAZOS_ADM },
+      { k: "adm.meses", nome: "Vigência (meses)", tipo: "numero", col: 2, dica: "Vazio: o de Configurações", se: admComPrazo },
+      { k: "adm.avisoDias", nome: "Aviso para não renovar (dias)", tipo: "numero", col: 2, dica: "Vazio: o de Configurações", se: admComPrazo },
+      { k: "adm.avisoDias", nome: "Aviso para encerrar (dias)", tipo: "numero", col: 2, dica: "Sem data de fim: vale até alguém avisar", se: (v) => !admComPrazo(v) },
+      { k: "adm.renovaAuto", nome: "Renova sozinho no fim", tipo: "sim", col: 2, se: admComPrazo },
       { k: "adm.anterior", nome: "Veio de outra administradora? Qual", col: 4, dica: "Preenchido, os documentos pedem o aditivo" },
     ],
   },
@@ -292,14 +298,22 @@ const comPadroes = (k: Contrato): Contrato => ({
   repasseModo: k.repasseModo ?? "dia_fixo",
   garantiaTipo: tipoGarantia(k),
   rescisoriaModo: k.rescisoriaModo ?? "pct_restante",
-  adm: { renovaAuto: true, ...k.adm },
+  adm: { renovaAuto: true, prazo: "determinado", ...k.adm },
   dimob: entraNaDimob(k),
 });
+
+/** O contrato com o aluguel que vale hoje: no escalonado, o campo Aluguel é só o 1º valor */
+const comAluguelDeHoje = (k: Contrato): Contrato => ({ ...k, aluguel: aluguelVigente(k, hoje()) });
+/** O aluguel de hoje e, no escalonado, quando e para quanto muda */
+const textoAluguel = (k: Contrato) => {
+  const f = proximaFaixa(k, hoje());
+  return `${brl(aluguelVigente(k, hoje()))}${f ? ` (escalonado: ${brl(f.aluguel)} a partir de ${br(f.em)})` : k.faixas?.length ? " (escalonado)" : ""}`;
+};
 
 /** Renovação assinada: novo prazo e novo valor. A taxa de renovação sai do 1º aluguel do novo período. */
 function Renovar({ k, r, onRenovar }: { k: Contrato; r: Regras; onRenovar: (n: Contrato) => void }) {
   const [fim, setFim] = useState(maisMeses(k.fim, 12));
-  const [valor, setValor] = useState(String(k.aluguel));
+  const [valor, setValor] = useState(String(aluguelNoFim(k)));
   const feito = acao().feito;
   return (
     <details className="rounded-xl border border-linha px-4 py-2">
@@ -397,6 +411,7 @@ function Reajuste({ k, onAplicar }: { k: Contrato; onAplicar: (valor: number, da
   };
   // escalonado: reajusta o valor da faixa que vale na data
   const base = aluguelVigente(k, data);
+  const seguinte = proximaFaixa(k, data);
   const n = r && novoAluguel(base, r.pct);
   return (
     <div className="rounded-[var(--radius-cartao)] bg-linho p-4">
@@ -419,6 +434,12 @@ function Reajuste({ k, onAplicar }: { k: Contrato; onAplicar: (valor: number, da
           <p className="text-[20px] font-light tabular-nums">
             {brl(base)} → <strong className="font-medium">{brl(n.valor)}</strong>
           </p>
+          {seguinte && (
+            <Nota>
+              Aluguel escalonado: o reajuste vale até {br(seguinte.em)}, quando entra o valor já combinado ({brl(seguinte.aluguel)}). Se o contrato manda corrigir também os
+              próximos valores, mude cada um em Dados do contrato.
+            </Nota>
+          )}
           <div className="flex flex-wrap gap-2">
             <Botao
               pequeno
@@ -507,8 +528,9 @@ function TaxaNaLinha({ k, regras, editavel }: { k: Contrato; regras: Regras; edi
   const { salvar, avisar } = acao();
   const [pct, setPct] = useState(k.taxaAdmPct ?? 0);
   useEffect(() => setPct(k.taxaAdmPct ?? 0), [k.taxaAdmPct]);
-  const regra = taxaAdm({ ...k, taxaAdmPct: 0 }, regras);
-  const valor = valorTaxaAdm({ ...k, taxaAdmPct: pct }, regras);
+  const deHoje = comAluguelDeHoje(k);
+  const regra = taxaAdm({ ...deHoje, taxaAdmPct: 0 }, regras);
+  const valor = valorTaxaAdm({ ...deHoje, taxaAdmPct: pct }, regras);
   return (
     <>
       {editavel ? (
@@ -529,9 +551,9 @@ function TaxaNaLinha({ k, regras, editavel }: { k: Contrato; regras: Regras; edi
           %
         </span>
       ) : (
-        `${pctBr(taxaAdm({ ...k, taxaAdmPct: pct }, regras))}%`
+        `${pctBr(taxaAdm({ ...deHoje, taxaAdmPct: pct }, regras))}%`
       )}
-      <span className="block text-[12px] text-cinza">{k.aluguel ? brl(valor) : "sem aluguel"}</span>
+      <span className="block text-[12px] text-cinza">{deHoje.aluguel ? brl(valor) : "sem aluguel"}</span>
     </>
   );
 }
@@ -569,7 +591,7 @@ export default function Locacao() {
     diaVencimento: 10,
     diaRepasse: 15,
     repasseModo: "dias_uteis",
-    ...(modo === "inter" ? { modalidade: "intermediacao" as const } : { adm: { inicio: hoje(), renovaAuto: true } }),
+    ...(modo === "inter" ? { modalidade: "intermediacao" as const } : { adm: { inicio: hoje(), renovaAuto: true, prazo: "determinado" as const } }),
     rescisoriaModo: "pct_restante",
     inicio: hoje(),
     fim: maisMeses(hoje(), 30),
@@ -619,10 +641,13 @@ export default function Locacao() {
   const dossieDo = (id: string) => dados.dossies.filter((d) => d.origem === "locacao" && d.origemId === id).sort((a, b) => b.criadoEm.localeCompare(a.criadoEm))[0];
   const existe = !!atual && dados.contratos.some((c) => c.id === atual.id);
   const faltam = atual
-    ? obrigatoriosVazios(
-        GRUPOS.flatMap((g) => g.campos),
-        atual,
-      )
+    ? [
+        ...obrigatoriosVazios(
+          GRUPOS.flatMap((g) => g.campos),
+          atual,
+        ),
+        ...faltaNasFaixas(atual.faixas),
+      ]
     : [];
   const fechar = () => {
     setAberto(null);
@@ -703,7 +728,7 @@ export default function Locacao() {
           k.bairro,
           k.proprietario.nome,
           k.inquilino.nome,
-          k.aluguel,
+          aluguelVigente(k, hoje()),
           k.condominio,
           k.iptuMensal,
           k.diaVencimento,
@@ -762,13 +787,13 @@ export default function Locacao() {
             valor={vivos.length}
             nome="Contratos ativos"
             nota={`${brl(
-              vivos.reduce((a, l) => a + l.k.aluguel, 0),
+              vivos.reduce((a, l) => a + aluguelVigente(l.k, hoje()), 0),
               false,
             )} por mês`}
           />
           <Numero
             valor={brl(
-              vivos.reduce((a, l) => a + valorTaxaAdm(l.k, regras), 0),
+              vivos.reduce((a, l) => a + valorTaxaAdm(comAluguelDeHoje(l.k), regras), 0),
               false,
             )}
             nome="Taxa de administração"
@@ -853,7 +878,7 @@ export default function Locacao() {
                   </span>
                 </td>
                 <td>{k.inquilino.nome}</td>
-                <td className="n">{brl(k.aluguel)}</td>
+                <td className="n">{brl(aluguelVigente(k, hoje()))}</td>
                 <td className="n">{k.honorarios ? brl(k.honorarios) : "—"}</td>
                 <td>
                   {br(k.inicio)} a {br(k.fim)}
@@ -894,8 +919,11 @@ export default function Locacao() {
                 </td>
                 <td>{k.inquilino.nome}</td>
                 <td className="n">
-                  {brl(k.aluguel)}
-                  <span className="block text-[12px] text-cinza">dia {k.diaVencimento}</span>
+                  {brl(aluguelVigente(k, hoje()))}
+                  <span className="block text-[12px] text-cinza">
+                    dia {k.diaVencimento}
+                    {!!k.faixas?.length && ", escalonado"}
+                  </span>
                 </td>
                 <td className="n">
                   <TaxaNaLinha k={k} regras={regras} editavel={editaContrato} />
@@ -1004,7 +1032,7 @@ export default function Locacao() {
                 <div className="grid gap-6 sm:grid-cols-2">
                   <ListaInfo
                     itens={[
-                      ["Aluguel", brl(atual.aluguel)],
+                      ["Aluguel", textoAluguel(atual)],
                       ["Honorários", atual.honorarios ? brl(atual.honorarios) : "a preencher em Dados"],
                       ["Vigência", `${br(atual.inicio)} a ${br(atual.fim)}`],
                       ["Garantia", [tipoGarantia(atual) && NOMES_GARANTIA[tipoGarantia(atual) as keyof typeof NOMES_GARANTIA], atual.garantia].filter(Boolean).join(", ")],
@@ -1044,7 +1072,7 @@ export default function Locacao() {
                 <div className="grid gap-6 sm:grid-cols-2">
                   <ListaInfo
                     itens={[
-                      ["Aluguel", `${brl(aluguelVigente(atual, hoje()))}${atual.faixas?.length ? " (escalonado: veja Condições especiais)" : ""}`],
+                      ["Aluguel", textoAluguel(atual)],
                       [
                         "Taxa da Sarto",
                         `${num(taxaAdm({ ...atual, aluguel: aluguelVigente(atual, hoje()) }, regras))}% = ${brl((aluguelVigente(atual, hoje()) * taxaAdm({ ...atual, aluguel: aluguelVigente(atual, hoje()) }, regras)) / 100)}`,
@@ -1068,9 +1096,11 @@ export default function Locacao() {
                       ["Seguro", br(atual.seguroVence)],
                       [
                         "Administração",
-                        fimAdministracao(atual, regras)
-                          ? `${atual.adm?.renovaAuto === false ? "vence" : "renova"} em ${br(fimAdministracao(atual, regras))}`
-                          : "sem data: preencha em Dados",
+                        admIndeterminada(atual)
+                          ? `prazo indeterminado${atual.adm?.inicio ? `, desde ${br(atual.adm.inicio)}` : ""}`
+                          : fimAdministracao(atual, regras)
+                            ? `${atual.adm?.renovaAuto === false ? "vence" : "renova"} em ${br(fimAdministracao(atual, regras))}`
+                            : "sem data: preencha em Dados",
                       ],
                     ]}
                   />
@@ -1194,7 +1224,13 @@ export default function Locacao() {
             {aba === "contas" && (existe ? <Contas k={atual} onContrato={(p) => setEd({ ...atual, ...p })} /> : <Nota>Salve o contrato antes de controlar as contas.</Nota>)}
             {aba === "dados" && (
               <div className="space-y-6">
-                <Formulario grupos={GRUPOS} valor={atual} onMuda={setEd} indice />
+                <Formulario
+                  grupos={GRUPOS}
+                  valor={atual}
+                  onMuda={setEd}
+                  indice
+                  depois={{ iptuMensal: <AluguelEscalonado key={atual.id} k={atual} onMuda={(m) => setEd({ ...atual, ...m })} /> }}
+                />
                 {!intermediacao(atual) && <CondicoesEspeciais k={atual} onMuda={(m) => setEd({ ...atual, ...m })} />}
               </div>
             )}
