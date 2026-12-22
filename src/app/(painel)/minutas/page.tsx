@@ -424,7 +424,7 @@ export default function Minutas() {
       modeloId: modelo.id,
       vendaId: v?.id,
       contratoId: k?.id,
-      campos: v ? camposDaVenda(v) : k ? camposDoContrato(k, taxaAdm(k, regras)) : {},
+      campos: v ? camposDaVenda(v) : k ? camposDoContrato(k, taxaAdm(k, regras), modelo.corpo) : {},
       texto: "",
       status: "rascunho",
       criadaEm: agora(),

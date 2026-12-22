@@ -1,6 +1,7 @@
 import { cobrarCertidoes } from "./certidoes";
 import { br, diasEntre, hoje, porExtenso } from "./datas";
 import { arred, brl, mascaraDoc, valorExtenso } from "./formato";
+import { textoCondicoes } from "./condicoes";
 import { COLUNA_ASSINATURA, checklistDoCard, type EtapaContrato } from "./contratacao";
 import type { Checklist, Contrato, Dossie, Participante, Regras, Venda } from "./tipos";
 
@@ -275,8 +276,14 @@ export function camposDaVenda(v: Venda): Record<string, string> {
   };
 }
 
-export function camposDoContrato(c: Contrato, taxa: number): Record<string, string> {
+/**
+ * `corpo` é o texto do modelo. As condições especiais (aluguel escalonado, carência) são da locação: só
+ * entram no modelo que fala do aluguel, e não no de administração. Sem condição, o campo fica para preencher.
+ */
+export function camposDoContrato(c: Contrato, taxa: number, corpo = ""): Record<string, string> {
+  const condicoes = camposDe(corpo).includes("aluguel") ? textoCondicoes(c) : [];
   return {
+    ...(condicoes.length ? { condicoes: `${condicoes.join(". ")}.` } : {}),
     locador_nome: c.proprietario.nome,
     locador_doc: mascaraDoc(c.proprietario.doc),
     locatario_nome: c.inquilino.nome,

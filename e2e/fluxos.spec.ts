@@ -1032,10 +1032,11 @@ test.describe("funil de contrato de locação", () => {
     await g.getByText("Condições especiais").click();
     await g.getByLabel("Carência (nº dos aluguéis sem cobrança)").fill("2");
     await g.getByLabel("Carência (nº dos aluguéis sem cobrança)").blur();
-    await g.getByRole("button", { name: "Faixa" }).click();
-    await g.getByLabel("Faixa 1: a partir do aluguel nº").fill("13");
-    await g.locator("#faixa-valor-0").fill("3500");
-    await g.locator("#faixa-valor-0").blur();
+    // escalonado sem o valor trava a ativação
+    await g.getByRole("radio", { name: "Escalonado (mais de um valor)" }).check();
+    await expect(g.getByRole("button", { name: "Ativar contrato" })).toBeDisabled();
+    await g.getByLabel("2º valor do aluguel", { exact: true }).fill("3500");
+    await g.getByLabel("Prazo da administração").selectOption({ label: "Indeterminado" });
     await expect(g.getByRole("listitem").filter({ hasText: /^Aluguel nº 2de/ })).toContainText("carência");
     await expect(g.getByRole("listitem").filter({ hasText: /^Aluguéis nº 13 a 36/ })).toContainText("3.500");
     await g.getByRole("button", { name: "Ativar contrato" }).click();
@@ -1052,7 +1053,8 @@ test.describe("funil de contrato de locação", () => {
     await expect(g.getByRole("checkbox", { name: "Chaves entregues" })).toBeEnabled();
     await g.getByRole("tab", { name: "Dados do contrato" }).click();
     await expect(g.getByLabel("Carência (nº dos aluguéis sem cobrança)")).toHaveValue("2");
-    await expect(g.getByLabel("Faixa 1: a partir do aluguel nº")).toHaveValue("13");
+    await expect(g.getByLabel("2º valor: do aluguel nº")).toHaveValue("13");
+    await expect(g.getByLabel("Prazo", { exact: true })).toHaveValue("indeterminado");
     await expect(g.getByRole("listitem").filter({ hasText: /^Aluguéis nº 13 a 36/ })).toContainText("3.500");
     await expect(g.getByLabel("Índice de reajuste")).toHaveValue("IGP-M");
 

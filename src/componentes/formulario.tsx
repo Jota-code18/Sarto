@@ -3,6 +3,7 @@ import { Info, Plus, X } from "lucide-react";
 import { type ReactNode, useEffect, useId, useState } from "react";
 import { brl, docValido, lerTel, lerValor, mascaraDoc, mascaraTel, soDigitos } from "@/lib/formato";
 import { NOMES_MOBILIA, temMoveis } from "@/lib/locacao";
+import type { PrazoAdministracao } from "@/lib/tipos";
 
 const mostrarNumero = (v: number) => (v ? v.toLocaleString("pt-BR", { maximumFractionDigits: 4 }) : "");
 import { Botao, cx } from "./ui";
@@ -305,8 +306,23 @@ function Informacao({ sobre, texto }: { sobre: string; texto: string }) {
  * `dicas`: a frase de cada seção vai para o ícone de informação ao lado do título.
  * `indice`: para o formulário que abre sozinho numa gaveta. Fixa no topo uma linha com as seções, que leva
  * a cada uma e marca a que tem campo obrigatório vazio.
+ * `depois`: o que a tela põe no fim de uma seção, pelo nome dela (o aluguel escalonado, junto do aluguel).
  */
-export function Formulario<T>({ grupos, valor, onMuda, indice: comIndice, dicas }: { grupos: GrupoDef[]; valor: T; onMuda: (v: T) => void; indice?: boolean; dicas?: boolean }) {
+export function Formulario<T>({
+  grupos,
+  valor,
+  onMuda,
+  indice: comIndice,
+  dicas,
+  depois,
+}: {
+  grupos: GrupoDef[];
+  valor: T;
+  onMuda: (v: T) => void;
+  indice?: boolean;
+  dicas?: boolean;
+  depois?: Record<string, ReactNode>;
+}) {
   const base = useId();
   const v = valor as Record<string, unknown>;
   const visiveis = grupos.map((g, i) => ({ g, i, campos: g.campos.filter((c) => !c.se || c.se(v)) })).filter((x) => x.campos.length);
@@ -359,6 +375,7 @@ export function Formulario<T>({ grupos, valor, onMuda, indice: comIndice, dicas 
                 <legend className="sr-only">{g.grupo}</legend>
                 {grade}
               </fieldset>
+              {depois?.[g.grupo]}
             </Secao>
           );
         })}
@@ -366,6 +383,12 @@ export function Formulario<T>({ grupos, valor, onMuda, indice: comIndice, dicas 
     </div>
   );
 }
+
+/** Prazo do contrato entre a Sarto e o proprietário, no contrato e na ficha do funil */
+export const PRAZOS_ADM: { id: PrazoAdministracao; nome: string }[] = [
+  { id: "determinado", nome: "Com prazo, em meses" },
+  { id: "indeterminado", nome: "Indeterminado" },
+];
 
 export const CAMPOS_PESSOA = (p: string, nome = "Nome", obrigatorio = false): CampoDef[] => [
   { k: `${p}.nome`, nome, col: 6, obrigatorio },
