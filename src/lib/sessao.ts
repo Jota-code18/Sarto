@@ -116,6 +116,15 @@ export async function sair(acesso: string, escopo: "local" | "others" | "global"
   if (acesso) await auth(`/logout?scope=${escopo}`, { method: "POST", token: acesso }).catch(() => undefined);
 }
 
+/** A senha é a de quem está logado? A sessão que a conferência abre é fechada na hora. */
+export async function senhaConfere(eu: Eu, senha: string): Promise<boolean> {
+  const r = await auth("/token?grant_type=password", { method: "POST", body: JSON.stringify({ email: eu.email, password: senha }) });
+  if (!r.ok) return false;
+  const t = tokens(await r.json());
+  if (t) await sair(t.acesso);
+  return !!t;
+}
+
 /** Troca a senha de quem está logado e derruba as outras sessões */
 export async function trocarSenha(eu: Eu, acesso: string, atual: string, nova: string): Promise<"ok" | "atual" | "erro"> {
   const confere = await auth("/token?grant_type=password", { method: "POST", body: JSON.stringify({ email: eu.email, password: atual }) });

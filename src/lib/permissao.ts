@@ -31,6 +31,9 @@ export const PERMISSOES: Record<string, Perfil[]> = {
   assinaturas: ["locacao", "comercial", "juridico"],
   // notas fiscais das receitas: quem cuida do financeiro lê; só o servidor grava (ver SO_SERVIDOR)
   notasFiscais: ["administrativo"],
+  // boletos do aluguel no Sicoob e e-mails mandados: quem cuida da locação lê; só o servidor grava
+  boletos: ["locacao", "administrativo"],
+  emails: ["locacao", "administrativo"],
   // colunas dos quadros de captação, locação e pós-captação
   quadros: ["comercial", "corretor", "locacao", "juridico"],
   vendas: ["comercial", "juridico", "locacao"],
@@ -38,7 +41,8 @@ export const PERMISSOES: Record<string, Perfil[]> = {
   empreendimentos: ["comercial"],
   // reservas que a Sarto fez nos lançamentos, com os dados do cliente: quem cuida do comercial
   reservas: ["comercial"],
-  dossies: ["comercial", "juridico", "locacao"],
+  // o administrativo abre os contratos e as certidões deles, mas não muda o dossiê (ver SO_LE)
+  dossies: ["comercial", "juridico", "locacao", "administrativo"],
   // o comercial lê para gerar o contrato de reserva; só o jurídico grava (ver SO_LE)
   modelos: ["juridico", "comercial"],
   minutas: ["comercial", "juridico", "locacao"],
@@ -60,10 +64,10 @@ export const PERMISSOES: Record<string, Perfil[]> = {
 
 /** Coleções que o acesso "financeiro" abre para quem não é sócio nem administrativo */
 const FINANCEIRO = new Set(["contasPagar", "lancamentos", "centrosCusto", "custos", "fichas", "notasFiscais"]);
-/** O navegador só lê: quem grava é a rota do servidor (envio ao ClickSign e o webhook) */
-const SO_SERVIDOR = new Set(["assinaturas", "notasFiscais"]);
+/** O navegador só lê: quem grava é a rota do servidor (ClickSign, Sefin, Sicoob e o envio de e-mail) */
+const SO_SERVIDOR = new Set(["assinaturas", "notasFiscais", "boletos", "emails"]);
 /** Perfis que leem a coleção, mas não gravam */
-const SO_LE: Record<string, Perfil[]> = { modelos: ["comercial"] };
+const SO_LE: Record<string, Perfil[]> = { modelos: ["comercial"], dossies: ["administrativo"] };
 /** Regras do painel: todos leem, só sócios mudam */
 const SO_LEITURA = new Set(["config"]);
 

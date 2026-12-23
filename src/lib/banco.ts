@@ -3,7 +3,9 @@ import { ORIGENS_COMISSAO } from "./fin/comissao";
 import * as linha from "./fin/linhas";
 import type { Livro } from "./fin/painel";
 import type { Compromisso, Conta, Evento, Titulo } from "./fin/tipos";
+import { REGRAS } from "./regras";
 import type { DadosSenha, DonoSenha, SenhaItem, TipoSenha } from "./senhas";
+import type { Regras } from "./tipos";
 
 /**
  * O banco da Sarto (Supabase), só pelo servidor. A chave secreta vai no cabeçalho apikey e nunca
@@ -75,6 +77,45 @@ export async function gravar(ops: Op[], quem: string) {
         headers: { Prefer: "return=minimal" },
       });
 }
+
+/** Um registro pelo id, ou null */
+export async function lerUm<T>(colecao: string, id: string): Promise<T | null> {
+  const [r] = await lerRegistros(`&colecao=eq.${colecao}&id=eq.${encodeURIComponent(id)}`);
+  return (r?.dados as T) ?? null;
+}
+/** Uma coleção inteira ou, com campo e valor, só os registros que batem */
+export async function lerColecao<T>(colecao: string, campo?: string, valor?: string): Promise<T[]> {
+  const filtro = campo && valor !== undefined ? `&dados->>${campo}=eq.${encodeURIComponent(valor)}` : "";
+  return (await lerRegistros(`&colecao=eq.${colecao}${filtro}`)).map((r) => r.dados as T);
+}
+
+/** As regras de Configurações sobre as de fábrica */
+export const lerRegras = async (): Promise<Regras> => ({ ...REGRAS, ...((await lerUm<Partial<Regras>>("config", "regras")) ?? {}) });
+
+/** Entra só o que ainda não existe; devolve os ids que entraram. É o que impede cobrar ou avisar duas vezes. */
+export async function inserirNovos(itens: { colecao: string; id: string; dados: Record<string, unknown> }[], quem: string): Promise<string[]> {
+  if (!itens.length) return [];
+  const r = await pedir("/rest/v1/registros?on_conflict=colecao,id&select=id", {
+    method: "POST",
+    headers: { ...json, Prefer: "resolution=ignore-duplicates,return=representation" },
+    body: JSON.stringify(itens.map((i) => ({ ...i, quem }))),
+  });
+  return ((await r.json()) as { id: string }[]).map((x) => x.id);
+}
+/**
+ * Troca o registro só se ele ainda está como foi lido (`campo` com o valor de antes). Dois pedidos ao mesmo tempo:
+ * um passa, o outro recebe false.
+ */
+export async function trocarSeIgual(colecao: string, id: string, campo: string, valor: string, dados: Record<string, unknown>, quem: string): Promise<boolean> {
+  const r = await pedir(
+    `/rest/v1/registros?colecao=eq.${encodeURIComponent(colecao)}&id=eq.${encodeURIComponent(id)}&dados->>${encodeURIComponent(campo)}=eq.${encodeURIComponent(valor)}&select=id`,
+    { method: "PATCH", headers: { ...json, Prefer: "return=representation" }, body: JSON.stringify({ dados, quem }) },
+  );
+  return ((await r.json()) as unknown[]).length > 0;
+}
+/** O aviso do provedor de e-mail (migração 0025): o evento entra uma vez e a situação só anda para a frente */
+export const emailEvento = (id: string, situacao: string, em: string, provedor: string | null, motivo: string | null) =>
+  rpc<boolean>("email_evento", { p_id: id, p_situacao: situacao, p_em: em, p_provedor: provedor, p_motivo: motivo });
 
 export async function registrarAtividades(itens: AtividadeNova[], quem: string, origem = "painel") {
   if (!itens.length) return;

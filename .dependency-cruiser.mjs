@@ -28,14 +28,21 @@ export default {
     proibido(
       "nfse-so-no-servidor",
       "Só rota de servidor assina e envia a nota fiscal (o certificado fica na Vercel)",
-      { path: "^src", pathNot: "^src/(app/api|lib/nfseNacional[.]ts|.*[.]test[.]ts$)" },
+      // o Sicoob entra com o mesmo certificado
+      { path: "^src", pathNot: "^src/(app/api|lib/(nfseNacional|sicoob)[.]ts|.*[.]test[.]ts$)" },
       { path: "^src/lib/nfseNacional[.]ts$" },
     ),
     proibido(
       "banco-so-no-servidor",
       "Só rota de servidor fala com o banco da Sarto",
-      { path: "^src", pathNot: "^src/(app/api|lib/banco|.*[.]test[.]ts$)" },
+      { path: "^src", pathNot: "^src/(app/api|lib/(banco|correio[.]ts)|.*[.]test[.]ts$)" },
       { path: "^src/lib/banco[.]ts$" },
+    ),
+    proibido(
+      "cobranca-so-no-servidor",
+      "Só rota de servidor emite boleto, manda e-mail e assina a confirmação de senha (as chaves ficam na Vercel)",
+      { path: "^src", pathNot: "^src/(app/api|.*[.]test[.]ts$)" },
+      { path: "^src/lib/(sicoob|correio|confirmacao)[.]ts$" },
     ),
     proibido("rota-sem-loja", "Rota de servidor não usa o armazenamento do navegador", { path: "^src/app/api" }, { path: "^src/lib/store" }),
   ],

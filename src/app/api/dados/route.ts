@@ -1,9 +1,13 @@
 import { bancoLigado, gravar, lerAtividades, lerMudancas, lerRegistros, registrarAtividades } from "@/lib/banco";
+import { cookies } from "next/headers";
+import { COOKIE_CONFIRMA, seloVale } from "@/lib/confirmacao";
+import { agora } from "@/lib/datas";
+import { mudouDestino } from "@/lib/donos";
 import { liberaSemRevisao } from "@/lib/juridico";
 import { mesmaOrigem } from "@/lib/protecao";
 import { pode as podeAgir } from "@/lib/regras";
 import { lerDesde, type Op, separarPermitidas, validarPacote } from "@/lib/sincronia";
-import type { Minuta } from "@/lib/tipos";
+import type { Contrato, Minuta } from "@/lib/tipos";
 import { naoEntrou, type Pedido, pode, quemPede, semPermissao } from "../quem";
 
 export const dynamic = "force-dynamic";
@@ -52,6 +56,31 @@ async function liberacoesIndevidas(p: Pedido, ops: Op[]): Promise<Set<string>> {
   return new Set(liberadas.filter((m) => liberaSemRevisao(m, guardadas.get(m.id))).map((m) => m.id));
 }
 
+/**
+ * O Pix do repasse é o alvo de quem entra na conta de outra pessoa. Contrato que muda para onde vai o dinheiro só
+ * entra com a senha digitada de novo há menos de 10 minutos. O servidor também anota quem mudou e quando.
+ */
+// contrato que chega sem o bloco do proprietário é contrato sem chave nenhuma, e não um caso à parte
+const comDono = (k: Contrato): Contrato => ({ ...k, proprietario: k.proprietario ?? { nome: "", doc: "", tel: "", email: "", pix: "" } });
+async function semConfirmacao(p: Pedido, ops: Op[], nome: string): Promise<Set<string>> {
+  const contratos = ops.flatMap((o) => (o.colecao === "contratos" && o.op === "salvar" ? [o] : []));
+  if (!contratos.length) return new Set();
+  const barrados = new Set<string>();
+  const confirmou = !p.login || seloVale(p.eu.id, (await cookies()).get(COOKIE_CONFIRMA)?.value ?? "");
+  const ids = encodeURIComponent(`(${[...new Set(contratos.map((o) => `"${o.id}"`))].join(",")})`);
+  const guardados = new Map((await lerRegistros(`&colecao=eq.contratos&id=in.${ids}`)).map((r) => [r.id, r.dados as Contrato]));
+  for (const o of contratos) {
+    const antes = guardados.get(o.id);
+    if (!mudouDestino(antes && comDono(antes), comDono(o.dados as unknown as Contrato))) {
+      // a marca é do servidor: a tela não apaga nem inventa
+      if (antes?.pixMudou) o.dados.pixMudou = antes.pixMudou;
+      else delete o.dados.pixMudou;
+    } else if (confirmou) o.dados.pixMudou = { em: agora(), por: nome };
+    else barrados.add(o.id);
+  }
+  return barrados;
+}
+
 export async function POST(req: Request) {
   if (!mesmaOrigem(req)) return recusa(403, "Pedido recusado");
   if (!bancoLigado()) return recusa(503, "Banco desligado");
@@ -74,13 +103,15 @@ export async function POST(req: Request) {
   // com login, o nome vem da sessão; o que o navegador mandar não conta
   const nome = quem.login ? quem.eu.nome : p.quem;
   let indevidas = new Set<string>();
+  let confirmar = new Set<string>();
   try {
     indevidas = await liberacoesIndevidas(quem, vao);
-    const entram = vao.filter((o) => !(o.colecao === "minutas" && indevidas.has(o.id)));
+    confirmar = await semConfirmacao(quem, vao, nome);
+    const entram = vao.filter((o) => !(o.colecao === "minutas" && indevidas.has(o.id)) && !(o.colecao === "contratos" && confirmar.has(o.id)));
     if (entram.length) await gravar(entram, nome);
     await registrarAtividades(p.atividades, nome);
   } catch {
     return recusa(502, "Não consegui gravar no banco");
   }
-  return Response.json({ ok: true, recusadas: recusadas.length + indevidas.size });
+  return Response.json({ ok: true, recusadas: recusadas.length + indevidas.size, ...(confirmar.size ? { confirmar: confirmar.size } : {}) });
 }
