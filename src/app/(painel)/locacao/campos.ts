@@ -110,7 +110,7 @@ const TODOS_GRUPOS: GrupoDef[] = [
         nome: "O inquilino retém o imposto de renda",
         tipo: "sim",
         col: 6,
-        dica: "Empresa que aluga de pessoa física desconta o imposto do aluguel e recolhe. A fatura já sai com a sugestão; confira com o contador",
+        dica: "Empresa que aluga de pessoa física desconta o imposto do aluguel e recolhe. A fatura já sai com o valor calculado pela tabela da Receita",
         se: (v) => v.modalidade !== "intermediacao" && soDigitos((v.inquilino as Pessoa | undefined)?.doc ?? "").length === 14,
       },
     ],

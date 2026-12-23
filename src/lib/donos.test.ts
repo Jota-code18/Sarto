@@ -12,7 +12,8 @@ import {
   textoCoproprietarios,
   textoOcupantes,
 } from "./donos";
-import { donosFiscais, irDaTabela, irrfSugerido, podeReter } from "./irrf";
+import { arred } from "./formato";
+import { donosFiscais, irDaTabela, irDoMes, irrfSugerido, podeReter, reducaoDoMes } from "./irrf";
 import type { Cobranca, Contrato, Coproprietario, Repasse } from "./tipos";
 
 const CPF = "52998224725";
@@ -98,24 +99,54 @@ describe("quem recebe o repasse", () => {
 
 describe("imposto de renda retido pelo inquilino empresa", () => {
   const empresa = { nome: "Empresa Teste", doc: CNPJ, tel: "", email: "" };
-  it("segue a tabela mensal, com o mínimo de R$ 10", () => {
+  it("segue a tabela mensal", () => {
     expect(irDaTabela(2000)).toBe(0);
     expect(irDaTabela(2428.8)).toBe(0);
-    // R$ 5,34: abaixo do mínimo, não retém
-    expect(irDaTabela(2500)).toBe(0);
+    expect(irDaTabela(2500)).toBe(5.34);
     expect(irDaTabela(3000)).toBe(55.84);
     expect(irDaTabela(4500)).toBe(337.01);
     expect(irDaTabela(5000)).toBe(466.27);
+  });
+  it("a redução é inteira até 5.000, cai até 7.350 e some acima disso", () => {
+    expect(reducaoDoMes(3000)).toBe(312.89);
+    expect(reducaoDoMes(5000)).toBe(312.89);
+    expect(reducaoDoMes(6000)).toBe(179.75);
+    expect(reducaoDoMes(7350)).toBe(0);
+    // a fórmula daria negativo e aumentaria o imposto
+    expect(reducaoDoMes(7400)).toBe(0);
+    expect(reducaoDoMes(20000)).toBe(0);
+  });
+  it("exemplos do contador: 24,12 pelas deduções e zero pelo desconto simplificado", () => {
+    // aluguel de 5.000 com taxa de 500
+    expect(arred(irDaTabela(4500) - reducaoDoMes(5000))).toBe(24.12);
+    expect(arred(irDaTabela(4392.8) - reducaoDoMes(5000))).toBe(0);
+    expect(irDoMes(5000, 500)).toBe(0);
+  });
+  it("fica com a dedução que dá menos imposto, sem somar as duas", () => {
+    // sem dedução, 607,20 fixos: 876,79 da tabela menos 33,29 da redução
+    expect(irDoMes(7100, 0)).toBe(843.5);
+    expect(irDoMes(7100, 607.2)).toBe(843.5);
+    expect(irDoMes(7100, 710)).toBe(815.23);
+    // acima de 7.350 não há redução
+    expect(irDoMes(10000, 1000)).toBe(1566.27);
+  });
+  it("até R$ 10 não retém, e a redução nunca deixa imposto negativo", () => {
+    // R$ 7,16 fica com o dono; R$ 10,74 já se retém
+    expect(irDoMes(5020, 0)).toBe(0);
+    expect(irDoMes(5030, 0)).toBe(10.74);
+    expect(irDoMes(2000, 0)).toBe(0);
+    expect(irDoMes(300, 500)).toBe(0);
   });
   it("só empresa que aluga de pessoa física retém, e cada dono pela parte dele", () => {
     const de = (p: object) => ({ inquilino: empresa, proprietario: ana, ...p }) as Contrato;
     expect(podeReter(de({ inquilino: { ...empresa, doc: CPF } }))).toBe(false);
     expect(podeReter(de({ proprietario: { ...ana, doc: CNPJ } }))).toBe(false);
-    expect(irrfSugerido(de({}), 5500, 500)).toBe(466.27);
-    // dois donos pela metade: duas bases de 4.500
-    expect(irrfSugerido(de({ coproprietarios: [co({ parte: 50, doc: CPF })] }), 10000, 1000)).toBe(674.02);
+    expect(irrfSugerido(de({}), 6000, 1000)).toBe(286.52);
+    expect(irrfSugerido(de({ inquilino: { ...empresa, doc: CPF } }), 6000, 1000)).toBe(0);
+    // dois donos pela metade: cada um com 6.000 e a redução dele
+    expect(irrfSugerido(de({ coproprietarios: [co({ parte: 50, doc: CPF })] }), 12000, 2000)).toBe(573.04);
     // a metade da empresa não retém
-    expect(irrfSugerido(de({ coproprietarios: [co({ parte: 50, doc: CNPJ })] }), 10000, 1000)).toBe(337.01);
+    expect(irrfSugerido(de({ coproprietarios: [co({ parte: 50, doc: CNPJ })] }), 12000, 2000)).toBe(286.52);
     expect(irrfSugerido(de({}), 300, 500)).toBe(0);
   });
   it("quem só recebe não declara: a parte dele volta para o principal", () => {
