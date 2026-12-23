@@ -145,11 +145,11 @@ describe("valor real no boleto e no repasse", () => {
   const real = [conta("a", "2026-12", { condominio: { valor: 530, doDono: 80 } })];
   it("no boleto: entra o condomínio do mês, sem a parte do proprietário, mais o IPTU do contrato", () => {
     const x = k("a", { encargos: "no_boleto", condominio: 400, iptuMensal: 50 });
-    const g = (c: ContaInquilino[]) => gerarCobrancas([x], [], "2026-12", () => "x", c)[0].encargos;
+    const g = (c: ContaInquilino[]) => gerarCobrancas([x], [], "2026-12", c)[0].encargos;
     expect(g([])).toBe(450);
     expect(g(real)).toBe(500);
     expect(g([conta("a", "2026-11", { condominio: { valor: 900 } })])).toBe(450);
-    expect(gerarCobrancas([k("a", { condominio: 400, iptuMensal: 50 })], [], "2026-12", () => "x", real)[0].encargos).toBe(0);
+    expect(gerarCobrancas([k("a", { condominio: 400, iptuMensal: 50 })], [], "2026-12", real)[0].encargos).toBe(0);
   });
   it("a parte do proprietário vira desconto no repasse dele, só com o condomínio no boleto", () => {
     expect(descontoDoDono(k("a", { encargos: "no_boleto" }), real[0])).toEqual({ valor: 80, motivo: "Condomínio: parte do proprietário (obra, fundo de reserva)" });

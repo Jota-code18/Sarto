@@ -72,7 +72,11 @@ interface Resposta {
   corpo: Buffer;
 }
 
-function pedir(url: string, metodo: "GET" | "POST", corpo?: string): Promise<Resposta> {
+const pedir = (url: string, metodo: "GET" | "POST", corpo?: string) =>
+  pedirComCertificado(url, metodo, { Accept: "application/json", ...(corpo ? { "Content-Type": "application/json" } : {}) }, corpo);
+
+/** Pedido por TLS mútuo com o e-CNPJ da Sarto: a Sefin e o Sicoob só atendem assim */
+export async function pedirComCertificado(url: string, metodo: "GET" | "POST", headers: Record<string, string>, corpo?: string): Promise<Resposta> {
   const c = certificado();
   const u = new URL(url);
   return new Promise((ok, falha) => {
@@ -85,7 +89,7 @@ function pedir(url: string, metodo: "GET" | "POST", corpo?: string): Promise<Res
         key: c.chave,
         cert: c.cert,
         timeout: 30_000,
-        headers: { Accept: "application/json", ...(corpo ? { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(corpo) } : {}) },
+        headers: { ...headers, ...(corpo ? { "Content-Length": Buffer.byteLength(corpo) } : {}) },
       },
       (res) => {
         const partes: Buffer[] = [];

@@ -20,6 +20,12 @@ export const REGRAS: Regras = {
   parteSartoRescisoria: 20,
   rescisoriaPct: 20,
   repasseDiasUteis: 10,
+  faturaDiasAntes: 10,
+  // desligados até a Sarto ligar em Configurações: nada sai sozinho sem alguém decidir
+  faturaAuto: false,
+  taxaBancaria: 0,
+  emailAuto: false,
+  emailPassos: [10, 5, 1, 0, -1, -3],
   admMeses: 12,
   admAvisoDias: 30,
   comissaoVenda: 5,

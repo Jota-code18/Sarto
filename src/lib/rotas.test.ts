@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
  * O proxy só olha a validade escrita no token de sessão: um token inventado passa por ele. Por isso
  * cada rota de API confere quem pede (quemPede, que pergunta ao Supabase) ou o próprio segredo.
  */
-const SEGREDOS = /quemPede\(|CRON_SECRET|CANALPRO_ROBO_TOKEN|hmacConfere\(|donoDoToken\(/;
+const SEGREDOS = /quemPede\(|CRON_SECRET|CANALPRO_ROBO_TOKEN|hmacConfere\(|assinaturaConfere\(|donoDoToken\(/;
 
 function rotas(dir: string): string[] {
   return readdirSync(dir).flatMap((n) => {

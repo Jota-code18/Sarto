@@ -8,6 +8,7 @@ import { Barras, Cabecalho, Cartao, Colunas, Costura, Numero, Numeros, Selo, Vaz
 import { brComp, brHora, competencia, diaSemana, hoje, maisComp, porExtenso } from "@/lib/datas";
 import { brl, brlInteiro, num } from "@/lib/formato";
 import { indicadores, pendenciasDe } from "@/lib/hoje";
+import { totalCobranca } from "@/lib/locacao";
 import { PERFIS } from "@/lib/regras";
 import { nomeAtual, useSarto } from "@/lib/store";
 
@@ -65,7 +66,7 @@ export default function Inicio() {
                 valor={i.atrasados.length}
                 nome="Aluguéis em atraso"
                 nota={brl(
-                  i.atrasados.reduce((a, c) => a + c.aluguel + c.encargos, 0),
+                  i.atrasados.reduce((a, c) => a + totalCobranca(c), 0),
                   false,
                 )}
                 href="/locacao/cobrancas"

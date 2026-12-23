@@ -1,13 +1,15 @@
 import { readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 import { beforeAll, describe, expect, it } from "vitest";
+import { montarDossie, parteDoNegocio } from "./certidoes";
+import { certidoesSoltas, dossieDe, dossieQueRecebe, levarAoDossie } from "./dossieLocacao";
 import { areasVisiveis } from "./fin/acesso";
 import { titulosDaComissao } from "./fin/comissao";
 import { PLANO } from "./fin/plano";
 import { PERMISSOES } from "./permissao";
 import { COLECOES_BANCO } from "./sincronia";
 import { podeVer } from "./telas";
-import type { Empreendimento, ReservaLancamento } from "./tipos";
+import type { Contrato, Documento, Dossie, Empreendimento, ReservaLancamento } from "./tipos";
 
 /** A migração real num Postgres embutido: as políticas são testadas, não lidas */
 const db = new PGlite();
@@ -77,6 +79,8 @@ beforeAll(async () => {
     "0022_modelos_comercial.sql",
     "0023_comissao_lancamento.sql",
     "0024_ritmo_lancamentos.sql",
+    "0025_faturas_boletos_emails.sql",
+    "0026_certidoes_no_dossie.sql",
   ])
     await db.exec(readFileSync(`supabase/migrations/${m}`, "utf8"));
   for (const id of [SOCIO, LOCACAO, CORRETOR, INATIVO, SEM_CONVITE]) await db.exec(`insert into auth.users values ('${id}')`);
@@ -169,6 +173,56 @@ describe("políticas do banco", () => {
     expect(await como(IGOR, "update public.registros set dados = '{\"corpo\":\"x\"}' where id = 'mo1' returning id")).toEqual([]);
     expect(await como(CORRETOR, "select id from public.registros where colecao = 'modelos'")).toEqual([]);
     await db.exec("delete from storage.objects where name = 'modelos/abc123.docx'; delete from public.registros where id = 'mo1'");
+  });
+  it("administrativo lê o dossiê de certidões e não muda", async () => {
+    const ADM = "00000000-0000-0000-0000-000000000009";
+    await db.exec(`insert into auth.users values ('${ADM}')`);
+    await db.exec(`insert into public.usuarios (id, nome, email, perfil) values ('${ADM}', 'Adm', 'adm@x', 'administrativo')`);
+    await db.exec("insert into public.registros (colecao, id, dados) values ('dossies', 'do1', '{}')");
+    await db.exec("insert into storage.objects (bucket_id, name) values ('documentos', 'dossies/abc123.pdf')");
+    expect(await como(ADM, "select id from public.registros where colecao = 'dossies'")).toEqual([{ id: "do1" }]);
+    expect(await como(ADM, "select name from storage.objects where name like 'dossies/%'")).toEqual([{ name: "dossies/abc123.pdf" }]);
+    await expect(grava(ADM, "dossies", "do2")).rejects.toThrow(/row-level security/);
+    expect(await como(ADM, "update public.registros set dados = '{\"titulo\":\"x\"}' where id = 'do1' returning id")).toEqual([]);
+    expect(await como(CORRETOR, "select id from public.registros where colecao = 'dossies'")).toEqual([]);
+    // boletos e e-mails: quem cuida da locação lê, e nem os sócios gravam pelo navegador
+    await db.exec("insert into public.registros (colecao, id, dados) values ('boletos', 'bo1', '{}'), ('emails', 'em1', '{}')");
+    for (const q of [ADM, LOCACAO, SOCIO]) {
+      expect(await como(q, "select id from public.registros where colecao in ('boletos', 'emails') order by id")).toEqual([{ id: "bo1" }, { id: "em1" }]);
+      await expect(grava(q, "boletos", "bo2")).rejects.toThrow(/row-level security/);
+      await expect(grava(q, "emails", "em2")).rejects.toThrow(/row-level security/);
+      await expect(como(q, "select public.email_evento('em1', 'lido', 'x')")).rejects.toThrow(/permission denied/);
+    }
+    expect(await como(CORRETOR, "select id from public.registros where colecao in ('boletos', 'emails')")).toEqual([]);
+    await db.exec("delete from storage.objects where name = 'dossies/abc123.pdf'; delete from public.registros where id in ('do1', 'bo1', 'em1')");
+  });
+  it("aviso do e-mail fora de ordem ou repetido não volta a situação nem repete o histórico", async () => {
+    await db.exec(`insert into public.registros (colecao, id, dados) values ('emails', 'em9', '{"situacao":"na_fila","eventos":[]}')`);
+    const evento = async (s: string, em: string, prov: string | null = null, motivo: string | null = null) =>
+      (await db.query<{ email_evento: boolean }>("select public.email_evento('em9', $1, $2, $3, $4)", [s, em, prov, motivo])).rows[0].email_evento;
+    const ler = async () =>
+      (
+        await db.query<{ dados: { situacao: string; provedorId?: string; motivo?: string; eventos: { situacao: string }[] } }>(
+          "select dados from public.registros where id = 'em9'",
+        )
+      ).rows[0].dados;
+    expect(await evento("lido", "3")).toBe(true);
+    expect(await evento("enviado", "1", "prov-1")).toBe(true);
+    expect(await evento("entregue", "2")).toBe(true);
+    expect(await evento("entregue", "2")).toBe(true);
+    expect(await ler()).toMatchObject({ situacao: "lido", provedorId: "prov-1" });
+    expect((await ler()).eventos.map((e) => e.situacao)).toEqual(["lido", "enviado", "entregue"]);
+    // devolvido e spam valem mais do que lido
+    await evento("devolvido", "4", null, "caixa cheia");
+    expect(await ler()).toMatchObject({ situacao: "devolvido", motivo: "caixa cheia" });
+    await evento("spam", "5");
+    await evento("lido", "6");
+    expect((await ler()).situacao).toBe("spam");
+    expect(await evento("inventado", "7")).toBe(false);
+    for (let i = 10; i < 60; i++) await evento("lido", String(i));
+    expect((await ler()).eventos).toHaveLength(30);
+    expect((await db.query<{ email_evento: boolean }>("select public.email_evento('nao-existe', 'lido', '1')")).rows[0].email_evento).toBe(false);
+    await db.exec("delete from public.registros where id = 'em9'");
   });
   it("lead não entra no banco, nem pelo servidor", async () => {
     await expect(db.exec("insert into public.registros (colecao, id, dados) values ('leads', 'l9', '{}')")).rejects.toThrow(/registros_sem_leads/);
@@ -608,5 +662,124 @@ describe("livro do financeiro (0018)", () => {
       await expect(servidor(sql)).rejects.toThrow(/permission denied/);
     // nem sócio lê ou grava pelo navegador: a tela recebe pela rota
     for (const sql of ["select * from public.lancamento_leituras", inserir("2026-12-23")]) await expect(como(SOCIO, sql)).rejects.toThrow(/permission denied/);
+  });
+});
+
+describe("certidões dos contratos no dossiê (migração 0026)", () => {
+  const MIGRACAO = readFileSync("supabase/migrations/0026_certidoes_no_dossie.sql", "utf8");
+  const pessoa = (nome: string, doc = "") => ({ nome, doc, tel: "", email: "" });
+  const contrato = (id: string, x: object) =>
+    ({ id, codigo: `L-${id}`, imovel: "Edifício Teste, 101", proprietario: pessoa("Dono Exemplo"), inquilino: pessoa("Inquilino Exemplo", "111.444.777-35"), ...x }) as Contrato;
+  const contratos = [
+    contrato("mk1", {
+      fiador: pessoa("Fiadora Exemplo"),
+      coproprietarios: [
+        { id: "c1", ...pessoa("Um Dono") },
+        { id: "c2", ...pessoa("Outra Dona", "11.222.333/0001-81") },
+      ],
+    }),
+    contrato("mk2", { codigo: "", inquilino: pessoa("Loja Exemplo") }),
+    contrato("mk3", {}),
+  ];
+  let n = 0;
+  const doc = (contratoId: string, nome: string, papel?: string, x: Partial<Documento> = {}): Documento => {
+    n += 1;
+    const id = `md${String(n).padStart(2, "0")}`;
+    const arquivo = { chave: `nuvem:documentos/${id}.pdf`, nome: `${id}.pdf`, em: "2026-12-01T10:00:00", por: "Equipe" };
+    return { id, tipo: "outro", nome, arquivo, pessoas: [], ...(papel ? { papel } : {}), contratoId, criadoEm: "2026-12-01", ...x };
+  };
+  const outro = (id: string) => ({ chave: `nuvem:documentos/${id}.pdf`, nome: `${id}.pdf`, em: "2026-12-01T10:00:00", por: "Equipe" });
+  const documentos = [
+    doc("mk1", "Certidão Cível", "inquilino"),
+    doc("mk1", "CERTIDÃO CÍVEL antiga", "inquilino", { criadoEm: "2026-11-01", obs: "folha 2" }),
+    doc("mk1", "Certidão criminal federal", "fiador"),
+    doc("mk1", "Certidão CRIMINIAL", "fiador", { obs: "" }),
+    doc("mk1", "Certidão de débitos trabalhistas da Outra Dona CNPJ", "coproprietario"),
+    doc("mk1", "Certidão federal um dono", "coproprietario"),
+    doc("mk1", "Certidão estadual", "coproprietario"),
+    doc("mk1", "Certidão negativa de débitos do imóvel"),
+    doc("mk1", "Certidão de quitação do condomínio", "imovel"),
+    doc("mk1", "Certidão de protesto do locador"),
+    doc("mk1", "Nada consta de ações trabalhistas", "proprietario"),
+    doc("mk1", "Débito inscrito em dívida ativa", "proprietario"),
+    doc("mk1", "Certidão da Ordem", "inquilino"),
+    { ...doc("mk1", "Certidão negativa civil", "inquilino"), arquivo: { ...outro("a1"), obs: "duas folhas", mais: [outro("a2")] } },
+    doc("mk2", "Certidão federal CNPJ", "inquilino"),
+    doc("mk2", "Certidão de indisponibilidade do fiador"),
+    doc("mk2", "Certidão municipal", "inquilino"),
+    // ficam onde estão: documento da pessoa ou do imóvel, outro tipo, sem contrato, ou contrato sem certidão
+    doc("mk1", "Certidão de casamento", "inquilino"),
+    doc("mk1", "Certidão de matrícula", "imovel"),
+    doc("mk1", "Certidão de construção", "imovel"),
+    doc("mk1", "Certidão cível", "inquilino", { tipo: "renda" }),
+    doc("mk1", "Conta de água", "imovel"),
+    doc("sumiu", "Certidão cível", "inquilino"),
+    doc("mk3", "Contrato social", "inquilino"),
+  ];
+  let m = 0;
+  const inquilino = parteDoNegocio("Inquilino", contratos[0].inquilino, "p1");
+  const pronto = montarDossie({ titulo: "Aberto antes", origem: "locacao", origemId: "mk1", partes: [inquilino] }, () => `x${m++}`, "2026-11-20");
+  const velho = { ...montarDossie({ titulo: "Mais velho", origem: "locacao", origemId: "mk1", partes: [] }, () => "velho", "2026-01-01") };
+  const existentes: Dossie[] = [{ ...pronto, certidoes: pronto.certidoes.map((c) => (c.tipo === "tjgo_civel" ? { ...c, obs: "pedir ao cliente" } : c)) }, velho];
+
+  const ler = async <T>(colecao: string) =>
+    (await db.query<{ dados: T }>(`select dados from public.registros where colecao = '${colecao}' and id ~ '^(mk|md|x|velho)|^[0-9a-f]{12}$' order by id`)).rows.map(
+      (r) => r.dados,
+    );
+  /** Os ids sorteados não importam: cada parte vira a posição dela */
+  const semIds = (d?: Dossie) =>
+    d && {
+      ...d,
+      id: "",
+      criadoEm: "",
+      partes: d.partes.map((p) => ({ ...p, id: "" })),
+      certidoes: d.certidoes.map((c) => ({ ...c, id: "", parteId: d.partes.findIndex((p) => p.id === c.parteId) })),
+    };
+
+  it("dá o mesmo dossiê que o botão do painel, não repete e dá para desfazer", async () => {
+    for (const [colecao, itens] of Object.entries({ contratos, documentos, dossies: existentes }))
+      for (const x of itens) await db.query("insert into public.registros (colecao, id, dados) values ($1, $2, $3)", [colecao, x.id, JSON.stringify(x)]);
+    await db.exec(MIGRACAO);
+
+    const dossies = await ler<Dossie>("dossies");
+    let i = 0;
+    const id = () => `n${i++}`;
+    for (const k of contratos) {
+      const partes = { ...k, contratoId: k.id };
+      const soltas = certidoesSoltas(documentos, partes);
+      const base = dossieQueRecebe(existentes, partes, id);
+      const esperado = soltas.length && base ? levarAoDossie(soltas, base, id).dossie : undefined;
+      expect(semIds(dossieDe(dossies, k.id))).toEqual(semIds(esperado));
+    }
+    expect(dossies).toHaveLength(3);
+    expect(dossies.find((d) => d.id === "velho")).toEqual(velho);
+    const ficam = documentos.slice(17).map((d) => d.id);
+    expect((await ler<Documento>("documentos")).map((d) => d.id)).toEqual(ficam);
+    // todo arquivo que saiu dos documentos está em algum dossiê
+    const chaves = new Set(dossies.flatMap((d) => d.certidoes.map((c) => c.arquivo)));
+    for (const d of documentos.slice(0, 17)) for (const a of [d.arquivo, ...(d.arquivo.mais ?? [])]) expect(chaves).toContain(a.chave);
+
+    await db.exec(MIGRACAO);
+    expect(await ler<Dossie>("dossies")).toEqual(dossies);
+    expect((await db.query("select 1 from public.atividades where area = 'Certidões'")).rows).toHaveLength(2);
+    // a cópia tem nome de cliente: nem sócio lê pelo navegador
+    await expect(como(SOCIO, "select * from public.certidoes_movidas")).rejects.toThrow(/permission denied/);
+
+    const voltar = [...MIGRACAO.matchAll(/^-- {3}((?:delete|insert) .*;)\r?$/gm)].map((x) => x[1]);
+    expect(voltar).toHaveLength(2);
+    for (const sql of voltar) await db.exec(sql);
+    expect(await ler<Documento>("documentos")).toEqual(JSON.parse(JSON.stringify(documentos)));
+    expect((await ler<Dossie>("dossies")).map((d) => d.id).sort()).toEqual(existentes.map((d) => d.id).sort());
+    expect(dossieDe(await ler<Dossie>("dossies"), "mk1")).toEqual(existentes[0]);
+  });
+  it("arquivo sem endereço para tudo: nada é movido pela metade", async () => {
+    const quebrado = { ...doc("mk4", "Certidão cível", "inquilino"), arquivo: { chave: "", nome: "x.pdf", em: "", por: "" } };
+    const bom = doc("mk4", "Certidão cível", "inquilino", { criadoEm: "2026-01-01" });
+    await db.query("insert into public.registros (colecao, id, dados) values ('contratos', 'mk4', $1)", [JSON.stringify(contrato("mk4", {}))]);
+    for (const x of [quebrado, bom]) await db.query("insert into public.registros (colecao, id, dados) values ('documentos', $1, $2)", [x.id, JSON.stringify(x)]);
+    await expect(db.exec(`begin; ${MIGRACAO} commit;`)).rejects.toThrow(/não chegou ao dossiê/);
+    await db.exec("rollback");
+    const ids = (await ler<Documento>("documentos")).map((d) => d.id);
+    expect(ids).toEqual(expect.arrayContaining([quebrado.id, bom.id]));
   });
 });

@@ -4,7 +4,7 @@ import { GavetaDossie, RISCO } from "@/componentes/dossie";
 import { useBusca } from "@/componentes/busca";
 import { Busca, Cabecalho, Cartao, Fita, Numero, Numeros, Selo, Vazio } from "@/componentes/ui";
 import { useParam } from "@/componentes/uso";
-import { ondeFicaODossie, resumoDossie, type SituacaoCert, situacaoCert, TIPOS_CERT, tipoCert } from "@/lib/certidoes";
+import { jaAssinado, nomeCertidao, ondeFicaODossie, resumoDossie, type SituacaoCert, situacaoCert, TIPOS_CERT } from "@/lib/certidoes";
 import { prazo } from "@/lib/datas";
 import { bate } from "@/lib/busca";
 import { useSarto } from "@/lib/store";
@@ -21,7 +21,8 @@ export default function Certidoes() {
   const lista = dados.dossies.filter((d) => bate(q, d.titulo, d.parecer, ORIGEM[d.origem], ...d.partes.flatMap((x) => [x.nome, x.doc, x.matricula, x.papel])));
   const todas = dados.dossies.flatMap((d) => d.certidoes.map((c) => ({ d, c, p: d.partes.find((x) => x.id === c.parteId) })));
   const sit = (s: SituacaoCert) => todas.filter((x) => situacaoCert(x.c) === s);
-  const renovar = [...sit("vencida"), ...sit("vencendo")];
+  // no contrato já assinado a certidão cumpriu o papel dela: não entra na lista de renovar
+  const renovar = [...sit("vencida"), ...sit("vencendo")].filter((x) => !jaAssinado(x.d, dados.contratos));
 
   return (
     <>
@@ -80,7 +81,7 @@ export default function Certidoes() {
                 {renovar.map((x) => (
                   <li key={x.c.id} className="flex justify-between gap-3">
                     <button type="button" className="min-h-11 text-left hover:underline" onClick={() => setAb(x.d.id)}>
-                      {tipoCert(x.c.tipo)?.nome}
+                      {nomeCertidao(x.c)}
                       <span className="block text-[13px] text-cinza">{x.p?.nome}</span>
                     </button>
                     <Selo tom={situacaoCert(x.c) === "vencida" ? "erro" : "alerta"}>{x.c.validade && prazo(x.c.validade)}</Selo>
@@ -94,7 +95,7 @@ export default function Certidoes() {
               O painel não quebra captcha. Onde o portal exige verificação humana, ele abre a página e deixa os dados prontos para colar.
             </p>
             <ul className="space-y-1.5 text-[13px]">
-              {TIPOS_CERT.filter((t) => !t.id.endsWith("_pj")).map((t) => (
+              {TIPOS_CERT.filter((t) => !t.id.endsWith("_pj") && !t.soPedida).map((t) => (
                 <li key={t.id} className="flex justify-between gap-3">
                   <span>{t.orgao}</span>
                   <span className="text-nevoa">{t.direto ? "preenchida" : t.custo === "paga" ? "paga" : "assistida"}</span>

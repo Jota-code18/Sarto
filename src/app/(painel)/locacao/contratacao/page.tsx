@@ -7,7 +7,9 @@ import { EnvioClickSign } from "@/componentes/assinatura";
 import { AbaDossie } from "@/componentes/dossie";
 import { AluguelEscalonado, CondicoesEspeciais } from "@/componentes/condicoes";
 import { FimDoContrato, Pareceres, PastaDrive } from "@/componentes/contrato";
+import { CertidoesSoltas } from "@/componentes/certidoesSoltas";
 import { ChecklistDocumentos } from "@/componentes/documentos";
+import { Coproprietarios, Ocupantes } from "@/componentes/partesDoContrato";
 import { CAMPO_TEM_PROCURADOR, CAMPOS_PESSOA, campoPix, camposMobilia, Formulario, GRUPO_PROCURADOR, type GrupoDef, PRAZOS_ADM } from "@/componentes/formulario";
 import { Kanban, SeletorColuna, useColunas } from "@/componentes/quadro";
 import { useBusca } from "@/componentes/busca";
@@ -39,6 +41,7 @@ import {
 import { baixarArquivo, brl, novoId } from "@/lib/formato";
 import { docxDeTexto } from "@/lib/docx";
 import { agora, br, brHora, hoje, maisMeses } from "@/lib/datas";
+import { dossieDe } from "@/lib/dossieLocacao";
 import { levarParaContrato, type Partes, resumoDocumentos, situacaoDocumentos } from "@/lib/documentos";
 import { mobiliaDe, NOMES_GARANTIA, renovar } from "@/lib/locacao";
 import { colunaDoCard } from "@/lib/quadro";
@@ -46,7 +49,8 @@ import { quemPode } from "@/lib/regras";
 import { acao, useSarto } from "@/lib/store";
 import type { ContratacaoLocacao, Feito, Operacao } from "@/lib/tipos";
 import { completarComJetimob, type ImovelJetimob, imovelPorCodigo } from "@/lib/jetimob";
-import { bate, daPessoa } from "@/lib/busca";
+import { bate, daPessoa, dosOutros } from "@/lib/busca";
+import { faltaNosDonos } from "@/lib/donos";
 
 const GARANTIAS = Object.entries(NOMES_GARANTIA).map(([id, nome]) => ({ id, nome }));
 const nova = (v: Record<string, unknown>) => abreContrato(v.operacao as Operacao | undefined);
@@ -174,7 +178,8 @@ const FICHA: GrupoDef[] = [
     grupo: "Uso do imóvel",
     descricao: "Quem vai usar o imóvel e como.",
     campos: [
-      { k: "ficha.ocupantes", nome: "Ocupantes", col: 3, dica: "Quem vai morar ou usar", se: nova },
+      // texto do card antigo; o novo lista cada ocupante junto do inquilino
+      { k: "ficha.ocupantes", nome: "Ocupantes (texto antigo)", col: 3, se: (v) => nova(v) && !!(v.ficha as { ocupantes?: string } | undefined)?.ocupantes },
       { k: "ficha.animais", nome: "Animais", col: 3, se: nova },
       ...camposMobilia("ficha.", nova),
     ],
@@ -203,7 +208,7 @@ const FICHA: GrupoDef[] = [
   },
 ];
 /** A documentação das partes e do imóvel, sem o que só existe depois da assinatura */
-const ANTES_DA_ASSINATURA = new Set(["proprietario", "inquilino", "fiador", "imovel"]);
+const ANTES_DA_ASSINATURA = new Set(["proprietario", "coproprietario", "inquilino", "ocupante", "fiador", "imovel"]);
 const vazia = { nome: "", doc: "", tel: "", email: "" };
 const novo = (coluna: string): ContratacaoLocacao => ({
   id: novoId(),
@@ -251,12 +256,12 @@ export default function FunilContrato() {
   };
   const [apaga, setApaga] = useState(false);
   const [q, setQ] = useBusca("/locacao/contratacao");
-  const vistos = cards.filter((c) => bate(q, c.imovel, c.codigo, c.bairro, c.garantia, c.obs, ...daPessoa(c.proprietario), ...daPessoa(c.inquilino)));
+  const vistos = cards.filter((c) => bate(q, c.imovel, c.codigo, c.bairro, c.garantia, c.obs, ...daPessoa(c.proprietario), ...daPessoa(c.inquilino), ...dosOutros(c)));
   const existe = !!ed && dados.contratacoes.some((c) => c.id === ed.id);
   const nomeColuna = (id: string) => colunas.find((c) => c.id === colunaDoCard(colunas, id))?.nome ?? "";
 
   // consultas e certidões do inquilino ficam no dossiê ligado ao card
-  const doss = ed ? dados.dossies.find((d) => d.origem === "locacao" && d.origemId === ed.id) : undefined;
+  const doss = ed ? dossieDe(dados.dossies, ed.id) : undefined;
   // as certidões são cobradas pelo dossiê, não por um clique
   const cert = cobrarCertidoes(doss);
   const partes: Partes | null = ed
@@ -264,7 +269,9 @@ export default function FunilContrato() {
         contratacaoId: ed.id,
         imovel: ed.imovel,
         proprietario: ed.proprietario,
+        coproprietarios: ed.coproprietarios,
         inquilino: ed.inquilino,
+        ocupantes: ed.ocupantes,
         fiador: ed.ficha?.fiador,
         garantia: ed.garantia,
         garantiaTipo: ed.ficha?.garantiaTipo,
@@ -390,7 +397,9 @@ export default function FunilContrato() {
       endereco: ed.imovel,
       bairro: ed.bairro,
       proprietario: { ...ed.proprietario, pix: ed.proprietario.pix ?? "" },
+      ...(ed.coproprietarios?.length ? { coproprietarios: ed.coproprietarios } : {}),
       inquilino: ed.inquilino,
+      ...(ed.ocupantes?.length ? { ocupantes: ed.ocupantes } : {}),
       aluguel: ed.aluguel,
       condominio: fx.condominio ?? 0,
       iptuMensal: fx.iptuMensal ?? 0,
@@ -551,7 +560,8 @@ export default function FunilContrato() {
               )}
               <Botao
                 tom="cheio"
-                disabled={!ed.imovel}
+                disabled={!ed.imovel || faltaNosDonos(ed.coproprietarios).length > 0}
+                title={faltaNosDonos(ed.coproprietarios).length ? `Falta corrigir: ${faltaNosDonos(ed.coproprietarios).join(", ")}` : undefined}
                 onClick={() => {
                   salvar("contratacoes", ed);
                   avisar("Salvo");
@@ -574,6 +584,11 @@ export default function FunilContrato() {
             atual={aba}
             onMuda={setAba}
           />
+        )}
+        {partes && existe && aba === "dossie" && (
+          <div className="mb-5">
+            <CertidoesSoltas partes={partes} />
+          </div>
         )}
         {ed && aba === "dossie" && (
           <AbaDossie
@@ -693,7 +708,22 @@ export default function FunilContrato() {
               valor={ed}
               onMuda={setEd}
               dicas
-              depois={abreContrato(op) ? { aluguel: <AluguelEscalonado key={ed.id} k={condicoesDoCard(ed)} onMuda={mudarCondicoes} /> } : undefined}
+              depois={
+                abreContrato(op)
+                  ? {
+                      aluguel: <AluguelEscalonado key={ed.id} k={condicoesDoCard(ed)} onMuda={mudarCondicoes} />,
+                      "inquilino.email": <Ocupantes lista={ed.ocupantes} onMuda={(ocupantes) => setEd({ ...ed, ocupantes })} />,
+                      "proprietario.temProcurador": (
+                        <Coproprietarios
+                          lista={ed.coproprietarios}
+                          principal={ed.proprietario.nome}
+                          comRepasse={op !== "intermediacao"}
+                          onMuda={(coproprietarios) => setEd({ ...ed, coproprietarios })}
+                        />
+                      ),
+                    }
+                  : undefined
+              }
             />
             <section className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">

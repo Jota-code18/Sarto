@@ -24,7 +24,7 @@ const SITUACAO: Record<Assinatura["status"], [string, "ok" | "alerta" | "erro"]>
   assinado: ["Assinado por todos", "ok"],
   cancelado: ["Cancelado ou recusado", "erro"],
 };
-const PAPEIS_LOCACAO: PapelAssinante[] = ["proprietario", "procurador", "inquilino", "fiador", "testemunha", "sarto", "vistoriador", "outro"];
+const PAPEIS_LOCACAO: PapelAssinante[] = ["proprietario", "coproprietario", "procurador", "inquilino", "fiador", "testemunha", "sarto", "vistoriador", "outro"];
 type Linha = Assinante & { k: string };
 export const comChave = (a: Assinante): Linha => ({ ...a, k: novoId() });
 const vazio = (papel: PapelAssinante): Linha => comChave({ nome: "", email: "", tel: "", cpf: "", papel, canal: "email" });

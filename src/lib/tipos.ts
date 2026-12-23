@@ -207,6 +207,25 @@ export interface Proprietario extends Pessoa {
   temProcurador?: boolean;
   procurador?: Pessoa;
 }
+/** Outro dono do mesmo imóvel: assina junto e, com a parte dele em %, recebe a sua fatia do repasse */
+export interface Coproprietario extends Pessoa {
+  id: string;
+  pix?: string;
+  /** % do repasse; vazio: o repasse inteiro vai para o proprietário principal */
+  parte?: number;
+  /** recebe uma parte do repasse, mas não é dono: não assina nem entra na DIMOB */
+  soRecebe?: boolean;
+}
+/** Quem mora no imóvel com o inquilino, autorizado no contrato: não assina e não responde pelo aluguel */
+export interface Ocupante {
+  id: string;
+  nome: string;
+  doc: string;
+  tel?: string;
+  nascimento?: Dia;
+  /** cônjuge, filho, mãe, funcionário… */
+  vinculo?: string;
+}
 /** Sem mobília, semimobiliado (planejados ou alguns móveis) ou 100% mobiliado */
 export type Mobilia = "sem" | "semi" | "total";
 /** Garantia locatícia: o mercado usa várias, e "outra" cobre o que não está na lista */
@@ -247,7 +266,17 @@ export interface Contrato {
   endereco: string;
   bairro: string;
   proprietario: Proprietario & { pix: string };
+  coproprietarios?: Coproprietario[];
   inquilino: Pessoa;
+  ocupantes?: Ocupante[];
+  /** o que entra na fatura além do aluguel e dos encargos: único, recorrente ou parcelado */
+  lancamentos?: LancamentoContrato[];
+  /** o inquilino empresa retém o IR do aluguel: as faturas novas já saem com o valor sugerido */
+  reteIr?: boolean;
+  /** avisos por e-mail deste contrato, em dias até o vencimento; ausente: a régua de Configurações; vazio: nenhum */
+  regua?: number[];
+  /** última vez que o destino do repasse mudou; o servidor escreve, para a tela avisar antes de pagar */
+  pixMudou?: Feito;
   aluguel: number;
   condominio: number;
   iptuMensal: number;
@@ -334,6 +363,48 @@ export interface FaixaAluguel {
   aluguel: number;
 }
 
+/** Os três lados da fatura: quem paga, quem recebe e a Sarto */
+export type LadoFatura = "locatario" | "locador" | "intermediador";
+/** Um lançamento na fatura: sai de um lado (débito) e entra em outro (crédito) */
+export interface LancamentoFatura {
+  id: string;
+  /** o lançamento do contrato que gerou esta linha */
+  regraId?: string;
+  categoria: string;
+  debito: LadoFatura;
+  credito: LadoFatura;
+  valor: number;
+  taxaAdm?: boolean;
+  dimob?: boolean;
+  /** "3 de 10" */
+  parcela?: string;
+  descricao?: string;
+}
+/** Lançamento combinado no contrato: vira uma linha na fatura de cada mês em que vale */
+export interface LancamentoContrato {
+  id: string;
+  categoria: string;
+  debito: LadoFatura;
+  credito: LadoFatura;
+  /** R$ ou, com emPct, % do aluguel do mês. No parcelado, o valor de cada parcela */
+  valor: number;
+  emPct?: boolean;
+  tipo: "unico" | "recorrente" | "parcelado";
+  /** primeiro mês, "2027-01" */
+  comp: string;
+  /** recorrente: último mês; vazio vai até o fim do contrato */
+  ate?: string;
+  parcelas?: number;
+  /** parcelado que já começou em outro sistema: a primeira parcela daqui (3 de 10) */
+  parcela?: number;
+  taxaAdm?: boolean;
+  dimob?: boolean;
+  descricao?: string;
+  /** cancelado: não entra mais deste mês em diante; o que já foi pago continua */
+  canceladoDe?: string;
+  criado?: Feito;
+}
+
 export interface Cobranca {
   id: string;
   contratoId: string;
@@ -343,6 +414,12 @@ export interface Cobranca {
   encargos: number;
   extra: number;
   extraMotivo: string;
+  /** lançamentos do contrato que valem neste mês, copiados quando a fatura nasce */
+  lancamentos?: LancamentoFatura[];
+  /** IR que o inquilino empresa retém: paga a menos, e sai do repasse */
+  irrf?: number;
+  /** fatura cancelada não é cobrada nem gerada de novo; dá para reativar */
+  cancelada?: Feito & { motivo: string };
   pagoEm?: Dia;
   valorPago?: number;
   avisos: { em: string; tipo: string }[];
@@ -404,6 +481,75 @@ export interface Repasse {
   encargos?: number;
   /** multa rescisória recebida: a parte do proprietário entra no bruto, a da Sarto fica aqui */
   rescisoriaSarto?: number;
+  /** saldo dos lançamentos da fatura para o proprietário: soma (positivo) ou tira (negativo) */
+  lancamentos?: number;
+  /** a parte desse saldo que entra na DIMOB */
+  lancamentosDimob?: number;
+  /** IR que o inquilino empresa reteve */
+  irrf?: number;
+  /** tarifa do banco descontada do repasse */
+  taxaBancaria?: number;
+  /** mais de uma pessoa recebe: quanto vai para cada uma, na chave que valia na hora do cálculo */
+  partes?: ParteRepasse[];
+  /** dia combinado para transferir, já aprovado; o painel avisa no dia */
+  programado?: Feito & { para: Dia };
+}
+export interface ParteRepasse {
+  /** "principal" ou o id do coproprietário */
+  id: string;
+  nome: string;
+  pix: string;
+  valor: number;
+}
+
+/** Boleto registrado no Sicoob para uma fatura. Só o servidor grava. */
+export interface Boleto {
+  id: string;
+  cobrancaId: string;
+  contratoId: string;
+  comp: string;
+  ambiente: "producao" | "teste";
+  situacao: "enviando" | "aberto" | "pago" | "baixado" | "recusado";
+  /** o que o boleto cobra; em atraso, já com a multa e os juros até a emissão */
+  valor: number;
+  /** o total da fatura quando ele saiu: se ela mudar, o boleto está desatualizado */
+  valorFatura: number;
+  vencimento: Dia;
+  /** o banco soma depois do vencimento */
+  multaPct: number;
+  jurosMes: number;
+  nossoNumero?: string;
+  linha?: string;
+  /** Pix copia e cola do mesmo boleto */
+  pix?: string;
+  valorPago?: number;
+  pagoEm?: Dia;
+  erro?: string;
+  em: string;
+  por: string;
+  /** o que aconteceu com ele, do mais antigo ao mais novo */
+  historico: { em: string; texto: string }[];
+}
+
+export type SituacaoEmail = "na_fila" | "enviado" | "entregue" | "lido" | "devolvido" | "falhou" | "spam";
+/** E-mail mandado pelo painel. Só o servidor grava; a situação vem do provedor de envio. */
+export interface EmailEnviado {
+  id: string;
+  tipo: "aviso" | "repasse";
+  /** aviso da régua: dias até o vencimento (10, 5, 1, 0, -1, -3); envio à mão não tem */
+  passo?: number;
+  contratoId: string;
+  cobrancaId?: string;
+  repasseId?: string;
+  para: string[];
+  assunto: string;
+  situacao: SituacaoEmail;
+  /** id no provedor */
+  provedorId?: string;
+  motivo?: string;
+  em: string;
+  por: string;
+  eventos: { em: string; situacao: SituacaoEmail }[];
 }
 
 export interface FunilLocacao {
@@ -447,7 +593,9 @@ export interface ContratacaoLocacao {
   /** código do imóvel no JetImob */
   codigo: string;
   proprietario: Proprietario;
+  coproprietarios?: Coproprietario[];
   inquilino: Pessoa;
+  ocupantes?: Ocupante[];
   aluguel: number;
   garantia: string;
   coluna: string;
@@ -540,7 +688,8 @@ export interface Documento {
 }
 
 /** Quem assina no ClickSign e por onde recebe o pedido */
-export type PapelAssinante = "proprietario" | "procurador" | "inquilino" | "fiador" | "proponente" | "incorporadora" | "testemunha" | "sarto" | "vistoriador" | "outro";
+export type PapelAssinante =
+  "proprietario" | "coproprietario" | "procurador" | "inquilino" | "fiador" | "proponente" | "incorporadora" | "testemunha" | "sarto" | "vistoriador" | "outro";
 export type CanalAssinatura = "email" | "whatsapp";
 /**
  * Um envio ao ClickSign (issue #81): um envelope com um PDF do card. Só o servidor grava: a rota
@@ -1159,6 +1308,16 @@ export interface Regras {
   rescisoriaPct: number;
   /** repasse em N dias úteis depois de o aluguel cair */
   repasseDiasUteis: number;
+  /** a fatura fica pronta N dias antes do vencimento */
+  faturaDiasAntes: number;
+  /** o servidor gera a fatura sozinho no dia da previsão */
+  faturaAuto: boolean;
+  /** tarifa do banco tirada do repasse, em R$; zero: a Sarto paga */
+  taxaBancaria: number;
+  /** avisos do aluguel por e-mail, mandados pelo servidor todo dia às 8h */
+  emailAuto: boolean;
+  /** dias até o vencimento em que o aviso sai; negativo é depois de vencer */
+  emailPassos: number[];
   /** contrato de administração: vigência e aviso */
   admMeses: number;
   admAvisoDias: number;
@@ -1253,6 +1412,8 @@ export interface Dados {
   documentos: Documento[];
   assinaturas: Assinatura[];
   notasFiscais: NotaFiscal[];
+  boletos: Boleto[];
+  emails: EmailEnviado[];
   quadros: ColunasDoQuadro[];
   chamados: Chamado[];
   multas: MultaProposta[];

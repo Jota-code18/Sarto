@@ -1,9 +1,10 @@
 import { hoje } from "./datas";
 import { semAcento, soDigitos } from "./formato";
 import { procuradorDe } from "./contatos";
+import { coproprietariosDe, ocupantesDe } from "./donos";
 import { temMoveis, tipoGarantia } from "./locacao";
 import { chavePessoa } from "./pessoas";
-import type { Anexos, Checklist, Contrato, Documento, Mobilia, Pessoa, Proprietario, TipoGarantia } from "./tipos";
+import type { Anexos, Checklist, Contrato, Coproprietario, Documento, Mobilia, Ocupante, Pessoa, Proprietario, TipoGarantia } from "./tipos";
 
 /**
  * Documentos da locação guardados no painel, no lugar da pasta do Drive. A lista do que cada
@@ -12,7 +13,7 @@ import type { Anexos, Checklist, Contrato, Documento, Mobilia, Pessoa, Proprieta
  * proprietário que assina por procurador.
  * Item que não se aplica pode ser dispensado no contrato: o mercado tem exceção para tudo.
  */
-export type Dono = "proprietario" | "inquilino" | "fiador" | "imovel" | "contrato" | "saida";
+export type Dono = "proprietario" | "coproprietario" | "inquilino" | "ocupante" | "fiador" | "imovel" | "contrato" | "saida";
 
 export interface ItemDoc {
   /** dono:tipo, único na lista */
@@ -22,14 +23,18 @@ export interface ItemDoc {
   dono: Dono;
   /** "se aplicável": falta não conta como pendência */
   opcional?: boolean;
+  /** coproprietário ou ocupante: pode haver mais de um, então o documento é o desta pessoa */
+  pessoa?: Pick<Pessoa, "nome" | "doc">;
   /** conferido pelos dados do contrato, sem arquivo */
   dado?: (p: Partes) => boolean;
 }
 
 export const GRUPOS_DOC: Record<Dono, string> = {
   proprietario: "Proprietário",
+  coproprietario: "Coproprietários",
   imovel: "Imóvel",
   inquilino: "Inquilino",
+  ocupante: "Ocupantes autorizados",
   fiador: "Garantia",
   contrato: "Contrato",
   saida: "Saída",
@@ -39,9 +44,13 @@ export const GRUPOS_DOC: Record<Dono, string> = {
 export interface Partes {
   contratoId?: string;
   contratacaoId?: string;
+  /** código do contrato, para o título do dossiê */
+  codigo?: string;
   imovel: string;
   proprietario: Proprietario;
+  coproprietarios?: Coproprietario[];
   inquilino: Pessoa;
+  ocupantes?: Ocupante[];
   fiador?: Pessoa;
   garantia?: string;
   garantiaTipo?: TipoGarantia;
@@ -99,6 +108,30 @@ function daPessoa(dono: "proprietario" | "inquilino" | "fiador", p?: Proprietari
   ];
 }
 
+/** Coproprietário assina, então entrega o mesmo que o proprietário; do ocupante basta a identidade, e ela não trava nada */
+function dosOutros(p: Partes): ItemDoc[] {
+  const doc = (dono: Dono, x: { id: string; nome: string; doc: string }, tipo: string, nome: string, opcional = false): ItemDoc => ({
+    id: `${dono}:${x.id}:${tipo}`,
+    tipo,
+    nome: `${nome} de ${x.nome.trim()}`,
+    dono,
+    pessoa: { nome: x.nome, doc: x.doc },
+    ...(opcional ? { opcional } : {}),
+  });
+  return [
+    ...coproprietariosDe(p).flatMap((c) =>
+      pj(c)
+        ? [doc("coproprietario", c, "contrato_social", "Contrato social"), doc("coproprietario", c, "identidade", "Documento com foto do representante")]
+        : [
+            doc("coproprietario", c, "identidade", "Documento com foto"),
+            doc("coproprietario", c, "residencia", "Comprovante de residência"),
+            doc("coproprietario", c, "estado_civil", "Certidão de estado civil", true),
+          ],
+    ),
+    ...ocupantesDe(p).map((o) => doc("ocupante", o, "identidade", "Documento com foto", true)),
+  ];
+}
+
 const DA_GARANTIA: Partial<Record<TipoGarantia, [string, string]>> = {
   seguro_fianca: ["apolice_fianca", "Apólice ou certificado do seguro fiança"],
   fianca_empresa: ["certificado_fianca", "Contrato ou certificado da fiança"],
@@ -115,6 +148,7 @@ export function documentosExigidos(p: Partes): ItemDoc[] {
     g === "fiador" ? daPessoa("fiador", p.fiador) : g === "sem" ? [] : [it("fiador", ...(DA_GARANTIA[g ?? "outra"] ?? ["garantia", "Documento da garantia"]))];
   const lista: ItemDoc[] = [
     ...daPessoa("proprietario", p.proprietario, p.modalidade === "intermediacao"),
+    ...dosOutros(p),
     it("imovel", "matricula", "Matrícula atualizada"),
     it("imovel", "iptu", "IPTU"),
     it("imovel", "endereco_imovel", "Comprovante de endereço do imóvel"),
@@ -172,6 +206,11 @@ const doMesmoCard = (d: Documento, p: Partes) => (!!p.contratoId && d.contratoId
 function serve(d: Documento, item: ItemDoc, p: Partes): boolean {
   if (d.tipo !== item.tipo) return false;
   const mesmo = doMesmoCard(d, p);
+  // pode haver dois coproprietários: só o nome ou o CPF diz de qual é
+  if (item.pessoa) {
+    const chaves = chavesDe(item.pessoa);
+    return d.pessoas.some((k) => chaves.includes(k));
+  }
   if (item.dono === "proprietario" || item.dono === "inquilino" || item.dono === "fiador") {
     const chaves = chavesDe(p[item.dono]);
     return d.pessoas.some((k) => chaves.includes(k)) || (mesmo && d.papel === item.dono);
@@ -216,9 +255,10 @@ export function resumoDocumentos(s: SituacaoDoc[]) {
 }
 
 /** Documento novo ligado a quem ele pertence: a pessoa do item, o imóvel e o contrato ou card */
-export function novoDocumento(item: Pick<ItemDoc, "tipo" | "nome" | "dono">, p: Partes, arquivo: Documento["arquivo"], id: string, validade?: string): Documento {
-  const pessoas =
-    item.dono === "proprietario" || item.dono === "inquilino" || item.dono === "fiador"
+export function novoDocumento(item: Pick<ItemDoc, "tipo" | "nome" | "dono" | "pessoa">, p: Partes, arquivo: Documento["arquivo"], id: string, validade?: string): Documento {
+  const pessoas = item.pessoa
+    ? chavesDe(item.pessoa)
+    : item.dono === "proprietario" || item.dono === "inquilino" || item.dono === "fiador"
       ? chavesDe(p[item.dono])
       : item.dono === "imovel"
         ? chavesDe(p.proprietario)

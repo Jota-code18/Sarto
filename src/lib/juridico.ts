@@ -2,6 +2,7 @@ import { cobrarCertidoes } from "./certidoes";
 import { br, diasEntre, hoje, porExtenso } from "./datas";
 import { arred, brl, mascaraDoc, valorExtenso } from "./formato";
 import { textoCondicoes } from "./condicoes";
+import { textoCoproprietarios, textoOcupantes } from "./donos";
 import { COLUNA_ASSINATURA, checklistDoCard, type EtapaContrato } from "./contratacao";
 import type { Checklist, Contrato, Dossie, Minuta, Modelo, Participante, Regras, Venda } from "./tipos";
 
@@ -250,6 +251,8 @@ const NOME_CAMPO: Record<string, string> = {
   locador_nome: "Nome do locador",
   locador_doc: "CPF/CNPJ do locador",
   locador_qualificacao: "Qualificação do locador",
+  coproprietarios: "Coproprietários",
+  ocupantes: "Ocupantes autorizados",
   locatario_nome: "Nome do locatário",
   locatario_doc: "CPF/CNPJ do locatário",
   locatario_qualificacao: "Qualificação do locatário",
@@ -333,8 +336,18 @@ export function camposDaVenda(v: Venda): Record<string, string> {
  * entram no modelo que fala do aluguel, e não no de administração. Sem condição, o campo fica para preencher.
  */
 export function camposDoContrato(c: Contrato, taxa: number, corpo = ""): Record<string, string> {
-  const condicoes = camposDe(corpo).includes("aluguel") ? textoCondicoes(c) : [];
+  const campos = camposDe(corpo);
+  const donos = textoCoproprietarios(c);
+  const ocupantes = textoOcupantes(c);
+  const condicoes = [
+    ...(campos.includes("aluguel") ? textoCondicoes(c) : []),
+    // sem um campo próprio no modelo, o coproprietário e o ocupante entram nas condições especiais
+    ...(donos && !campos.includes("coproprietarios") ? [`Também são locadores, e assinam este contrato: ${donos}`] : []),
+    ...(ocupantes && campos.includes("aluguel") && !campos.includes("ocupantes") ? [`Ocupantes autorizados, além do locatário: ${ocupantes}`] : []),
+  ];
   return {
+    coproprietarios: donos,
+    ocupantes,
     ...(condicoes.length ? { condicoes: `${condicoes.join(". ")}.` } : {}),
     locador_nome: c.proprietario.nome,
     locador_doc: mascaraDoc(c.proprietario.doc),

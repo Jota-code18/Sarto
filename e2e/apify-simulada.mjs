@@ -17,6 +17,15 @@ const corpo = (q) =>
     q.on("data", (d) => partes.push(d));
     q.on("end", () => ok(Buffer.concat(partes)));
   });
+/** os filtros que as rotas mandam em registros: coleção, id e um campo de dentro de "dados" */
+const cabe = (u) => {
+  const f = [...u.searchParams].filter(([c]) => c === "colecao" || c === "id" || c.startsWith("dados->>"));
+  return (x) =>
+    f.every(([c, v]) => {
+      const tem = String((c.startsWith("dados->>") ? x.dados?.[c.slice(8)] : x[c]) ?? "");
+      return v.startsWith("in.") ? valores(v).includes(tem) : v === `eq.${tem}`;
+    });
+};
 const valores = (filtro) => [...(filtro ?? "").matchAll(/"([^"]*)"/g)].map((m) => m[1]);
 
 async function supabase(q, u, json, r, banco) {
@@ -24,16 +33,31 @@ async function supabase(q, u, json, r, banco) {
   if (u.pathname === "/rest/v1/registros") {
     if (q.method === "GET") {
       const recente = depois(u.searchParams.get("atualizado_em"));
-      const todos = [...banco.registros.values()].filter((x) => recente(x.atualizado_em)).sort((a, b) => `${a.colecao}|${a.id}`.localeCompare(`${b.colecao}|${b.id}`));
+      const todos = [...banco.registros.values()]
+        .filter((x) => recente(x.atualizado_em) && cabe(u)(x))
+        .sort((a, b) => `${a.colecao}|${a.id}`.localeCompare(`${b.colecao}|${b.id}`));
       const de = Number(u.searchParams.get("offset") ?? 0);
       return json(todos.slice(de, de + Number(u.searchParams.get("limit") ?? 1000)).map(({ colecao, id, dados }) => ({ colecao, id, dados })));
     }
     if (q.method === "POST") {
       const itens = JSON.parse((await corpo(q)).toString());
       if (itens.some((i) => i.colecao === "leads")) return json({ message: "violates check constraint registros_sem_leads" }, 400);
-      for (const i of itens) banco.registros.set(`${i.colecao}|${i.id}`, { ...i, atualizado_em: new Date().toISOString() });
+      const soNovos = (q.headers.prefer ?? "").includes("ignore-duplicates");
+      const entram = itens.filter((i) => !soNovos || !banco.registros.has(`${i.colecao}|${i.id}`));
+      for (const i of entram) banco.registros.set(`${i.colecao}|${i.id}`, { ...i, atualizado_em: new Date().toISOString() });
+      if (soNovos)
+        return json(
+          entram.map((i) => ({ id: i.id })),
+          201,
+        );
       r.statusCode = 201;
       return r.end();
+    }
+    if (q.method === "PATCH") {
+      const novo = JSON.parse((await corpo(q)).toString());
+      const alvo = [...banco.registros.values()].filter(cabe(u));
+      for (const x of alvo) Object.assign(x, novo, { atualizado_em: new Date().toISOString() });
+      return json(alvo.map((x) => ({ id: x.id })));
     }
     if (q.method === "DELETE") {
       const colecao = (u.searchParams.get("colecao") ?? "").replace(/^eq\./, "");

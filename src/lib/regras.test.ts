@@ -137,16 +137,14 @@ describe("locação", () => {
     expect(situacao(cobranca({ pagoEm: "2026-05-30" }), "2026-06-30")).toBe("paga");
   });
   it("gera uma cobrança por mês, sem repetir, dentro do contrato", () => {
-    let n = 0;
-    const id = () => `x${n++}`;
     const k = contrato({ encargosNoBoleto: true });
-    const g = gerarCobrancas([k], [], "2026-02", id);
+    const g = gerarCobrancas([k], [], "2026-02");
     expect(g).toHaveLength(1);
     expect(g[0].encargos).toBe(600);
     expect(g[0].vencimento).toBe("2026-02-10");
-    expect(gerarCobrancas([k], g, "2026-02", id)).toHaveLength(0);
-    expect(gerarCobrancas([k], [], "2026-01", id)).toHaveLength(0);
-    expect(gerarCobrancas([k], [], "2028-08", id)).toHaveLength(0);
+    expect(gerarCobrancas([k], g, "2026-02")).toHaveLength(0);
+    expect(gerarCobrancas([k], [], "2026-01")).toHaveLength(0);
+    expect(gerarCobrancas([k], [], "2028-08")).toHaveLength(0);
   });
   it("primeiro aluguel fica com a imobiliária, depois só a taxa", () => {
     const k = contrato();

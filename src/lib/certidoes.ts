@@ -16,6 +16,8 @@ export interface TipoCert {
   pede: ("doc" | "nome" | "nascimento" | "mae" | "matricula" | "inscricao")[];
   /** formulário público sem captcha: o painel abre já preenchido */
   direto?: boolean;
+  /** não entra sozinha no dossiê: só quando alguém pede ou quando o arquivo dela chega */
+  soPedida?: boolean;
 }
 
 export const TIPOS_CERT: TipoCert[] = [
@@ -84,6 +86,18 @@ export const TIPOS_CERT: TipoCert[] = [
     como: "Formulário de pessoa jurídica do Projudi.",
     url: "https://projudi.tjgo.jus.br/CertidaoNegativaPositivaPublicaPJ?PaginaAtual=1",
     pede: ["nome", "doc"],
+  },
+  {
+    id: "tjgo_criminal",
+    nome: "Distribuição criminal (Nada Consta)",
+    orgao: "TJGO",
+    para: ["PF", "PJ"],
+    dias: 30,
+    custo: "gratuita",
+    como: "Pede nome, CPF, nome da mãe e nascimento. Positiva não sai pela internet: o próprio portal orienta ir ao fórum.",
+    url: "https://projudi.tjgo.jus.br/CertidaoNegativaPositivaPublica?PaginaAtual=1&TipoArea=2&InteressePessoal=S",
+    pede: ["nome", "doc", "mae", "nascimento"],
+    soPedida: true,
   },
   {
     id: "jf_trf1",
@@ -163,13 +177,28 @@ export const TIPOS_CERT: TipoCert[] = [
     url: "",
     pede: [],
   },
+  {
+    id: "outra",
+    nome: "Outra certidão",
+    orgao: "Órgão emissor no documento",
+    para: ["PF", "PJ", "IMOVEL"],
+    dias: 30,
+    custo: "gratuita",
+    como: "Para a certidão que não está na lista. Diga qual é na observação.",
+    url: "",
+    pede: [],
+    soPedida: true,
+  },
 ];
 
 export const tipoCert = (id: string) => TIPOS_CERT.find((t) => t.id === id);
 
+/** O nome na lista: a certidão fora dos tipos conhecidos mostra o que escreveram na observação */
+export const nomeCertidao = (c: Pick<Certidao, "tipo" | "obs">) => (c.tipo === "outra" && c.obs?.trim() ? c.obs.trim().split("\n")[0] : (tipoCert(c.tipo)?.nome ?? c.tipo));
+
 /** Certidões que entram por padrão em cada parte. A Gabi ajusta no dossiê. */
 export function certidoesPadrao(tipo: Parte["tipo"], comCondominio = false) {
-  return TIPOS_CERT.filter((t) => t.para.includes(tipo))
+  return TIPOS_CERT.filter((t) => t.para.includes(tipo) && !t.soPedida)
     .filter((t) => (tipo === "IMOVEL" ? true : t.id !== "municipal"))
     .filter((t) => t.id !== "condominio" || comCondominio)
     .map((t) => t.id);
@@ -177,11 +206,12 @@ export function certidoesPadrao(tipo: Parte["tipo"], comCondominio = false) {
 
 export const diasValidade = (tipo: string, r: Regras) => r.validadeCert[tipo] ?? tipoCert(tipo)?.dias ?? 30;
 
-export type SituacaoCert = "pendente" | "solicitada" | "valida" | "vencendo" | "vencida" | "dispensada";
+export type SituacaoCert = "pendente" | "solicitada" | "a_conferir" | "valida" | "vencendo" | "vencida" | "dispensada";
 export function situacaoCert(c: Certidao, ref: Dia = hoje()): SituacaoCert {
   if (c.status === "dispensada") return "dispensada";
   if (c.status !== "emitida") return c.status;
-  if (!c.validade) return "valida";
+  // com o arquivo guardado e sem data nenhuma, ninguém sabe se ainda vale
+  if (!c.validade) return c.emitidaEm || c.conferida ? "valida" : "a_conferir";
   const n = diasEntre(ref, c.validade);
   return n < 0 ? "vencida" : n <= 7 ? "vencendo" : "valida";
 }
@@ -214,6 +244,7 @@ const ASSINATURAS: [string, RegExp][] = [
   ["cnd_federal", /tributos federais e a divida ativa da uniao/],
   ["trt18", /tribunal regional do trabalho da 18|trt(?:\s|-)*(?:da\s*)?18|acoes trabalhistas/],
   ["jf_trf1", /tribunal regional federal da 1|justica federal|certidao unificada/],
+  ["tjgo_criminal", /nada consta criminal|(?:acoes|distribuicao|natureza|area) criminal|certidao (?:\w+ ){0,4}criminal/],
   ["tjgo_civel", /tribunal de justica do estado de goias|tjgo|nada consta.*(?:civel|distribui)/],
   ["sefaz_go", /sefaz-go|secretaria (?:de estado )?da economia|fazenda publica estadual|debito inscrito em divida ativa/],
   ["municipal", /prefeitura (?:municipal )?de anapolis|municipio de anapolis|tributos municipais|iptu/],
@@ -320,6 +351,31 @@ export function conferirLeitura(l: Leitura, c: Certidao, p: Parte, ref: Dia = ho
   return a;
 }
 
+/**
+ * Preenche a certidão com o que foi lido do PDF: datas, resultado, número e alertas. Continua sem
+ * conferência, porque quem confere é uma pessoa.
+ */
+export function comLeitura(c: Certidao, l: Leitura, p: Parte, r: Regras, ref: Dia = hoje()): Certidao {
+  // certidão guardada como "outra" que o PDF diz qual é passa a ter o tipo certo
+  const lido = l.tipo && p.tipo === "PJ" && tipoCert(`${l.tipo}_pj`) ? `${l.tipo}_pj` : l.tipo;
+  const tipo = c.tipo === "outra" && lido && tipoCert(lido)?.para.includes(p.tipo) ? lido : c.tipo;
+  const emitidaEm = l.emitidaEm ?? c.emitidaEm;
+  const n: Certidao = {
+    ...c,
+    tipo,
+    status: "emitida",
+    emitidaEm,
+    validade: l.validade ?? (emitidaEm ? maisDias(emitidaEm, diasValidade(tipo, r)) : c.validade),
+    resultado: l.resultado ?? c.resultado,
+    numero: l.numero ?? c.numero,
+    conferida: undefined,
+  };
+  return { ...n, alertas: conferirLeitura(l, n, p, ref) };
+}
+
+/** Contrato de locação já assinado: a certidão valeu na assinatura, vencer depois não é pendência */
+export const jaAssinado = (d: Pick<Dossie, "origem" | "origemId">, contratos: { id: string }[]) => d.origem === "locacao" && contratos.some((k) => k.id === d.origemId);
+
 /** Situação geral do dossiê, para o cartão e para o parecer */
 export function resumoDossie(certs: Certidao[], ref: Dia = hoje()) {
   const vivas = certs.filter((c) => c.status !== "dispensada");
@@ -358,8 +414,8 @@ export function cobrarCertidoes(d: Dossie | undefined, ref: Dia = hoje()): Cobra
     const ok = (s === "valida" || s === "vencendo") && !!c.arquivo;
     if (ok) continue;
     const papel = d.partes.find((p) => p.id === c.parteId)?.papel;
-    const motivo = s === "vencida" ? "vencida" : s === "valida" || s === "vencendo" ? "sem o PDF" : "a emitir";
-    falta.push(`${tipoCert(c.tipo)?.nome ?? c.tipo}${papel ? ` (${papel})` : ""}: ${motivo}`);
+    const motivo = s === "vencida" ? "vencida" : s === "a_conferir" ? "a conferir" : s === "valida" || s === "vencendo" ? "sem o PDF" : "a emitir";
+    falta.push(`${nomeCertidao(c)}${papel ? ` (${papel})` : ""}: ${motivo}`);
   }
   if (!vivas.length) return { pronto: true, texto: "Todas dispensadas", falta };
   return { pronto: falta.length === 0, texto: `${vivas.length - falta.length} de ${vivas.length} em dia`, falta };

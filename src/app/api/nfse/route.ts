@@ -1,10 +1,9 @@
-import { bancoLigado, guardarArquivo, gravar, lerRegistros, registrarAtividades } from "@/lib/banco";
+import { bancoLigado, guardarArquivo, gravar, lerColecao, lerRegras, lerUm as ler, registrarAtividades } from "@/lib/banco";
 import { agora } from "@/lib/datas";
 import { brl } from "@/lib/formato";
 import { type DadosNota, faltaConfigurar, idDps, notaDaConta, proximoNumero, type RegimeNfse } from "@/lib/nfse";
 import { ambienteNfse, assinarDps, baixarDanfse, certificado, chaveDaDps, enviarDps, nfseLigada, RecusaNfse } from "@/lib/nfseNacional";
 import { mesmaOrigem } from "@/lib/protecao";
-import { REGRAS } from "@/lib/regras";
 import type { ContaPagar, NotaFiscal, PessoaSarto, Regras } from "@/lib/tipos";
 import { naoEntrou, pode, quemPede, semPermissao } from "../quem";
 
@@ -15,11 +14,6 @@ const ID = /^[A-Za-z0-9_.:-]{1,60}$/;
 const recusa = (status: number, erro: string) => Response.json({ erro }, { status });
 const idNota = (contaId: string) => `nf-${contaId}`.slice(0, 60);
 
-async function ler<T>(colecao: string, id: string): Promise<T | null> {
-  const [r] = await lerRegistros(`&colecao=eq.${colecao}&id=eq.${encodeURIComponent(id)}`);
-  return (r?.dados as T) ?? null;
-}
-const lerRegras = async (): Promise<Regras> => ({ ...REGRAS, ...((await ler<Partial<Regras>>("config", "regras")) ?? {}) });
 const guardar = (n: NotaFiscal, quem: string) => gravar([{ colecao: "notasFiscais", op: "salvar", id: n.id, dados: n as unknown as Record<string, unknown> }], quem);
 
 /** Data e hora de Brasília, um minuto atrás: a Sefin recusa emissão "no futuro" por diferença de relógio */
@@ -86,7 +80,7 @@ export async function POST(req: Request) {
     [conta, regras, antes] = await Promise.all([ler<ContaPagar>("contasPagar", contaId), lerRegras(), ler<NotaFiscal>("notasFiscais", idNota(contaId))]);
     if (!conta) return recusa(404, "Receita não encontrada. Salve a receita antes de emitir.");
     if (antes?.situacao === "autorizada") return Response.json({ ok: true, nota: antes });
-    todas = (await lerRegistros("&colecao=eq.notasFiscais")).map((r) => r.dados as NotaFiscal);
+    todas = await lerColecao<NotaFiscal>("notasFiscais");
     pessoa = conta.pessoaId && ID.test(conta.pessoaId) ? ((await ler<PessoaSarto>("pessoas", conta.pessoaId)) ?? undefined) : undefined;
   } catch {
     return recusa(502, "Não consegui ler a receita no banco");

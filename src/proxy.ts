@@ -4,10 +4,10 @@ import { politica } from "@/lib/protecao";
 import { COOKIE_ACESSO, COOKIE_RENOVA, COOKIE_RENOVA_IDADE, expiraEm, loginLigado, opcoesCookie, renovar, type Tokens } from "@/lib/sessao";
 
 /**
- * Abrem sem login: a entrada, o "esqueci minha senha", a chamada da Vercel e o robô do Canal Pro
- * e o aviso do ClickSign (conferem o próprio segredo) e o envio de erros.
+ * Abrem sem login: a entrada, o "esqueci minha senha" e o envio de erros. A chamada semanal e a diária da
+ * Vercel, o robô do Canal Pro e os avisos do ClickSign e do provedor de e-mail conferem o próprio segredo.
  */
-const LIVRES = /^\/(entrar|esqueci|nova-senha|api\/conta\/nova-senha|api\/agendada|api\/canalpro|api\/clicksign\/webhook|monitor)(\/|$)/;
+const LIVRES = /^\/(entrar|esqueci|nova-senha|api\/conta\/nova-senha|api\/agendada|api\/rotina|api\/canalpro|api\/clicksign\/webhook|api\/emails\/webhook|monitor)(\/|$)/;
 
 function barrar(req: NextRequest) {
   if (req.nextUrl.pathname.startsWith("/api/")) return Response.json({ erro: "Entre de novo no painel" }, { status: 401 });

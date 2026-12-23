@@ -58,7 +58,7 @@ const faixa = (v: number, bom: (x: number) => boolean, ruim: (x: number) => bool
 export function relatorioLocacao(b: Base, r: Regras, comp: string = competencia(hoje()), ref: Dia = hoje()): Relatorio {
   const ativos = b.contratos.filter((k) => k.status !== "encerrado" && !intermediacao(k));
   const vigente = (k: Contrato) => competencia(k.inicio) < comp && competencia(k.fim) >= comp;
-  const doMes = b.cobrancas.filter((c) => c.comp === comp);
+  const doMes = b.cobrancas.filter((c) => c.comp === comp && !c.cancelada);
   const porContrato = new Map(b.contratos.map((k) => [k.id, k]));
   const nome = (id?: string) => (id && porContrato.get(id)?.imovel) || "Contrato não encontrado";
   const ind: Indicador[] = [];

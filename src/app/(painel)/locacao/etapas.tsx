@@ -1,0 +1,288 @@
+"use client";
+import { ArrowLeft, ArrowRight, Check } from "lucide-react";
+import { type ReactNode, useEffect, useRef } from "react";
+import { BuscarCep } from "@/componentes/cep";
+import { AluguelEscalonado } from "@/componentes/condicoes";
+import { ReguaDoContrato } from "@/componentes/emails";
+import { Formulario, type GrupoDef, obrigatoriosVazios } from "@/componentes/formulario";
+import { type LigacaoEmail, useLigacao } from "@/componentes/ligacoes";
+import { Coproprietarios, Ocupantes } from "@/componentes/partesDoContrato";
+import { Botao, cx, Fita, ListaInfo, Nota } from "@/componentes/ui";
+import { faltaNasFaixas } from "@/lib/condicoes";
+import { br } from "@/lib/datas";
+import { coproprietariosDe, donosDe, faltaNosDonos, faltaNosOcupantes, ocupantesDe } from "@/lib/donos";
+import { nomePasso, reguaDe } from "@/lib/emails";
+import { encargosNoBoletoDoMes } from "@/lib/encargos";
+import { brl, num } from "@/lib/formato";
+import { intermediacao, NOMES_GARANTIA, taxaAdm, tipoGarantia } from "@/lib/locacao";
+import { chaveRascunho, guardarRascunho, lerRascunho } from "@/lib/rascunho";
+import { acao, useSarto } from "@/lib/store";
+import type { Contrato } from "@/lib/tipos";
+import { GRUPOS } from "./campos";
+
+const CHAVE = chaveRascunho("contrato-etapa", "novo");
+/** A etapa em que o cadastro parou neste aparelho */
+export const etapaGuardada = () => {
+  const n = lerRascunho<number>(localStorage, CHAVE, Date.now())?.valor;
+  return typeof n === "number" && n >= 0 && n <= 5 ? n : 0;
+};
+
+/** Os campos de uma seção do formulário completo, na ordem pedida; sem lista, todos */
+function secao(nome: string, ks?: string[]): GrupoDef {
+  const g = GRUPOS.find((x) => x.grupo === nome);
+  if (!g) throw new Error(`seção ${nome} não existe`);
+  return ks ? { ...g, campos: ks.flatMap((k) => g.campos.filter((c) => c.k === k)) } : g;
+}
+
+interface Etapa {
+  id: string;
+  nome: string;
+  grupos: GrupoDef[];
+  falta?: (k: Contrato) => string[];
+}
+const ETAPAS: Etapa[] = [
+  {
+    id: "imovel",
+    nome: "Imóvel",
+    grupos: [secao("Imóvel", ["modalidade", "honorarios", "cep", "endereco", "bairro", "cidade", "uf", "imovel", "codigo", "mobilia", "moveis"])],
+  },
+  { id: "inquilino", nome: "Inquilino", grupos: [secao("Inquilino"), secao("Garantia e seguro")], falta: (k) => faltaNosOcupantes(k.ocupantes) },
+  {
+    id: "valores",
+    nome: "Valores",
+    grupos: [secao("Prazo e reajuste", ["inicio", "fim", "indice"]), secao("Aluguel e encargos"), secao("Multas")],
+    falta: (k) => faltaNasFaixas(k.faixas),
+  },
+  { id: "mensagens", nome: "Mensagens", grupos: [] },
+  {
+    id: "repasse",
+    nome: "Repasse",
+    grupos: [secao("Proprietário"), secao("Procurador do proprietário"), secao("Taxas e repasse"), secao("Contrato de administração")],
+    falta: (k) => faltaNosDonos(k.coproprietarios),
+  },
+  { id: "conferir", nome: "Conferir", grupos: [] },
+];
+/** Na intermediação não há cobrança nem repasse: some a etapa das mensagens */
+const etapasDe = (k: Contrato) => (intermediacao(k) ? ETAPAS.filter((e) => e.id !== "mensagens").map((e) => (e.id === "repasse" ? { ...e, nome: "Proprietário" } : e)) : ETAPAS);
+const faltaNa = (e: Etapa, k: Contrato) => [
+  ...obrigatoriosVazios(
+    e.grupos.flatMap((g) => g.campos),
+    k,
+  ),
+  ...(e.falta?.(k) ?? []),
+];
+
+function Mensagens({ k, onMuda }: { k: Contrato; onMuda: (k: Contrato) => void }) {
+  const cfg = useLigacao<LigacaoEmail>("/api/emails");
+  const auto = useSarto((s) => s.regras.emailAuto);
+  return (
+    <div className="space-y-5">
+      <Formulario
+        grupos={[
+          {
+            grupo: "Mensagens ao inquilino",
+            descricao: "O aviso leva o valor do dia, com multa e juros se atrasou, e o Pix do boleto quando ele existir.",
+            campos: secao("Inquilino").campos.filter((c) => c.k === "inquilino.email" || c.k === "inquilino.tel"),
+          },
+        ]}
+        valor={k}
+        onMuda={onMuda}
+      />
+      <ReguaDoContrato k={k} onMuda={(regua) => onMuda({ ...k, regua })} />
+      {cfg && !cfg.ligado && <Nota>O envio de e-mail ainda não está ligado ao painel. A escolha fica guardada e vale quando ele for ligado.</Nota>}
+      {cfg?.ligado && !auto && <Nota>Os avisos automáticos estão desligados em Configurações. Por enquanto, eles saem só pelo botão em Cobranças.</Nota>}
+    </div>
+  );
+}
+
+function Conferir({ k, etapas, onIr }: { k: Contrato; etapas: Etapa[]; onIr: (i: number) => void }) {
+  const regras = useSarto((s) => s.regras);
+  const adm = !intermediacao(k);
+  const garantia = tipoGarantia(k);
+  const regua = reguaDe(k, regras);
+  const donos = donosDe(k);
+  const resumo: Record<string, [string, ReactNode][]> = {
+    imovel: [
+      ["Imóvel", k.imovel],
+      ["Endereço", [k.endereco, k.bairro, k.cidade, k.uf].filter(Boolean).join(", ")],
+      ["A Sarto", adm ? "administra: cobra e repassa" : "só intermediou a locação"],
+    ],
+    inquilino: [
+      ["Inquilino", k.inquilino.nome],
+      [
+        "Ocupantes",
+        ocupantesDe(k)
+          .map((o) => o.nome)
+          .join(", ") || "nenhum",
+      ],
+      ["Garantia", garantia ? NOMES_GARANTIA[garantia] : "a definir"],
+    ],
+    valores: [
+      ["Aluguel", brl(k.aluguel)],
+      ["Boleto do mês", brl(k.aluguel + encargosNoBoletoDoMes(k))],
+      ["Vigência", `${br(k.inicio)} a ${br(k.fim)}`],
+      ["Vencimento", `dia ${k.diaVencimento}`],
+    ],
+    mensagens: [["Avisos por e-mail", regua.length ? regua.map((p) => nomePasso(p).toLowerCase()).join(", ") : "não manda"]],
+    repasse: [
+      ["Proprietário", k.proprietario.nome],
+      ...(coproprietariosDe(k).length
+        ? ([
+            [
+              "Coproprietários",
+              coproprietariosDe(k)
+                .map((c) => c.nome)
+                .join(", "),
+            ],
+          ] as [string, string][])
+        : []),
+      ...(adm
+        ? ([
+            ["Taxa da Sarto", `${num(taxaAdm(k, regras))}%`],
+            ["Repasse", donos.map((d) => `${d.nome}: ${num(d.parte)}%, ${d.pix ? `Pix ${d.pix}` : "sem Pix"}`).join("; ")],
+          ] as [string, string][])
+        : []),
+    ],
+  };
+  return (
+    <div className="space-y-6">
+      {etapas.slice(0, -1).map((e, i) => {
+        const falta = faltaNa(e, k);
+        return (
+          <section key={e.id} aria-label={e.nome} className="border-b border-linha pb-5 last:border-0">
+            <div className="mb-1 flex items-center justify-between gap-3">
+              <h3 className="text-[15px] font-semibold">{e.nome}</h3>
+              <Botao pequeno tom="texto" onClick={() => onIr(i)}>
+                Mudar
+              </Botao>
+            </div>
+            <ListaInfo itens={resumo[e.id]} />
+            {falta.length > 0 && <p className="mt-2 text-[13px] text-erro">Falta: {falta.join(", ")}.</p>}
+          </section>
+        );
+      })}
+      <p className="text-[13px] text-cinza">Depois de salvar, o contrato abre em Documentos. Códigos das contas, DIMOB e condições especiais ficam em Dados do contrato.</p>
+    </div>
+  );
+}
+
+/** Contrato novo, uma decisão de cada vez. O que foi digitado e a etapa ficam no aparelho até salvar. */
+export function CadastroEmEtapas({
+  k,
+  etapa,
+  onEtapa,
+  onMuda,
+  onInteiro,
+  onSalvar,
+}: {
+  k: Contrato;
+  etapa: number;
+  onEtapa: (n: number) => void;
+  onMuda: (k: Contrato) => void;
+  onInteiro: () => void;
+  onSalvar: () => void;
+}) {
+  const topo = useRef<HTMLHeadingElement>(null);
+  const etapas = etapasDe(k);
+  const n = Math.min(etapa, etapas.length - 1);
+  const e = etapas[n];
+  const ultima = n === etapas.length - 1;
+  const falta = ultima ? etapas.flatMap((x) => faltaNa(x, k)) : faltaNa(e, k);
+  const primeira = useRef(true);
+  // etapa nova começa do topo, e o leitor de tela ouve o nome dela
+  // biome-ignore lint/correctness/useExhaustiveDependencies: roda quando a etapa muda
+  useEffect(() => {
+    if (primeira.current) {
+      primeira.current = false;
+      return;
+    }
+    topo.current?.focus();
+    topo.current?.scrollIntoView({ block: "start" });
+  }, [n]);
+  const ir = (i: number) => {
+    guardarRascunho(localStorage, CHAVE, i, Date.now());
+    onEtapa(i);
+  };
+  const seguir = () => {
+    if (falta.length) return acao().avisar(`Falta: ${falta.join(", ")}`, "erro");
+    if (ultima) onSalvar();
+    else ir(n + 1);
+  };
+  return (
+    <div>
+      <div className="mb-6">
+        <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-4">
+          <h3 ref={topo} tabIndex={-1} className="scroll-mt-6 text-[20px] font-medium outline-none">
+            {e.nome}
+          </h3>
+          <span className="text-[13px] text-cinza">
+            Etapa {n + 1} de {etapas.length}
+          </span>
+        </div>
+        <Fita parte={n + 1} total={etapas.length} />
+        <ol className="mt-2 hidden flex-wrap gap-1 sm:flex">
+          {etapas.map((x, i) => (
+            <li key={x.id}>
+              <button
+                type="button"
+                aria-current={i === n ? "step" : undefined}
+                // para a frente só até onde as etapas anteriores estão completas
+                disabled={i > n && etapas.slice(0, i).some((y) => faltaNa(y, k).length > 0)}
+                className={cx(
+                  "toque inline-flex items-center gap-1.5 rounded-full px-3 text-[13px] disabled:text-cinza disabled:opacity-60",
+                  i === n ? "bg-linho font-medium" : "hover:bg-linho",
+                )}
+                onClick={() => ir(i)}
+              >
+                {i < n && faltaNa(x, k).length === 0 && <Check aria-hidden className="size-3.5" />}
+                {x.nome}
+              </button>
+            </li>
+          ))}
+        </ol>
+      </div>
+
+      {e.id === "mensagens" ? (
+        <Mensagens k={k} onMuda={onMuda} />
+      ) : e.id === "conferir" ? (
+        <Conferir k={k} etapas={etapas} onIr={ir} />
+      ) : (
+        <Formulario
+          key={e.id}
+          grupos={e.grupos}
+          valor={k}
+          onMuda={onMuda}
+          depois={{
+            cep: <BuscarCep sozinho cep={k.cep ?? ""} onAchou={(x) => onMuda({ ...k, ...x })} />,
+            iptuMensal: <AluguelEscalonado k={k} onMuda={(m) => onMuda({ ...k, ...m })} />,
+            "inquilino.email": <Ocupantes lista={k.ocupantes} onMuda={(ocupantes) => onMuda({ ...k, ocupantes })} />,
+            "proprietario.temProcurador": (
+              <Coproprietarios
+                lista={k.coproprietarios}
+                principal={k.proprietario.nome}
+                comRepasse={!intermediacao(k)}
+                onMuda={(coproprietarios) => onMuda({ ...k, coproprietarios })}
+              />
+            ),
+          }}
+        />
+      )}
+
+      <div className="mt-8 flex flex-wrap items-center gap-2 border-t border-linha pt-5">
+        {n > 0 && (
+          <Botao icone={ArrowLeft} onClick={() => ir(n - 1)}>
+            Voltar
+          </Botao>
+        )}
+        <Botao tom="cheio" icone={ultima ? Check : ArrowRight} onClick={seguir}>
+          {ultima ? "Salvar contrato" : `Continuar para ${etapas[n + 1].nome.toLowerCase()}`}
+        </Botao>
+        {falta.length > 0 && <span className="text-[13px] text-cinza">Falta: {falta.join(", ")}.</span>}
+        <Botao tom="texto" className="ml-auto" onClick={onInteiro}>
+          Ver o formulário completo
+        </Botao>
+      </div>
+      <p className="mt-2 text-[12px] text-cinza">Se a tela fechar, ao voltar em Novo contrato você recupera o que digitou, nesta mesma etapa.</p>
+    </div>
+  );
+}

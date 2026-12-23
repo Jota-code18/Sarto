@@ -4,6 +4,7 @@ import { create } from "zustand";
 import { type PersistStorage, persist, type StorageValue } from "zustand/middleware";
 import { copiaLocal, type Loja } from "./copiaLocal";
 import { CHAVE_FILA, guardarFila, lerFila } from "./filaGuardada";
+import { limparFiltros } from "./filtros";
 import { limparRascunhos } from "./rascunho";
 import { subirArquivosLocais } from "./arquivos";
 import { agora } from "./datas";
@@ -134,10 +135,14 @@ export async function enviar(aoSair = false) {
     });
     status = r.status;
     if (!r.ok) throw new Error(String(r.status));
-    const j = (await r.json().catch(() => ({}))) as { recusadas?: number };
+    const j = (await r.json().catch(() => ({}))) as { recusadas?: number; confirmar?: number };
     if (j.recusadas) {
       s.avisar(`${j.recusadas === 1 ? "1 mudança não foi gravada" : `${j.recusadas} mudanças não foram gravadas`}: seu perfil não pode mudar isso.`, "erro");
       // a cópia deste navegador ficou com o que o banco recusou: a próxima leitura é completa e desfaz
+      useSarto.setState({ marca: null });
+    }
+    if (j.confirmar) {
+      s.avisar("O Pix do repasse não mudou: a senha não foi confirmada a tempo. Abra o contrato, mude de novo e confirme.", "erro");
       useSarto.setState({ marca: null });
     }
     if (marcarConectado && !fila.length) {
@@ -434,6 +439,7 @@ export async function esquecerEsteAparelho() {
   atividades = [];
   localStorage.removeItem(CHAVE_FILA);
   limparRascunhos(localStorage);
+  limparFiltros(localStorage);
   relerColetas();
   // a sessão fica até a página sair: zerá-la aqui desmontaria o botão Sair antes de ele enviar o pedido
   useSarto.setState({ dados: dadosVazios(), marca: null, dono: null });
