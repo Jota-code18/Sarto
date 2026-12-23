@@ -1,9 +1,10 @@
 import type { Assinante } from "./assinaturas";
 import { br, type Dia, maisDias, porExtenso } from "./datas";
+import { comDesconto, pctTexto } from "./descontos";
 import { arred, brl, mascaraDoc, mascaraTel, num, soDigitos, valorExtenso } from "./formato";
 import { camposDe, preencher } from "./juridico";
-import { situacaoReserva, valorFinal, valoresDaTabela } from "./reservas";
-import type { Assinatura, Empreendimento, Minuta, Modelo, PapelAssinante, ReservaLancamento, Signatario } from "./tipos";
+import { situacaoReserva, valorDeTabela, valorFinal, valoresDaTabela } from "./reservas";
+import type { Assinatura, DescontoReserva, Empreendimento, Minuta, Modelo, PapelAssinante, ReservaLancamento, Signatario } from "./tipos";
 
 /**
  * Contrato de reserva de um lançamento: os campos do modelo saem da ficha da reserva e da tabela, a Gabi
@@ -33,9 +34,10 @@ const coluna = (r: Pick<ReservaLancamento, "colunas" | "valores">, qual: (nome: 
   const i = r.colunas.findIndex((c) => qual(c.trim()));
   return i < 0 ? 0 : (r.valores[i] ?? 0);
 };
-/** A entrada da opção escolhida: a coluna que vale para todas ou, quando cada opção tem a sua, a dela */
-export const entradaDa = (r: Pick<ReservaLancamento, "colunas" | "valores" | "opcao">) =>
-  coluna(r, (c) => /^entrada\b/i.test(c)) || (r.opcao ? coluna(r, (c) => c.toLowerCase().startsWith(`${r.opcao} · entrada`.toLowerCase())) : 0);
+type Valores = Pick<ReservaLancamento, "colunas" | "valores" | "opcao" | "desconto">;
+/** A entrada da opção escolhida: a coluna que vale para todas ou, quando cada opção tem a sua, a dela. Condição com desconto não tem a entrada da tabela */
+export const entradaDa = (r: Valores) =>
+  r.desconto ? 0 : coluna(r, (c) => /^entrada\b/i.test(c)) || (r.opcao ? coluna(r, (c) => c.toLowerCase().startsWith(`${r.opcao} · entrada`.toLowerCase())) : 0);
 
 interface Grupo {
   tipo: "mensal" | "balao" | "entrega";
@@ -58,13 +60,25 @@ function grupoDa(nome: string, valor: number): Grupo | null {
   return null;
 }
 
+/** O preço inteiro na condição com desconto, em texto de contrato */
+function condicoesDoDesconto(r: Valores, d: DescontoReserva): string {
+  const total = cent(valorFinal(r));
+  if (!total) return "";
+  const abatido = `, já com o desconto de ${pctTexto(d.pct)} sobre o preço de tabela de ${brl(valorDeTabela(r))}`;
+  if (d.tipo === "vista") return `pagamento integral, à vista, de ${reais(total)}${abatido}`;
+  if (d.tipo === "parcelas") return `${parcelas(total, d.vezes || 1, 1, MENSAIS)}${d.semCorrecao ? ", sem correção do INCC" : ""}${abatido}`;
+  const agora = Math.round((total * (d.parte ?? 0)) / 100);
+  return `${reais(agora)} à vista (${pctTexto(d.parte ?? 0)} do preço); e saldo de ${reais(total - agora)} na entrega das chaves${abatido}`;
+}
+
 /**
  * Como o saldo do preço é pago na opção escolhida, em texto de contrato. As parcelas da tabela vêm
  * arredondadas: quando a conta fecha com o preço, a diferença vai para a última mensal. Parcelas que já
  * passam do preço têm juros ou correção na tabela e saem como estão. Se a conta não fecha, devolve vazio:
- * quem gera o contrato escreve as condições.
+ * quem gera o contrato escreve as condições. Na condição com desconto, o texto é o do preço inteiro.
  */
-export function condicoesDaReserva(r: Pick<ReservaLancamento, "colunas" | "valores" | "opcao">): string {
+export function condicoesDaReserva(r: Valores): string {
+  if (r.desconto) return condicoesDoDesconto(r, r.desconto);
   const total = cent(valorFinal(r));
   const entrada = cent(entradaDa(r));
   if (!r.opcao || !total || !entrada) return "";
@@ -104,8 +118,8 @@ function composicao(r: ReservaLancamento, e: Empreendimento): string {
   const hoje = valoresDaTabela(e, r.unidade, r.vaga);
   const semVaga = valoresDaTabela(e, r.unidade, "");
   const total = valorFinal(r);
-  if (!hoje || !semVaga || hoje.versao !== r.versao || valorFinal(hoje) !== total) return "";
-  const unidade = valorFinal(semVaga);
+  if (!hoje || !semVaga || hoje.versao !== r.versao || valorFinal(hoje) !== valorDeTabela(r)) return "";
+  const unidade = comDesconto(valorFinal(semVaga), r.desconto?.pct);
   const vaga = arred(total - unidade);
   return unidade > 0 && vaga > 0 ? `sendo ${brl(unidade)} (${valorExtenso(unidade)}) da unidade e ${brl(vaga)} (${valorExtenso(vaga)}) da vaga de garagem` : "";
 }
@@ -162,6 +176,8 @@ export function camposDaReserva(r: ReservaLancamento, e: Empreendimento, hoje: D
     tabela_versao: r.versao,
     ...comExtenso("preco", preco),
     preco_composicao: composicao(r, e),
+    preco_tabela: preco ? brl(valorDeTabela(r)) : "",
+    desconto: r.desconto ? pctTexto(r.desconto.pct) : "sem desconto",
     ...comExtenso("reserva_valor", reserva, "reserva_extenso"),
     ...comExtenso("entrada", entrada),
     ...comExtenso("entrada_saldo", saldoEntrada),

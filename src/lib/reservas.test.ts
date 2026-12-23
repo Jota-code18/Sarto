@@ -29,6 +29,8 @@ import {
   valorFinal,
   valoresDaTabela,
   vezDaFila,
+  opcoesDaReserva,
+  valorDeTabela,
 } from "./reservas";
 import type { Empreendimento, ReservaLancamento, TabelaVendas } from "./tipos";
 
@@ -192,7 +194,7 @@ describe("reservas dos lançamentos", () => {
       [{ vaga: "7" }, "A vaga 7 já está na reserva da unidade 102."],
       [{ vaga: "41" }, "As vagas vão de 1 a 40."],
       [{ vaga: "0" }, "As vagas vão de 1 a 40."],
-      [{ opcao: "Opção 9" }, "A Opção 9 não está na tabela atual. Escolha outra opção."],
+      [{ opcao: "Opção 9" }, 'A condição "Opção 9" não está na tabela atual. Escolha outra opção.'],
     ];
     for (const [x, erro] of casos) expect(faltaNaReserva(reserva(x), e, [outra]), erro).toBe(erro);
     expect(faltaNaReserva(reserva(), emp({ tabela: undefined }), [])).toBe("Monte a tabela ou suba a planilha antes de reservar.");
@@ -470,6 +472,48 @@ describe("reservas dos lançamentos", () => {
     expect(faltaNaReserva({ ...lancada, vaga: lancada.vaga ? "" : "7" }, emp(), [lancada])).toMatch(/comissão desta reserva/);
     const semComissao = { ...lancada, comissaoEm: undefined };
     expect(faltaNaReserva({ ...semComissao, unidade: "102" }, emp(), [semComissao])).toBeNull();
+  });
+
+  describe("condição com desconto", () => {
+    const DESCONTOS = { vista: 10, parcelas: 6, vezes: 10, semCorrecao: true, fluxo: 3, parte: 40 };
+    const e = emp({ descontos: DESCONTOS });
+    const com = (x: Partial<ReservaLancamento> = {}, antes?: ReservaLancamento, onde = e) => comValores(reserva({ opcao: "À vista", ...x }), antes, onde, AGORA);
+
+    it("entra na lista depois das opções da tabela", () => {
+      expect(opcoesDaReserva(e)).toEqual(["Opção 1", "Opção 2", "À vista", "Em 10 parcelas", "Fluxo de 40% à vista"]);
+      expect(opcoesDaReserva(emp())).toEqual(["Opção 1", "Opção 2"]);
+    });
+    it("a reserva guarda o desconto do dia: o preço cai, a tabela fica como está", () => {
+      const r = com();
+      expect(r.desconto).toEqual({ nome: "À vista", tipo: "vista", pct: 10 });
+      expect(r.valores[0]).toBe(200000);
+      expect(valorDeTabela(r)).toBe(200000);
+      expect(valorFinal(r)).toBe(180000);
+      expect(valorFinal(com({ vaga: "7" }))).toBe(207000);
+      expect(faltaNaReserva(r, e, [])).toBeNull();
+      // o VGV soma o que o cliente paga
+      expect(resumoDasReservas([r]).vgv).toBe(180000);
+    });
+    it("o desconto não vem de fora: opção comum fica sem, e um inventado é trocado pelo do cadastro", () => {
+      expect(com({ opcao: "Opção 1" }).desconto).toBeUndefined();
+      expect(com({ desconto: { nome: "À vista", tipo: "vista", pct: 50 } }).desconto?.pct).toBe(10);
+      expect(com({ opcao: "Opção 1", desconto: { nome: "À vista", tipo: "vista", pct: 50 } }).desconto).toBeUndefined();
+      expect(com({}, undefined, emp()).desconto).toBeUndefined();
+      expect(faltaNaReserva(com({}, undefined, emp()), emp(), [])).toMatch(/"À vista" não está na tabela atual/);
+    });
+    it("quem já reservou mantém a condição, mesmo que ela mude ou saia do cadastro", () => {
+      const antes = com();
+      for (const novo of [emp({ descontos: { vista: 5 } }), emp()]) {
+        const depois = com({ obs: "liguei" }, antes, novo);
+        expect(valorFinal(depois)).toBe(180000);
+        expect(faltaNaReserva(depois, novo, [antes])).toBeNull();
+      }
+    });
+    it("com a comissão no financeiro, trocar para outro preço é barrado", () => {
+      const lancada = { ...com(), confirmada: igor, promessaEm: "2026-12-10", comissaoEm: AGORA };
+      expect(faltaNaReserva(lancada, e, [lancada])).toBeNull();
+      expect(faltaNaReserva(com({ ...lancada, opcao: "Opção 1" }, lancada), e, [lancada])).toMatch(/antes de trocar a unidade, a vaga ou o desconto/);
+    });
   });
 
   it("sem o site, a promessa marca a unidade como vendida, e desfazer volta atrás", () => {

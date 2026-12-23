@@ -42,8 +42,8 @@ export interface Divisao {
   sarto: number;
 }
 
-/** A comissão da reserva, sobre o preço guardado nela */
-export function comissaoDa(r: Pick<ReservaLancamento, "colunas" | "valores">, regra: RegraComissao): Divisao {
+/** A comissão da reserva, sobre o preço guardado nela; na venda com desconto, sobre o preço com desconto */
+export function comissaoDa(r: Pick<ReservaLancamento, "colunas" | "valores" | "desconto">, regra: RegraComissao): Divisao {
   const total = erroDaRegra(regra) ? 0 : Math.round((centavos(valorFinal(r)) * regra.pct) / 100);
   if (total <= 0) return { total: 0, corretor: 0, gestor: 0, sarto: 0 };
   const [corretor, gestor, sarto] = dividir(total, [regra.corretor, regra.gestor, 100 - regra.corretor - regra.gestor]);

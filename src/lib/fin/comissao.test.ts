@@ -54,6 +54,10 @@ describe("conta da comissão", () => {
     expect(comissaoDa(reserva(), COMISSAO_PADRAO)).toEqual({ total: 1000000, corretor: 600000, gestor: 100000, sarto: 300000 });
     expect(comissaoDa(reserva({ valores: [0, 0] }), COMISSAO_PADRAO)).toEqual({ total: 0, corretor: 0, gestor: 0, sarto: 0 });
   });
+  it("com desconto, conta sobre o preço que o cliente paga", () => {
+    const desconto = { nome: "À vista", tipo: "vista" as const, pct: 10 };
+    expect(comissaoDa(reserva({ desconto }), COMISSAO_PADRAO)).toEqual({ total: 900000, corretor: 540000, gestor: 90000, sarto: 270000 });
+  });
   it("não perde centavo na divisão nem nas parcelas", () => {
     const d = comissaoDa(reserva({ valores: [0, 123456.79] }), COMISSAO_PADRAO);
     expect(d.total).toBe(617284);

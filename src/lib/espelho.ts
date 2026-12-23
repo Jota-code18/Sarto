@@ -1,4 +1,5 @@
 import type { Dia } from "./datas";
+import { erroDosDescontos } from "./descontos";
 import { arred, lerValor, novoId, semAcento } from "./formato";
 import { linkSeguro } from "./protecao";
 import { MAX_ITEM } from "./sincronia";
@@ -36,7 +37,7 @@ const numero = (t: string | undefined) => {
   return arred(/^-?\d+(\.\d+)?(e[-+]?\d+)?$/i.test(s) ? Number(s) : lerValor(s));
 };
 /** "101" e "101.0" são a mesma unidade */
-const numeroDaUnidade = (t: string) => (/^\d+(\.0+)?$/.test(t) ? String(Number.parseInt(t, 10)) : t.trim());
+export const numeroDaUnidade = (t: string) => (/^\d+(\.0+)?$/.test(t) ? String(Number.parseInt(t, 10)) : t.trim());
 
 const UNIDADE = /^(n[º°o.]?|numero|unidade|apto\.?|apartamento|studio|sala|lote)$/;
 const PRECO = /^(valor|preco)( (final|total|de venda|de tabela))?( \(.*\))?$/;
@@ -319,8 +320,9 @@ export const opcoes = (e: Empreendimento, campo: "tipologia" | "vista") =>
 export function faltaNoEmpreendimento(e: Empreendimento): string | null {
   if (!e.nome.trim()) return "Escreva o nome do empreendimento.";
   if (e.fonteSituacao?.trim() && !enderecoDaFonte(e.fonteSituacao)) return "O endereço da situação precisa começar com https:// e ser de um site público.";
+  if (e.fonteTour?.trim() && !enderecoDaFonte(e.fonteTour)) return "O endereço do tour precisa começar com https:// e ser de um site público.";
   if (e.totalVagas !== undefined && (e.totalVagas < 0 || !Number.isInteger(e.totalVagas))) return "O total de vagas precisa ser um número inteiro.";
-  return null;
+  return erroDosDescontos(e.descontos);
 }
 
 /** O painel grava cada cadastro inteiro de uma vez; tabela grande demais não sobe para o banco */

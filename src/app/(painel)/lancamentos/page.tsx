@@ -20,13 +20,31 @@ import { CartaoLancamento } from "./cartao";
 import { MontarTabela } from "./montar";
 
 /** O que a gaveta de cadastro muda: a tabela entra pela planilha ou é montada na tela */
-type Cadastro = Pick<Empreendimento, "id" | "nome" | "incorporadora" | "fonteSituacao" | "totalVagas" | "registroAte" | "registradoEm" | "contrato" | "comissao" | "obs">;
-const cadastroDe = ({ id, nome, incorporadora, fonteSituacao, totalVagas, registroAte, registradoEm, contrato, comissao, obs }: Empreendimento): Cadastro => ({
+type Cadastro = Pick<
+  Empreendimento,
+  "id" | "nome" | "incorporadora" | "fonteSituacao" | "fonteTour" | "totalVagas" | "descontos" | "registroAte" | "registradoEm" | "contrato" | "comissao" | "obs"
+>;
+const cadastroDe = ({
   id,
   nome,
   incorporadora,
   fonteSituacao,
+  fonteTour,
   totalVagas,
+  descontos,
+  registroAte,
+  registradoEm,
+  contrato,
+  comissao,
+  obs,
+}: Empreendimento): Cadastro => ({
+  id,
+  nome,
+  incorporadora,
+  fonteSituacao,
+  fonteTour,
+  totalVagas,
+  descontos,
   registroAte,
   registradoEm,
   contrato,
@@ -46,6 +64,12 @@ const GRUPOS: GrupoDef[] = [
         col: 6,
         dica: "Endereço https que o site da incorporadora usa para mostrar unidades e vagas livres. Com ele, o espelho se atualiza sozinho; sem ele, a situação é marcada à mão.",
       },
+      {
+        k: "fonteTour",
+        nome: "Endereço do tour no site",
+        col: 6,
+        dica: "Endereço https do arquivo tour.json do tour da incorporadora. Com ele, o painel confere a tabela, mostra as vagas livres em lista e o lugar da unidade na planta.",
+      },
       { k: "totalVagas", nome: "Total de vagas privativas", tipo: "numero", col: 2 },
       { k: "registroAte", nome: "Prazo do registro", tipo: "data", col: 2, dica: "Até quando a incorporadora precisa registrar a incorporação. O painel avisa 30 dias antes." },
       { k: "registradoEm", nome: "Registrada em", tipo: "data", col: 2 },
@@ -53,6 +77,18 @@ const GRUPOS: GrupoDef[] = [
     ],
   },
 ];
+const DESCONTOS: GrupoDef = {
+  grupo: "Condições com desconto",
+  descricao: "O que a incorporadora dá a quem paga mais rápido, sobre o preço de tabela. Cada condição preenchida vira uma opção na reserva. Em branco, ela não existe.",
+  campos: [
+    { k: "descontos.vista", nome: "À vista: % de desconto", tipo: "numero", col: 6 },
+    { k: "descontos.parcelas", nome: "Parcelado: % de desconto", tipo: "numero", col: 2 },
+    { k: "descontos.vezes", nome: "Em quantas parcelas", tipo: "numero", col: 2 },
+    { k: "descontos.semCorrecao", nome: "Parcelas sem correção", tipo: "sim", col: 2 },
+    { k: "descontos.fluxo", nome: "Parte à vista: % de desconto", tipo: "numero", col: 3 },
+    { k: "descontos.parte", nome: "% do preço pago à vista", tipo: "numero", col: 3, dica: "O resto é pago na entrega das chaves." },
+  ],
+};
 const COMISSAO: GrupoDef = {
   grupo: "Comissão",
   descricao:
@@ -132,7 +168,7 @@ export default function Lancamentos() {
       return novo;
     });
 
-  const grupos = useMemo(() => [...GRUPOS, COMISSAO, ...gruposDoContrato(dados.modelos.filter(ehDeReserva))], [dados.modelos]);
+  const grupos = useMemo(() => [...GRUPOS, DESCONTOS, COMISSAO, ...gruposDoContrato(dados.modelos.filter(ehDeReserva))], [dados.modelos]);
   const cadastros = useMemo(() => lista.map(cadastroDe), [lista]);
   const avisoRascunho = useRascunho("empreendimento", ed, setEd, cadastros);
   const suas = ed ? dados.reservas.filter((r) => r.empreendimento === ed.id) : [];
@@ -148,13 +184,21 @@ export default function Lancamentos() {
   const salvarCadastro = () => {
     if (!ed) return;
     const antes = lista.find((x) => x.id === ed.id);
-    const e: Empreendimento = { ...(antes ?? novoEmpreendimento(hoje())), ...ed, fonteSituacao: ed.fonteSituacao?.trim() || undefined };
+    const e: Empreendimento = {
+      ...(antes ?? novoEmpreendimento(hoje())),
+      ...ed,
+      fonteSituacao: ed.fonteSituacao?.trim() || undefined,
+      fonteTour: ed.fonteTour?.trim() || undefined,
+    };
     const falta = faltaNoEmpreendimento(e) ?? erroDaRegra(regraDa(e));
     if (falta) return avisar(falta, "erro");
     salvar("empreendimentos", e);
     if (!antes) alternar(e.id, true);
     setEd(null);
-    avisar(antes ? "Cadastro salvo." : "Lançamento cadastrado. Agora monte a tabela ou suba a planilha.", "ok");
+    avisar(
+      antes ? "Cadastro salvo." : e.fonteTour ? "Lançamento cadastrado. A tabela vem do site: confira no card." : "Lançamento cadastrado. Agora monte a tabela ou suba a planilha.",
+      "ok",
+    );
   };
 
   return (
