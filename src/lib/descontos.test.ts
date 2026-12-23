@@ -26,6 +26,7 @@ describe("condições com desconto", () => {
   it("recusa percentual fora da faixa e condição pela metade", () => {
     expect(erroDosDescontos(undefined)).toBeNull();
     expect(erroDosDescontos({})).toBeNull();
+    expect(erroDosDescontos({ vista: 0, parcelas: 0, fluxo: 0 })).toBeNull();
     expect(erroDosDescontos({ vista: 50, parcelas: 6, vezes: 2, fluxo: 3, parte: 99 })).toBeNull();
     expect(erroDosDescontos({ parcelas: 6, vezes: 120 })).toBeNull();
     for (const d of [{ vista: 50.1 }, { vista: -1 }, { vista: Number.NaN }, { parcelas: 60, vezes: 10 }, { fluxo: 51, parte: 40 }])

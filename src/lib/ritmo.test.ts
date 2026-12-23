@@ -26,6 +26,14 @@ describe("ritmo de vendas", () => {
       { dia: "2026-12-20", ocupadas: 3 },
     ]);
   });
+  it("o que sai mais rápido vem primeiro, pela parte das livres que saiu", () => {
+    const nomes = (...ocupadas: string[]) => ritmoDe([dia("2026-12-06")], tabela, dia("2026-12-20", ...ocupadas), 30)?.tipologias.map((t) => t.nome);
+    // 2 de 3 lofts contra 1 de 2 studios
+    expect(nomes("101", "103", "104")).toEqual(["Loft", "Studio", "Sem tipologia"]);
+    // mais lofts em número, mas todos os studios
+    expect(nomes("101", "102", "103", "104")).toEqual(["Studio", "Loft", "Sem tipologia"]);
+    expect(ritmoDe([dia("2026-12-06")], tabela, dia("2026-12-20", "101"), 30)).toMatchObject({ porSemana: 0.5, semanas: 10 });
+  });
   it("sem leitura de outro dia no período não há ritmo; a do próprio dia não serve de base", () => {
     const hoje = dia("2026-12-20", "101");
     expect(ritmoDe([], tabela, hoje, 30)).toBeNull();

@@ -126,6 +126,11 @@ describe("condições, vagas e plantas", () => {
     const um = (c: object) => descontosDoSite({ salesPage: { plans: [{ cards: [c] }] } });
     expect(um({ tag: "À vista", big: "10%", bigUnit: "de entrada" })).toEqual({});
     expect(um({ tag: "Promoção", big: "10%", bigUnit: "de desconto" })).toEqual({});
+    // só vale o cartão que diz exatamente a condição e o percentual
+    for (const tag of ["Entrada à vista", "À vista com permuta"]) expect(um({ tag, big: "10%", bigUnit: "de desconto" })).toEqual({});
+    for (const big of ["até 10%", "10% ou mais", "10"]) expect(um({ tag: "À vista", big, bigUnit: "de desconto" })).toEqual({});
+    expect(um({ tag: "À vista", big: "10,25%", bigUnit: "de desconto", lines: ["Tudo no ato"] })).toEqual({ vista: 10.25 });
+    expect(um({ tag: "Em 5x", big: "4%", bigUnit: "de desconto", lines: ["Mensais", "Sem correção"] })).toEqual({ parcelas: 4, vezes: 5, semCorrecao: true });
     expect(um({ tag: "Em 5x", big: "4 %", bigUnit: "de desconto", lines: ["Corrigidas"] })).toEqual({ parcelas: 4, vezes: 5, semCorrecao: false });
   });
   it("só as vagas privativas entram, com o andar e o lugar", () => {
