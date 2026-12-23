@@ -161,4 +161,27 @@ test.describe("banco da Sarto", () => {
     expect((await r.delete(`${BANCO}/api/arquivos?k=${encodeURIComponent(chave)}`, { headers: { origin: BANCO } })).status()).toBe(200);
     expect((await r.get(`${BANCO}/api/arquivos?k=${encodeURIComponent(chave)}`)).status()).toBe(404);
   });
+
+  test("PDF de 14 MB anexado na tela vai direto ao bucket e volta inteiro", async ({ page }) => {
+    await entrar(page);
+    await page.goto(`${BANCO}/financeiro`);
+    await page.getByRole("button", { name: "Novo lançamento" }).first().click();
+    const g = page.getByRole("dialog");
+    const pdf = Buffer.alloc(14 * 1024 * 1024, "contrato escaneado ");
+    pdf.write("%PDF-1.4\n");
+    const conferencia = page.waitForResponse((x) => x.url().endsWith("/api/arquivos/direto") && x.request().method() === "PATCH");
+    await g.getByLabel("Anexar Boleto ou nota fiscal").setInputFiles({ name: "grande.pdf", mimeType: "application/pdf", buffer: pdf });
+    await expect(g.getByRole("button", { name: "grande.pdf" })).toBeVisible({ timeout: 20_000 });
+    const { chave } = await (await conferencia).json();
+    expect(chave).toMatch(/^nuvem:contasPagar\/[a-z0-9]{14}\.pdf$/);
+    const volta = await page.request.get(`${BANCO}/api/arquivos?k=${encodeURIComponent(chave)}`);
+    expect(volta.headers()["content-type"]).toBe("application/pdf");
+    expect(Buffer.from(await volta.body()).equals(pdf)).toBe(true);
+    // acima do limite: avisa e não anexa
+    await g
+      .getByLabel("Anexar Boleto ou nota fiscal")
+      .setInputFiles({ name: "enorme.pdf", mimeType: "application/pdf", buffer: Buffer.concat([pdf, Buffer.alloc(2 * 1024 * 1024)]) });
+    await expect(page.getByText(/Arquivo acima de 15 MB/)).toBeVisible();
+    await expect(g.getByRole("button", { name: "enorme.pdf" })).toHaveCount(0);
+  });
 });

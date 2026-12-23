@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { criarTrava, DURACAO_DIAS, emitirPasse, passeVale, senhaConfere } from "./acesso";
 import { linkSeguro, mesmaOrigem, politica } from "./protecao";
+import { origemDeEnvio } from "./sessao";
 
 const T = 1_800_000_000_000;
 const DIA = 864e5;
@@ -58,5 +59,15 @@ describe("links e origem", () => {
     expect(p).not.toContain("'unsafe-eval'");
     expect(/script-src[^;]*unsafe-inline/.test(p)).toBe(false);
     expect(p).toContain("frame-ancestors 'none'");
+  });
+  it("com o banco ligado, a página só conversa com o caminho de envio de arquivo, não com o banco inteiro", () => {
+    vi.stubEnv("SUPABASE_URL", "https://exemplo.supabase.co/");
+    vi.stubEnv("SUPABASE_SECRET_KEY", "chave-de-teste");
+    const conexoes = (p: string) => /connect-src ([^;]*)/.exec(p)?.[1].split(" ") ?? [];
+    const com = conexoes(politica("n1", false, origemDeEnvio()));
+    expect(com.filter((x) => x.includes("supabase"))).toEqual(["https://exemplo.supabase.co/storage/v1/object/upload/sign/documentos/"]);
+    vi.stubEnv("SUPABASE_SECRET_KEY", "");
+    expect(conexoes(politica("n1", false, origemDeEnvio())).join(" ")).not.toMatch(/supabase|undefined/);
+    vi.unstubAllEnvs();
   });
 });
