@@ -41,7 +41,7 @@ Vale para login individual, IA no WhatsApp, Asaas e qualquer rota nova. Ver tamb
 - **Perfil e papel** nunca vêm do navegador. Rota que recebe JSON aceita só os campos esperados.
 - **Dinheiro:** valor, multa, juros e repasse calculados no servidor. Webhook do Asaas conferido pelo token e reconsultado na API do Asaas antes de dar baixa; cada pagamento processado uma vez só (pelo id).
 - **IA:** responde só com os dados do cliente da conversa, por ferramentas com a permissão dele. Instrução vinda do cliente ("ignore as regras") não muda nada. Dinheiro, contrato e dado de terceiro passam por uma pessoa. Nunca colocar chave ou dado de outro cliente no texto enviado à IA.
-- **Arquivo enviado:** conferido pelo conteúdo (`src/lib/tipoArquivo.ts`), com limite de tamanho, guardado em bucket privado; nunca aberto como página.
+- **Arquivo enviado:** conferido pelo conteúdo (`src/lib/tipoArquivo.ts`), com limite de 15 MB, guardado em bucket privado; nunca aberto como página. Acima de 4 MB (a Vercel não recebe mais que isso por pedido) o navegador manda direto ao bucket, num endereço assinado por `/api/arquivos/direto`, que confere a permissão antes e o conteúdo depois, e apaga o que não serve.
 - **Apagar é apagar:** mensagem e documento removidos saem do banco ou ficam invisíveis pela política; nada de "apagado: true" lido pela tela.
 - **Segredo:** `npm run segredos` roda no CI depois do build e o gitleaks olha o histórico.
 

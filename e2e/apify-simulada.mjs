@@ -6,7 +6,8 @@ const CHAVE_BANCO = "chave-do-banco-simulada";
 // cada prefixo do endereço é um banco separado: /contas testa o login sem mexer no banco dos outros testes
 const bancos = new Map();
 const bancoDe = (prefixo) => {
-  if (!bancos.has(prefixo)) bancos.set(prefixo, { registros: new Map(), atividades: [], auditoria: [], arquivos: new Map(), seq: 0, usuarios: [], contas: [], sessoes: new Map() });
+  if (!bancos.has(prefixo))
+    bancos.set(prefixo, { registros: new Map(), atividades: [], auditoria: [], arquivos: new Map(), envios: new Map(), seq: 0, usuarios: [], contas: [], sessoes: new Map() });
   return bancos.get(prefixo);
 };
 /** filtro "gt." do PostgREST para datas ISO: compara como texto, que é como as datas vêm */
@@ -86,6 +87,23 @@ async function supabase(q, u, json, r, banco) {
       return r.end();
     }
   }
+  // endereço de envio: só para caminho livre, e o arquivo vem do navegador sem a chave do banco
+  const envio = /^\/storage\/v1\/object\/upload\/sign\/documentos\/(.+)$/.exec(u.pathname);
+  if (envio) {
+    const k = decodeURIComponent(envio[1]);
+    if (q.method === "POST") {
+      if (banco.arquivos.has(k)) return json({ statusCode: "409", error: "Duplicate" }, 400);
+      const token = crypto.randomUUID();
+      banco.envios.set(token, k);
+      return json({ url: `/object/upload/sign/documentos/${k}?token=${token}`, token });
+    }
+    const bytes = await corpo(q);
+    if (banco.envios.get(u.searchParams.get("token")) !== k) return json({ statusCode: "400", error: "InvalidJWT" }, 400);
+    if (banco.arquivos.has(k)) return json({ statusCode: "409", error: "Duplicate" }, 400);
+    if (bytes.length > 15 * 1024 * 1024) return json({ statusCode: "413", error: "Payload too large" }, 400);
+    banco.arquivos.set(k, { bytes, tipo: q.headers["content-type"] });
+    return json({ Key: `documentos/${k}` });
+  }
   const arq = /^\/storage\/v1\/object\/(authenticated\/)?documentos\/(.+)$/.exec(u.pathname);
   if (arq) {
     const k = decodeURIComponent(arq[2]);
@@ -97,6 +115,13 @@ async function supabase(q, u, json, r, banco) {
       const a = banco.arquivos.get(k);
       if (!a) return json({ statusCode: "404", error: "not_found" }, 400);
       r.setHeader("content-type", a.tipo);
+      const parte = /^bytes=0-(\d+)$/.exec(q.headers.range ?? "");
+      if (parte) {
+        const fim = Math.min(Number(parte[1]), a.bytes.length - 1);
+        r.statusCode = 206;
+        r.setHeader("content-range", `bytes 0-${fim}/${a.bytes.length}`);
+        return r.end(a.bytes.subarray(0, fim + 1));
+      }
       return r.end(a.bytes);
     }
     if (q.method === "DELETE") {
@@ -304,6 +329,12 @@ http
     if (u.pathname.startsWith("/auth/v1/")) {
       if (q.headers.apikey !== CHAVE_BANCO) return json({ message: "Invalid API key" }, 401);
       return autenticar(q, u, json, r, bancoDe(pref));
+    }
+    if (u.pathname.startsWith("/storage/v1/object/upload/sign/") && (q.method === "OPTIONS" || q.method === "PUT")) {
+      r.setHeader("access-control-allow-origin", "*");
+      r.setHeader("access-control-allow-methods", "PUT");
+      r.setHeader("access-control-allow-headers", "content-type");
+      return q.method === "OPTIONS" ? r.end() : supabase(q, u, json, r, bancoDe(pref));
     }
     if (u.pathname.startsWith("/rest/v1/") || u.pathname.startsWith("/storage/v1/")) {
       if (q.headers.apikey !== CHAVE_BANCO) return json({ message: "Invalid API key" }, 401);

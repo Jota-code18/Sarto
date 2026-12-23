@@ -1,40 +1,18 @@
-import { apagarArquivo, bancoLigado, guardarArquivo, lerArquivo } from "@/lib/banco";
+import { abrirArquivo, apagarArquivo, bancoLigado, guardarArquivo } from "@/lib/banco";
 import { mesmaOrigem } from "@/lib/protecao";
-import { MIME, type Tipo, tipoReal } from "@/lib/tipoArquivo";
+import { LIMITE_POR_PEDIDO, MIME, tipoReal } from "@/lib/tipoArquivo";
 import { naoEntrou, pode, quemPede, semPermissao } from "../quem";
+import { caminho, caminhoNovo, PASTAS, recusa } from "./pastas";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 30;
+// 15 MB numa internet de celular demoram mais que um pedido comum
+export const maxDuration = 300;
 
-// a Vercel recebe até 4,5 MB por pedido; foto chega reduzida e certidão costuma ter menos de 1 MB
-const LIMITE = 4 * 1024 * 1024;
-// a pasta é a coleção dona do arquivo: quem não lê a coleção não baixa (documentos de RH ficam em "fichas")
-const PASTAS: Record<string, string> = {
-  cert: "dossies",
-  foto: "captacoes",
-  modelo: "modelos",
-  doc: "fichas",
-  contrato: "contratos",
-  venda: "vendas",
-  captdoc: "captacoes",
-  conta: "contasPagar",
-  // documentos das partes e do contrato, guardados no painel em vez do Drive
-  documento: "documentos",
-  // documentos do cliente e comprovante da reserva num lançamento
-  reserva: "reservas",
-  // comprovante de envio da notificação e acordo assinado de um caso de despejo
-  despejo: "despejos",
-};
-const EXT: Record<Tipo, string> = { pdf: "pdf", jpeg: "jpg", png: "png", webp: "webp", gif: "gif", heic: "heic", docx: "docx" };
-const CHAVE = /^nuvem:(dossies|captacoes|modelos|fichas|contratos|vendas|contasPagar|documentos|reservas|despejos)\/[a-z0-9]{6,14}\.(pdf|jpg|png|webp|gif|heic|docx)$/;
-const recusa = (status: number, erro: string) => Response.json({ erro }, { status });
-const caminho = (k: string | null) => (k && CHAVE.test(k) ? k.slice("nuvem:".length) : null);
-
-/** PDF, foto e .docx no bucket privado. O tipo é conferido pelo conteúdo, não pelo nome. */
+/** PDF, foto e .docx no bucket privado. O tipo é conferido pelo conteúdo, não pelo nome. Acima de 4 MB, ver direto/route.ts. */
 export async function POST(req: Request) {
   if (!mesmaOrigem(req)) return recusa(403, "Pedido recusado");
   if (!bancoLigado()) return recusa(503, "Banco desligado");
-  if (Number(req.headers.get("content-length") ?? 0) > LIMITE + 4096) return recusa(413, "Arquivo acima de 4 MB");
+  if (Number(req.headers.get("content-length") ?? 0) > LIMITE_POR_PEDIDO + 4096) return recusa(413, "Arquivo acima de 4 MB");
   let f: FormDataEntryValue | null;
   let pasta: FormDataEntryValue | null;
   try {
@@ -48,12 +26,11 @@ export async function POST(req: Request) {
   const quem = await quemPede();
   if (!quem) return naoEntrou();
   if (!pode(quem, PASTAS[pasta], true)) return semPermissao();
-  if (f.size > LIMITE) return recusa(413, "Arquivo acima de 4 MB");
+  if (f.size > LIMITE_POR_PEDIDO) return recusa(413, "Arquivo acima de 4 MB");
   const bytes = new Uint8Array(await f.arrayBuffer());
   const t = tipoReal(bytes);
   if (!t) return recusa(415, "O conteúdo não é PDF, imagem nem .docx");
-  // nome aleatório e longo: o caminho não se adivinha
-  const k = `${PASTAS[pasta]}/${crypto.randomUUID().replace(/-/g, "").slice(0, 14)}.${EXT[t]}`;
+  const k = caminhoNovo(pasta, t);
   try {
     await guardarArquivo(k, bytes, MIME[t]);
   } catch {
@@ -62,7 +39,7 @@ export async function POST(req: Request) {
   return Response.json({ chave: `nuvem:${k}` });
 }
 
-/** Devolve o arquivo com o tipo conferido de novo; nunca como página */
+/** Devolve o arquivo com o tipo conferido de novo; nunca como página. Vai em partes: resposta inteira para em 4,5 MB na Vercel. */
 export async function GET(req: Request) {
   if (!bancoLigado()) return recusa(503, "Banco desligado");
   const c = caminho(new URL(req.url).searchParams.get("k"));
@@ -71,14 +48,14 @@ export async function GET(req: Request) {
   if (!quem) return naoEntrou();
   // a pasta é a coleção: quem não lê a coleção não baixa o arquivo
   if (!pode(quem, c.split("/")[0], false)) return semPermissao();
-  let bytes: Uint8Array;
+  let arquivo: Awaited<ReturnType<typeof abrirArquivo>>;
   try {
-    bytes = await lerArquivo(c);
+    arquivo = await abrirArquivo(c);
   } catch {
     return recusa(404, "Arquivo não encontrado");
   }
-  const t = tipoReal(bytes);
-  return new Response(bytes as unknown as BodyInit, {
+  const t = tipoReal(arquivo.comeco);
+  return new Response(arquivo.corpo, {
     headers: {
       "Content-Type": t ? MIME[t] : "application/octet-stream",
       "Content-Disposition": `attachment; filename="${c.split("/").pop()}"`,

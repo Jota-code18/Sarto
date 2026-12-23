@@ -2,7 +2,7 @@
 import { createStore, del, get, keys, set } from "idb-keyval";
 import { arquivosDe } from "./anexos";
 import { novoId } from "./formato";
-import { MIME, recusa, type Tipo, tipoReal } from "./tipoArquivo";
+import { COMECO, LIMITE_ARQUIVO, LIMITE_MB, LIMITE_POR_PEDIDO, MIME, recusa, type Tipo, tipoReal } from "./tipoArquivo";
 import type { Anexos } from "./tipos";
 
 /**
@@ -13,27 +13,55 @@ const loja = () => createStore("sarto-arquivos", "arquivos");
 const NUVEM = "nuvem:";
 const PASTAS = ["cert", "foto", "modelo", "doc", "contrato", "venda", "captdoc", "conta", "documento", "reserva", "despejo"];
 
-/** O que a Vercel aceita por pedido, com folga para o resto do formulário */
-const LIMITE_NUVEM = 4 * 1024 * 1024;
+const GRANDE = `Arquivo acima de ${LIMITE_MB} MB. Reduza o PDF ou mande uma foto menor e tente de novo.`;
+const NAO_GUARDOU = "Não consegui guardar o arquivo. Tente de novo.";
+const cabeca = async (b: Blob) => new Uint8Array(await b.slice(0, COMECO).arrayBuffer());
 
 /** Sobe para o banco. Devolve null quando o banco está desligado; erro de verdade vira exceção. */
 async function enviar(b: Blob, prefixo: string) {
   if (!PASTAS.includes(prefixo)) return null;
-  if (b.size > LIMITE_NUVEM) throw new Error("Arquivo acima de 4 MB. Reduza o PDF ou mande uma foto menor e tente de novo.");
+  if (b.size > LIMITE_ARQUIVO) throw new Error(GRANDE);
+  if (b.size > LIMITE_POR_PEDIDO) return enviarDireto(b, prefixo);
   const form = new FormData();
   form.set("arquivo", b);
   form.set("pasta", prefixo);
   const r = await fetch("/api/arquivos", { method: "POST", body: form });
   if (r.status === 503 || r.status === 404) return null;
   const j = (await r.json().catch(() => ({}))) as { chave?: string; erro?: string };
-  if (r.status === 413) throw new Error("Arquivo acima de 4 MB. Reduza o PDF ou mande uma foto menor e tente de novo.");
-  if (!r.ok || !j.chave) throw new Error(j.erro ?? "Não consegui guardar o arquivo. Tente de novo.");
+  if (r.status === 413) throw new Error(GRANDE);
+  if (!r.ok || !j.chave) throw new Error(j.erro ?? NAO_GUARDOU);
   return j.chave;
 }
 
-/** Foto do celular passa de 4 MB fácil: chega reduzida. PDF e .docx vão como estão. */
+/**
+ * Arquivo que não cabe num pedido à Vercel: pede o endereço, manda direto ao bucket e o servidor confere o
+ * que chegou. A chave só vale depois da conferência; se algo falhar no meio, o que subiu é apagado.
+ */
+async function enviarDireto(b: Blob, pasta: string) {
+  const tipo = tipoReal(await cabeca(b));
+  if (!tipo) throw new Error("O conteúdo não é PDF, imagem nem .docx");
+  const pedir = (method: string, corpo: object) => fetch("/api/arquivos/direto", { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) });
+  const lerResposta = async (r: Response) => (await r.json().catch(() => ({}))) as { chave?: string; envio?: string; erro?: string };
+  const p = await pedir("POST", { pasta, tipo, tamanho: b.size });
+  if (p.status === 503 || p.status === 404) return null;
+  const { chave, envio, erro } = await lerResposta(p);
+  if (!p.ok || !chave || !envio) throw new Error(erro ?? NAO_GUARDOU);
+  try {
+    const subiu = await fetch(envio, { method: "PUT", headers: { "Content-Type": MIME[tipo] }, body: b });
+    if (!subiu.ok) throw new Error(subiu.status === 413 ? GRANDE : NAO_GUARDOU);
+    const conferido = await pedir("PATCH", { chave });
+    if (!conferido.ok) throw new Error((await lerResposta(conferido)).erro ?? NAO_GUARDOU);
+  } catch (e) {
+    void apagar(chave).catch(() => undefined);
+    // queda de internet chega como TypeError, em inglês
+    throw e instanceof TypeError ? new Error(NAO_GUARDOU) : e;
+  }
+  return chave;
+}
+
+/** Foto do celular passa de 4 MB fácil: chega reduzida, que sobe rápido e abre rápido. PDF e .docx vão como estão. */
 async function caber(b: Blob): Promise<Blob> {
-  if (b.size <= LIMITE_NUVEM || !/^image\/(jpeg|png|webp)$/.test(b.type)) return b;
+  if (b.size <= LIMITE_POR_PEDIDO || !/^image\/(jpeg|png|webp)$/.test(b.type)) return b;
   return reduzirFoto(b).catch(() => b);
 }
 
@@ -94,13 +122,11 @@ export async function subirArquivosLocais(): Promise<Map<string, string>> {
       troca.set(k, nova);
       await del(k, loja());
     } catch {
-      // acima de 4 MB ou fora do tipo: continua só neste navegador
+      // acima do limite ou fora do tipo: continua só neste navegador
     }
   }
   return troca;
 }
-
-const cabeca = async (b: Blob) => new Uint8Array(await b.slice(0, 4096).arrayBuffer());
 
 /** Recusa o que não é do tipo esperado pelo conteúdo: devolve o motivo ou null */
 export async function conferir(b: Blob, aceitos: Tipo[]) {
