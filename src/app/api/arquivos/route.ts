@@ -22,9 +22,11 @@ const PASTAS: Record<string, string> = {
   documento: "documentos",
   // documentos do cliente e comprovante da reserva num lançamento
   reserva: "reservas",
+  // comprovante de envio da notificação e acordo assinado de um caso de despejo
+  despejo: "despejos",
 };
 const EXT: Record<Tipo, string> = { pdf: "pdf", jpeg: "jpg", png: "png", webp: "webp", gif: "gif", heic: "heic", docx: "docx" };
-const CHAVE = /^nuvem:(dossies|captacoes|modelos|fichas|contratos|vendas|contasPagar|documentos|reservas)\/[a-z0-9]{6,14}\.(pdf|jpg|png|webp|gif|heic|docx)$/;
+const CHAVE = /^nuvem:(dossies|captacoes|modelos|fichas|contratos|vendas|contasPagar|documentos|reservas|despejos)\/[a-z0-9]{6,14}\.(pdf|jpg|png|webp|gif|heic|docx)$/;
 const recusa = (status: number, erro: string) => Response.json({ erro }, { status });
 const caminho = (k: string | null) => (k && CHAVE.test(k) ? k.slice("nuvem:".length) : null);
 

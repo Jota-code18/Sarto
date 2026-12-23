@@ -105,7 +105,7 @@ describe("do banco para o painel", () => {
 
   it("na primeira conexão não sobe o que o perfil não grava (os modelos do jurídico travavam a fila do administrativo)", () => {
     const local = { modelos: [{ id: "m1" }] as never, contasPagar: [{ id: "k1" }] as never };
-    const administrativo = (c: string) => c !== "modelos";
+    const administrativo = (o: Op) => o.colecao !== "modelos";
     expect(soNoNavegador(local, {}, administrativo)).toEqual([salvar("contasPagar", "k1")]);
   });
 
@@ -118,7 +118,7 @@ describe("do banco para o painel", () => {
 
   it("separa o permitido do recusado, sem perder nenhum", () => {
     const ops = [salvar("modelos", "m1"), salvar("contasPagar", "k1"), { colecao: "lancamentos", op: "remover", id: "l1" } as Op];
-    const r = separarPermitidas(ops, (c) => c !== "modelos");
+    const r = separarPermitidas(ops, (o) => o.colecao !== "modelos");
     expect(r.vao.map((o) => o.id)).toEqual(["k1", "l1"]);
     expect(r.recusadas.map((o) => o.id)).toEqual(["m1"]);
   });

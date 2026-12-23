@@ -2,11 +2,12 @@
 import { Mail } from "lucide-react";
 import { useState } from "react";
 import { brHora } from "@/lib/datas";
+import { emDespejo } from "@/lib/despejo";
 import { nomePasso, PASSOS, SITUACAO_EMAIL } from "@/lib/emails";
 import { useSarto } from "@/lib/store";
 import type { Contrato, EmailEnviado } from "@/lib/tipos";
 import { type LigacaoEmail, mandarEmails, useLigacao } from "./ligacoes";
-import { Botao, Selo } from "./ui";
+import { Botao, Nota, Selo } from "./ui";
 
 const maisNovos = (l: EmailEnviado[]) => [...l].sort((a, b) => b.em.localeCompare(a.em));
 
@@ -101,6 +102,7 @@ export function EscolhaPassos({ passos, onMuda, legenda }: { passos: number[]; o
 /** Os avisos de vencimento deste contrato: os de Configurações, outros dias ou nenhum */
 export function ReguaDoContrato({ k, onMuda }: { k: Contrato; onMuda: (regua: number[] | undefined) => void }) {
   const padrao = useSarto((s) => s.regras.emailPassos);
+  const pausada = useSarto((s) => emDespejo(k.id, s.dados.despejos));
   const modo = k.regua === undefined ? "padrao" : k.regua.length ? "proprios" : "nenhum";
   return (
     <div className="space-y-3">
@@ -123,6 +125,7 @@ export function ReguaDoContrato({ k, onMuda }: { k: Contrato; onMuda: (regua: nu
         )}
       </div>
       {modo === "proprios" && <EscolhaPassos legenda="Mandar aviso" passos={k.regua ?? []} onMuda={onMuda} />}
+      {pausada && modo !== "nenhum" && <Nota tom="alerta">Pausados: há um caso de despejo aberto neste contrato. Voltam quando o caso for encerrado.</Nota>}
     </div>
   );
 }

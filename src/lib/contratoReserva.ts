@@ -2,7 +2,7 @@ import type { Assinante } from "./assinaturas";
 import { br, type Dia, maisDias, porExtenso } from "./datas";
 import { comDesconto, pctTexto } from "./descontos";
 import { arred, brl, mascaraDoc, mascaraTel, num, soDigitos, valorExtenso } from "./formato";
-import { camposDe, preencher } from "./juridico";
+import { camposDe, camposMudados, comCamposNovos, comDatas, preencher } from "./juridico";
 import { situacaoReserva, valorDeTabela, valorFinal, valoresDaTabela } from "./reservas";
 import type { Anexo, Assinatura, DescontoReserva, Empreendimento, Minuta, Modelo, PapelAssinante, ReservaLancamento, Signatario } from "./tipos";
 
@@ -242,36 +242,17 @@ export function novaMinutaDaReserva(r: ReservaLancamento, e: Empreendimento, mod
 }
 
 /** Os campos usados no contrato que a ficha, a tabela ou o cadastro mudaram depois que ele foi gerado */
-export function mudouDepois(m: Minuta, r: ReservaLancamento, e: Empreendimento, modelo: Modelo | undefined, hoje: Dia): string[] {
-  const agora = camposDaReserva(r, e, hoje);
-  const usados = modelo ? camposDe(modelo.corpo) : Object.keys(agora);
-  return usados.filter((k) => k in agora && !DATAS.includes(k) && (m.base?.[k] ?? "") !== agora[k]);
-}
+export const mudouDepois = (m: Minuta, r: ReservaLancamento, e: Empreendimento, modelo: Modelo | undefined, hoje: Dia): string[] =>
+  camposMudados(m, camposDaReserva(r, e, hoje), modelo, DATAS);
 
-/**
- * Leva para a minuta o que mudou na ficha e deixa o resto como a pessoa escreveu. Volta para rascunho:
- * o que a Gabi revisou não vale para o texto novo.
- */
-export function atualizarMinuta(m: Minuta, r: ReservaLancamento, e: Empreendimento, hoje: Dia): Minuta {
-  const base = camposDaReserva(r, e, hoje);
-  const campos = { ...m.campos };
-  for (const [k, v] of Object.entries(base)) {
-    const daFicha = campos[k] === m.base?.[k];
-    if (DATAS.includes(k) ? daFicha : (m.base?.[k] ?? "") !== v || !campos[k]) campos[k] = v;
-  }
-  return { ...m, titulo: `Contrato de reserva: unidade ${r.unidade}, ${e.nome}`, base, campos, texto: "", status: "rascunho", revisao: undefined };
-}
+/** O contrato com o que mudou na ficha, de volta a rascunho */
+export const atualizarMinuta = (m: Minuta, r: ReservaLancamento, e: Empreendimento, hoje: Dia): Minuta => ({
+  ...comCamposNovos(m, camposDaReserva(r, e, hoje), DATAS),
+  titulo: `Contrato de reserva: unidade ${r.unidade}, ${e.nome}`,
+});
 
-/** Na liberação, as datas passam a ser as do dia: entre gerar e liberar podem passar dias. Data escrita à mão fica */
-export function datasDaLiberacao(m: Minuta, hoje: Dia): Pick<Minuta, "base" | "campos"> {
-  const base = { ...m.base };
-  const campos = { ...m.campos };
-  for (const [k, v] of Object.entries(datasDe(hoje))) {
-    if (campos[k] === base[k]) campos[k] = v;
-    base[k] = v;
-  }
-  return { base, campos };
-}
+/** As datas do contrato no dia da liberação */
+export const datasDaLiberacao = (m: Minuta, hoje: Dia) => comDatas(m, datasDe(hoje));
 /** O contrato diz um vencimento que já passou. Texto escrito à mão não dá para conferir: vale o que a Gabi revisou */
 export function vencimentoPassou(m: Minuta, modelo: Modelo | undefined, hoje: Dia): boolean {
   const d = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(m.campos.reserva_vencimento ?? "");

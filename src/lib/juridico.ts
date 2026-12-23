@@ -211,7 +211,7 @@ const igual = (a: object = {}, b: object = {}) => {
   return [...new Set([...Object.keys(x), ...Object.keys(y)])].every((k) => x[k] === y[k]);
 };
 /** Título, notas e prazo podem mudar depois da revisão; isto não */
-const REVISADO = ["texto", "modeloId", "vendaId", "contratoId", "reservaId"] as const;
+const REVISADO = ["texto", "modeloId", "vendaId", "contratoId", "reservaId", "despejoId", "despejoDoc"] as const;
 
 /**
  * Só quem revisa libera uma minuta. Quem não revisa pode regravar a que já está liberada, desde que nada
@@ -221,6 +221,36 @@ export function liberaSemRevisao(nova: Minuta, guardada: Minuta | undefined): bo
   if (nova.status !== "liberada") return false;
   if (guardada?.status !== "liberada") return true;
   return REVISADO.some((k) => nova[k] !== guardada[k]) || !igual(nova.campos, guardada.campos) || !igual(nova.base, guardada.base) || !igual(nova.revisao, guardada.revisao);
+}
+
+/* Texto que sai de uma ficha (reserva, caso de despejo): "base" guarda o que ela preencheu */
+
+/** Os campos usados no texto que a origem mudou depois que ele foi gerado. As datas do dia não contam */
+export function camposMudados(m: Pick<Minuta, "base">, agora: Record<string, string>, modelo: Modelo | undefined, datas: readonly string[]): string[] {
+  const usados = modelo ? camposDe(modelo.corpo) : Object.keys(agora);
+  return usados.filter((k) => k in agora && !datas.includes(k) && (m.base?.[k] ?? "") !== agora[k]);
+}
+/**
+ * Leva para a minuta o que mudou na origem e deixa o resto como a pessoa escreveu. Volta para rascunho:
+ * o que a Gabi revisou não vale para o texto novo.
+ */
+export function comCamposNovos(m: Minuta, base: Record<string, string>, datas: readonly string[]): Minuta {
+  const campos = { ...m.campos };
+  for (const [k, v] of Object.entries(base)) {
+    const daOrigem = campos[k] === m.base?.[k];
+    if (datas.includes(k) ? daOrigem : (m.base?.[k] ?? "") !== v || !campos[k]) campos[k] = v;
+  }
+  return { ...m, base, campos, texto: "", status: "rascunho", revisao: undefined };
+}
+/** Na liberação, as datas passam a ser as do dia: entre gerar e liberar podem passar dias. Data escrita à mão fica */
+export function comDatas(m: Pick<Minuta, "base" | "campos">, datas: Record<string, string>): Pick<Minuta, "base" | "campos"> {
+  const base = { ...m.base };
+  const campos = { ...m.campos };
+  for (const [k, v] of Object.entries(datas)) {
+    if (campos[k] === base[k]) campos[k] = v;
+    base[k] = v;
+  }
+  return { base, campos };
 }
 
 export const camposVazios = (corpo: string, campos: Record<string, string>) => camposDe(corpo).filter((k) => !campos[k]?.trim());
@@ -305,7 +335,25 @@ const NOME_CAMPO: Record<string, string> = {
   saldo_preco: "Saldo do preço",
   saldo_preco_extenso: "Saldo do preço por extenso",
   condicoes_pagamento: "Condições de pagamento",
+  inquilino_identificacao: "Inquilino",
+  contrato_inicio: "Início do contrato",
+  divida_total: "Dívida",
+  divida_total_extenso: "Dívida por extenso",
+  divida_ate: "Dívida calculada até",
+  divida_detalhe: "Detalhe da dívida",
+  prazo_pagamento: "Prazo para pagar",
+  acordo_credores: "Locadores, com CPF ou CNPJ",
+  acordo_devedor: "Locatário, com CPF ou CNPJ",
+  acordo_total: "Total do acordo",
+  acordo_total_extenso: "Total do acordo por extenso",
+  acordo_diferenca: "Diferença para a dívida",
+  acordo_parcelas: "Parcelas do acordo",
+  acordo_acao: "Situação da ação",
+  acordo_fiador: "Fiador",
+  acordo_assinaturas: "Linhas de assinatura",
 };
+/** "Estado civil" vira "estado civil" no meio da frase; siglas como RG ficam como estão */
+export const nomesEmLista = (l: string[]) => l.map((x) => (/^.[\p{Ll}-]/u.test(x) ? x[0].toLowerCase() + x.slice(1) : x)).join(", ");
 export const nomeCampo = (k: string) => NOME_CAMPO[k] ?? k.replace(/_/g, " ");
 
 export function camposDaVenda(v: Venda): Record<string, string> {

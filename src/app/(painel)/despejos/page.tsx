@@ -93,13 +93,14 @@ export default function Despejos() {
             Para notificar
           </h2>
           <ul className="divide-y divide-linha rounded-[var(--radius-cartao)] border border-linha bg-giz">
-            {notificar.map(({ k, dias, desde, total, caso }) => (
+            {notificar.map(({ k, dias, desde, total, caso, enviada }) => (
               <li key={k.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3">
                 <div className="min-w-0">
                   <p className="font-medium">{k.inquilino.nome || "Inquilino sem nome"}</p>
                   <p className="text-[13px] text-cinza">
                     {k.imovel}. <span className="text-erro">{dias} dias de atraso</span>, desde {br(desde)}: {brl(total)}
                   </p>
+                  {enviada && <p className="text-[13px] text-alerta">Notificação enviada em {br(enviada)}, sem confirmação de recebimento</p>}
                 </div>
                 <Botao pequeno onClick={() => (caso ? setEd(caso) : abrir(k.id))} aria-label={`${caso ? "Ver" : "Abrir"} caso de ${k.inquilino.nome || k.imovel}`}>
                   {caso ? "Ver caso" : "Abrir caso"}

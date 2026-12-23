@@ -1,10 +1,11 @@
 import { emailsDe } from "./contatos";
 import { br, brCompLongo, type Dia, diasEntre, hoje } from "./datas";
+import { emDespejo } from "./despejo";
 import { donosDe, partesDoRepasse, PRINCIPAL } from "./donos";
 import { linhasDoExtrato } from "./fatura";
 import { brl, idFixo } from "./formato";
 import { acrescimos, intermediacao, situacao, totalCobranca } from "./locacao";
-import type { Boleto, Cobranca, Contrato, EmailEnviado, Regras, Repasse, SituacaoEmail } from "./tipos";
+import type { Boleto, Cobranca, Contrato, Despejo, EmailEnviado, Regras, Repasse, SituacaoEmail } from "./tipos";
 
 /** E-mails automáticos do aluguel: quando saem, para quem e o texto. Quem envia é src/lib/correio.ts, no servidor. */
 export const PASSOS = [10, 5, 1, 0, -1, -3];
@@ -34,13 +35,20 @@ export interface AvisoDoDia {
 }
 /**
  * Os avisos que saem hoje: fatura em aberto, no passo exato da régua e ainda não mandado. Dia que passou não
- * volta: avisar "vence em 5 dias" faltando 3 confunde mais do que ajuda.
+ * volta: avisar "vence em 5 dias" faltando 3 confunde mais do que ajuda. Contrato com caso de despejo aberto não recebe.
  */
-export function avisosDoDia(contratos: Contrato[], cobrancas: Cobranca[], emails: Pick<EmailEnviado, "id">[], r: Pick<Regras, "emailPassos">, ref: Dia = hoje()): AvisoDoDia[] {
+export function avisosDoDia(
+  contratos: Contrato[],
+  cobrancas: Cobranca[],
+  emails: Pick<EmailEnviado, "id">[],
+  r: Pick<Regras, "emailPassos">,
+  ref: Dia = hoje(),
+  despejos: readonly Pick<Despejo, "contratoId" | "fim">[] = [],
+): AvisoDoDia[] {
   const mandados = new Set(emails.map((e) => e.id));
   return cobrancas.flatMap((cobranca) => {
     const contrato = contratos.find((k) => k.id === cobranca.contratoId);
-    if (!contrato || contrato.status === "encerrado" || intermediacao(contrato) || cobranca.pagoEm || totalCobranca(cobranca) <= 0) return [];
+    if (!contrato || contrato.status === "encerrado" || intermediacao(contrato) || cobranca.pagoEm || totalCobranca(cobranca) <= 0 || emDespejo(contrato.id, despejos)) return [];
     const passo = diasEntre(ref, cobranca.vencimento);
     if (!reguaDe(contrato, r).includes(passo) || mandados.has(idDoAviso(cobranca.id, passo)) || !emailsDe(contrato.inquilino).length) return [];
     return [{ contrato, cobranca, passo }];

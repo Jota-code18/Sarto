@@ -10,6 +10,7 @@ import {
   faltaNoAssinante,
   statusDoEnvelope,
   validarEnvio,
+  validarEnvioAcordo,
   validarEnvioReserva,
 } from "./assinaturas";
 import { ITENS_VISTORIA_ASSINADA } from "./contratacao";
@@ -78,8 +79,16 @@ describe("validarEnvioReserva", () => {
     expect(validarEnvioReserva({ reservaId: "../x", assinantes: [cliente, rui] })).toEqual({ erro: "Pedido inválido" });
     expect(validarEnvioReserva(null)).toEqual({ erro: "Pedido inválido" });
   });
-  it("o pedido do card da locação não aceita o contrato de reserva", () => {
+  it("o acordo do despejo aceita só o caso e quem assina", () => {
+    const v = validarEnvioAcordo({ despejoId: "d-1", assinantes: [{ ...ana, admin: true }], arquivo: "nuvem:documentos/abc123def456.pdf", texto: "outro acordo" });
+    expect(v).toEqual({ despejoId: "d-1", assinantes: [ana] });
+    expect(validarEnvioAcordo({ despejoId: "../x", assinantes: [ana] })).toEqual({ erro: "Pedido inválido" });
+    expect(validarEnvioAcordo({ despejoId: "d-1", assinantes: [] })).toEqual({ erro: "Escolha pelo menos um assinante" });
+    expect(validarEnvioAcordo(null)).toEqual({ erro: "Pedido inválido" });
+  });
+  it("o pedido do card da locação não aceita o contrato de reserva nem o acordo", () => {
     expect(validarEnvio(pedido({ doc: "reserva" }))).toEqual({ erro: "Pedido inválido" });
+    expect(validarEnvio(pedido({ doc: "acordo" }))).toEqual({ erro: "Pedido inválido" });
   });
   it("Word e PDF sobem ao ClickSign com o tipo certo", () => {
     const uri = (nome: string) => corpoDocumento(nome, "QUJD").data.attributes.content_base64;
@@ -196,7 +205,11 @@ describe("permissão das assinaturas", () => {
     expect(posso({ perfil: "socios", acessos: [] }, "assinaturas", true)).toBe(false);
     expect(posso({ perfil: "marketing", acessos: [] }, "assinaturas", false)).toBe(false);
   });
-  it("o comercial lê os modelos para gerar o contrato de reserva, mas quem muda é o jurídico", () => {
+  it("comercial, locação e administrativo leem os modelos para gerar os textos, mas quem muda é o jurídico", () => {
+    for (const perfil of ["locacao", "administrativo"] as const) {
+      expect(posso({ perfil, acessos: [] }, "modelos", false)).toBe(true);
+      expect(posso({ perfil, acessos: [] }, "modelos", true)).toBe(false);
+    }
     expect(posso({ perfil: "comercial", acessos: [] }, "modelos", false)).toBe(true);
     expect(posso({ perfil: "comercial", acessos: [] }, "modelos", true)).toBe(false);
     expect(posso({ perfil: "juridico", acessos: [] }, "modelos", true)).toBe(true);

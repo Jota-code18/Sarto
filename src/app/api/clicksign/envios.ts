@@ -1,3 +1,4 @@
+import { comAcordoAssinado } from "@/lib/acordo";
 import { type DocDoCard, NOMES_DOC, TIPO_ASSINADO } from "@/lib/assinaturas";
 import { guardarArquivo, gravar, lerRegistros, registrarAtividades } from "@/lib/banco";
 import { baixarAssinado, statusNoClicksign } from "@/lib/clicksign";
@@ -5,7 +6,7 @@ import { agora } from "@/lib/datas";
 import { novoDocumento, type Partes } from "@/lib/documentos";
 import type { Op } from "@/lib/sincronia";
 import { tipoReal } from "@/lib/tipoArquivo";
-import type { Anexo, Assinatura, ContratacaoLocacao, Documento } from "@/lib/tipos";
+import type { Anexo, Assinatura, ContratacaoLocacao, Despejo, Documento } from "@/lib/tipos";
 
 /**
  * Envios ao ClickSign guardados no banco (coleção "assinaturas"). Só o servidor grava: a rota de
@@ -31,20 +32,22 @@ export async function enviosPendentes(contratacaoId?: string): Promise<Assinatur
   const doCard = contratacaoId && ID.test(contratacaoId) ? `&dados->>contratacaoId=eq.${encodeURIComponent(contratacaoId)}` : "";
   return (await lerRegistros(`&colecao=eq.assinaturas&dados->>status=eq.enviado${doCard}`)).map((r) => r.dados as Assinatura);
 }
-/** Todos os envios do contrato de uma reserva, para não mandar o mesmo contrato duas vezes */
-export async function enviosDaReserva(reservaId: string): Promise<Assinatura[]> {
-  if (!ID.test(reservaId)) return [];
-  return (await lerRegistros(`&colecao=eq.assinaturas&dados->>reservaId=eq.${encodeURIComponent(reservaId)}`)).map((r) => r.dados as Assinatura);
+/** O que uma reserva ou um caso de despejo tem numa coleção: as minutas dele, ou todos os envios, para não mandar o mesmo duas vezes */
+export async function lerDaOrigem<T>(colecao: "minutas" | "assinaturas", campo: "reservaId" | "despejoId", id: string): Promise<T[]> {
+  if (!ID.test(id)) return [];
+  return (await lerRegistros(`&colecao=eq.${colecao}&dados->>${campo}=eq.${encodeURIComponent(id)}`)).map((r) => r.dados as T);
 }
+export const enviosDaReserva = (id: string) => lerDaOrigem<Assinatura>("assinaturas", "reservaId", id);
+export const enviosDoDespejo = (id: string) => lerDaOrigem<Assinatura>("assinaturas", "despejoId", id);
 
-const areaDo = (a: Assinatura) => (a.reservaId ? "Lançamentos" : "Locação");
+const areaDo = (a: Assinatura) => (a.reservaId ? "Lançamentos" : a.despejoId ? "Jurídico" : "Locação");
 export async function guardarEnvio(a: Assinatura, quem: string, texto: string) {
   await gravar([{ colecao: "assinaturas", op: "salvar", id: a.id, dados: a as unknown as Record<string, unknown> }], quem);
   await registrarAtividades([{ area: areaDo(a), texto }], quem, "clicksign");
 }
 
 /** Baixa o PDF assinado para a pasta da coleção; null quando o que veio não é um PDF que caiba no painel */
-async function guardarPdf(a: Assinatura, pasta: "documentos" | "reservas"): Promise<string | null> {
+async function guardarPdf(a: Assinatura, pasta: "documentos" | "reservas" | "despejos"): Promise<string | null> {
   const bytes = await baixarAssinado(a.id, a.documentoId);
   if (bytes.length > PDF_MAX || tipoReal(bytes) !== "pdf") return null;
   // caminho fixo por envelope: dois avisos ao mesmo tempo não guardam o arquivo duas vezes
@@ -61,9 +64,9 @@ async function guardarPdf(a: Assinatura, pasta: "documentos" | "reservas"): Prom
   return `nuvem:${caminho}`;
 }
 
-/** O contrato de reserva assinado fica na pasta das reservas, que só o comercial e os sócios abrem */
-async function guardarContratoReserva(a: Assinatura, quando: string): Promise<Anexo | undefined> {
-  const chave = await guardarPdf(a, "reservas");
+/** O contrato de reserva e o acordo assinados ficam na pasta da coleção deles: quem não lê a reserva ou o caso não abre */
+async function guardarNaOrigem(a: Assinatura, pasta: "reservas" | "despejos", quando: string): Promise<Anexo | undefined> {
+  const chave = await guardarPdf(a, pasta);
   return chave ? { chave, nome: a.arquivo.nome.replace(/\.docx$/i, ".pdf"), em: quando, por: POR } : undefined;
 }
 
@@ -101,8 +104,13 @@ export async function conferirEnvios(envios: Assinatura[]): Promise<{ assinados:
       const ops: Op[] = [];
       let n: Assinatura = { ...a, status, concluido: { por: POR, em: quando } };
       if (status === "assinado") {
-        if (a.doc === "reserva") n = { ...n, assinado: await guardarContratoReserva(a, quando) };
-        else {
+        if (a.doc === "reserva") n = { ...n, assinado: await guardarNaOrigem(a, "reservas", quando) };
+        else if (a.doc === "acordo") {
+          n = { ...n, assinado: await guardarNaOrigem(a, "despejos", quando) };
+          const antes = await lerUm<Despejo>("despejos", a.despejoId ?? "");
+          const caso = antes && comAcordoAssinado(antes, [n]);
+          if (caso && caso !== antes) ops.push({ colecao: "despejos", op: "salvar", id: caso.id, dados: caso as unknown as Record<string, unknown> });
+        } else {
           const doc = await guardarAssinado({ ...a, doc: a.doc }, quando);
           if (doc) {
             ops.push(doc);
@@ -113,8 +121,9 @@ export async function conferirEnvios(envios: Assinatura[]): Promise<{ assinados:
       } else cancelados++;
       ops.push({ colecao: "assinaturas", op: "salvar", id: n.id, dados: n as unknown as Record<string, unknown> });
       await gravar(ops, POR);
-      const o = a.reservaId ? a.arquivo.nome.replace(/\.docx$/i, "") : NOMES_DOC[a.doc].toLowerCase();
-      const card = a.reservaId ? null : await lerCard(a.contratacaoId);
+      const doCard = !a.reservaId && !a.despejoId;
+      const o = doCard ? NOMES_DOC[a.doc].toLowerCase() : a.arquivo.nome.replace(/\.docx$/i, "");
+      const card = doCard ? await lerCard(a.contratacaoId) : null;
       const onde = card?.imovel ? ` de ${card.imovel}` : "";
       await registrarAtividades(
         [

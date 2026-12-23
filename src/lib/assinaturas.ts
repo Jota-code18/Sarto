@@ -38,9 +38,14 @@ const ROLE: Record<PapelAssinante, string> = {
   vistoriador: "sign",
   outro: "sign",
 };
-export const NOMES_DOC: Record<Assinatura["doc"], string> = { contrato: "Contrato de locação", vistoria: "Laudo de vistoria de entrada", reserva: "Contrato de reserva" };
-/** Os documentos do card da locação; o contrato de reserva tem envio próprio */
-export type DocDoCard = Exclude<Assinatura["doc"], "reserva">;
+export const NOMES_DOC: Record<Assinatura["doc"], string> = {
+  contrato: "Contrato de locação",
+  vistoria: "Laudo de vistoria de entrada",
+  reserva: "Contrato de reserva",
+  acordo: "Acordo de pagamento",
+};
+/** Os documentos do card da locação; o contrato de reserva e o acordo têm envio próprio */
+export type DocDoCard = Exclude<Assinatura["doc"], "reserva" | "acordo">;
 /** O tipo do PDF assinado no catálogo de documentos */
 export const TIPO_ASSINADO: Record<DocDoCard, string> = { contrato: "contrato_locacao", vistoria: "vistoria_entrada" };
 
@@ -110,6 +115,15 @@ export function validarEnvioReserva(x: unknown): { reservaId: string; assinantes
   return { reservaId, assinantes: quem.assinantes };
 }
 
+/** O pedido do acordo de um caso de despejo: como na reserva, o documento sai do texto liberado */
+export function validarEnvioAcordo(x: unknown): { despejoId: string; assinantes: Assinante[] } | { erro: string } {
+  const o = (x && typeof x === "object" ? x : {}) as Record<string, unknown>;
+  const despejoId = texto(o.despejoId, 60);
+  if (!ID.test(despejoId)) return { erro: "Pedido inválido" };
+  const quem = lerAssinantes(o.assinantes);
+  return "erro" in quem ? quem : { despejoId, assinantes: quem.assinantes };
+}
+
 function lerAssinantes(x: unknown): { assinantes: Assinante[] } | { erro: string } {
   const lista = Array.isArray(x) ? x : [];
   if (!lista.length) return { erro: "Escolha pelo menos um assinante" };
@@ -131,7 +145,7 @@ function lerAssinantes(x: unknown): { assinantes: Assinante[] } | { erro: string
 }
 
 /** Proprietário (ou o procurador dele), coproprietários, inquilino e fiador do card, prontos para conferir e completar na tela */
-export function assinantesDoCard(c: Pick<ContratacaoLocacao, "proprietario" | "coproprietarios" | "inquilino" | "ficha">): Assinante[] {
+export function assinantesDoCard(c: Pick<ContratacaoLocacao, "proprietario" | "coproprietarios" | "inquilino"> & { ficha?: { fiador?: Pessoa } }): Assinante[] {
   const de = (p: Pessoa | undefined, papel: PapelAssinante): Assinante[] =>
     p?.nome?.trim()
       ? [

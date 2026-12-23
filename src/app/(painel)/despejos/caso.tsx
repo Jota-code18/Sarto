@@ -1,11 +1,14 @@
 "use client";
 import { Check, Download, Plus, RotateCcw, Trash2, X } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { type Dispatch, type SetStateAction, useEffect, useRef, useState } from "react";
 import { usePosso } from "@/componentes/ficha";
 import { Formulario, type GrupoDef } from "@/componentes/formulario";
 import { useRascunho } from "@/componentes/rascunho";
-import { Abas, Botao, estiloBotao, Gaveta, Nota, Selo, Tabela, Vazio } from "@/componentes/ui";
+import { Abas, Botao, Confirmar, estiloBotao, Gaveta, Nota, Selo, Tabela, Vazio } from "@/componentes/ui";
+import { comAcordoAssinado, enviosDoCaso } from "@/lib/acordo";
+import { arquivosDe } from "@/lib/anexos";
+import { apagar } from "@/lib/arquivos";
 import { br, brComp, hoje, prazo } from "@/lib/datas";
 import {
   arrumarDespejo,
@@ -26,9 +29,11 @@ import { baixarArquivo, brl, csv, novoId, num } from "@/lib/formato";
 import { NOMES_GARANTIA, tipoGarantia } from "@/lib/locacao";
 import { acao, useSarto } from "@/lib/store";
 import { podeVer } from "@/lib/telas";
-import type { Contrato, Despejo } from "@/lib/tipos";
+import type { Anexo, Contrato, Despejo } from "@/lib/tipos";
+import { Acordo } from "./acordo";
+import { Notificacao } from "./notificacao";
 
-type AbaCaso = "prazos" | "divida" | "dados";
+type AbaCaso = "prazos" | "divida" | "notificacao" | "acordo" | "dados";
 const opcoes = (o: Record<string, string>) => Object.entries(o).map(([id, nome]) => ({ id, nome }));
 const porDivida = (v: Record<string, unknown>) => v.motivo === "falta_pagamento";
 const SEM_ACESSO: string[] = [];
@@ -108,6 +113,9 @@ const grupos = (contratos: { id: string; nome: string }[], saida: number): Grupo
     ],
   },
 ];
+
+/** Todos os arquivos guardados no caso: os comprovantes de envio e o acordo assinado fora do painel */
+const arquivosDoCaso = (d: Despejo) => [...(d.envios ?? []).map((e) => e.comprovante), d.acordo?.assinado].flatMap((a) => arquivosDe(a).map((x) => x.chave));
 
 /** Ao escolher como terminou, a data vem com hoje; "Em andamento" reabre o caso */
 const comFim = (d: Despejo): Despejo => {
@@ -344,7 +352,7 @@ function Prazos({ d, onMuda }: { d: Despejo; onMuda: (d: Despejo) => void }) {
   );
 }
 
-export function GavetaCaso({ ed, setEd }: { ed: Despejo | null; setEd: (d: Despejo | null) => void }) {
+export function GavetaCaso({ ed, setEd }: { ed: Despejo | null; setEd: Dispatch<SetStateAction<Despejo | null>> }) {
   const { dados } = useSarto();
   const { salvar, remover, avisar, registrar } = acao();
   const perfil = useSarto((s) => s.perfil);
@@ -353,6 +361,12 @@ export function GavetaCaso({ ed, setEd }: { ed: Despejo | null; setEd: (d: Despe
   const rascunho = useRascunho("despejo", ed, setEd, dados.despejos);
   const salvo = ed ? dados.despejos.find((x) => x.id === ed.id) : undefined;
   const [aba, setAba] = useState<AbaCaso>("dados");
+  const [apaga, setApaga] = useState(false);
+  // o envio de um arquivo demora: ele entra no caso como está na hora em que termina
+  const vivo = useRef(ed);
+  useEffect(() => {
+    vivo.current = ed;
+  }, [ed]);
   const id = ed?.id;
   // caso novo começa pelos dados; o que já existe, pelos prazos
   // biome-ignore lint/correctness/useExhaustiveDependencies: só ao abrir outro caso; salvar não troca a aba
@@ -370,15 +384,67 @@ export function GavetaCaso({ ed, setEd }: { ed: Despejo | null; setEd: (d: Despe
   const lim = ed && k && !ed.ajuizadaEm && !ed.fim ? liminar(ed.motivo, k) : null;
   const garantia = k && tipoGarantia(k);
 
-  const gravar = () => {
-    if (!ed) return;
-    const d = arrumarDespejo(ed);
+  /** Grava o caso e deixa a gaveta aberta: gerar um texto e mandar para assinatura usam o que está salvo */
+  const guardar = (x: Despejo): Despejo => {
+    // o acordo pode ter sido assinado com a gaveta aberta: a data dele não se perde ao salvar
+    const d = comAcordoAssinado(arrumarDespejo(x), dados.assinaturas);
     const [era, ficou] = [salvo && etapaDe(salvo), etapaDe(d)];
     salvar("despejos", d);
     if (era !== ficou) registrar("Jurídico", `${era ? "mudou o" : "abriu"} caso de despejo (${k?.imovel ?? ""})${era ? `: ${ETAPAS_DESPEJO[ficou]}` : ""}`);
+    return d;
+  };
+  const guardarAberto = (x: Despejo) => {
+    const d = guardar(x);
+    setEd(d);
+    return d;
+  };
+  const gravar = () => {
+    if (!ed) return;
+    guardar(ed);
     avisar("Caso salvo");
     setEd(null);
   };
+  /** Anexar ou tirar um arquivo já grava o caso, mesmo o novo: o arquivo sobe na hora, e não pode ficar guardado sem dono */
+  const anexar = (alvo: string) => (f: (d: Despejo) => Despejo, anexo: Anexo | undefined) => {
+    const aberto = vivo.current?.id === alvo ? vivo.current : null;
+    const gravado = acao().dados.despejos.find((x) => x.id === alvo);
+    const base = aberto ?? gravado;
+    const novo = base && f(base);
+    const dele = novo ? arquivosDoCaso(novo) : [];
+    // fechou sem salvar com o arquivo ainda a caminho: não há mais onde pôr, então ele não fica
+    const soltos = arquivosDe(anexo).filter((x) => !dele.includes(x.chave));
+    for (const x of soltos) void apagar(x.chave).catch(() => undefined);
+    if (soltos.length) avisar("O caso foi fechado antes de o arquivo terminar de subir. Anexe de novo.", "erro");
+    if (!novo || soltos.length) return;
+    if (aberto) setEd(novo);
+    salvar("despejos", arrumarDespejo(novo));
+    if (!gravado) registrar("Jurídico", `abriu caso de despejo (${k?.imovel ?? ""})`);
+  };
+  // o que foi para o ClickSign não some do painel: o caso é encerrado, não apagado
+  const noClicksign = salvo ? enviosDoCaso(salvo, dados.assinaturas).length > 0 : false;
+  const textos = salvo ? dados.minutas.filter((m) => m.despejoId === salvo.id) : [];
+  const arquivos = salvo ? arquivosDoCaso(salvo) : [];
+  const apagarCaso = () => {
+    if (!salvo) return;
+    for (const c of arquivos) void apagar(c).catch(() => undefined);
+    for (const m of textos) remover("minutas", m.id);
+    remover("despejos", salvo.id);
+    registrar("Jurídico", `apagou caso de despejo (${k?.imovel ?? ""})`);
+    // com arquivo apagado não há como desfazer: por isso a pergunta antes
+    avisar(
+      "Caso apagado",
+      "ok",
+      arquivos.length
+        ? undefined
+        : () => {
+            salvar("despejos", salvo);
+            for (const m of textos) salvar("minutas", m);
+          },
+    );
+    setApaga(false);
+    setEd(null);
+  };
+  const fontes = ed && k ? { d: ed, k, cobrancas: dados.cobrancas, contas: dados.contasInquilino } : null;
 
   return (
     <Gaveta
@@ -390,17 +456,8 @@ export function GavetaCaso({ ed, setEd }: { ed: Despejo | null; setEd: (d: Despe
       rodape={
         ed && (
           <>
-            {salvo && grava && (
-              <Botao
-                tom="texto"
-                icone={Trash2}
-                onClick={() => {
-                  remover("despejos", salvo.id);
-                  registrar("Jurídico", `apagou caso de despejo (${k?.imovel ?? ""})`);
-                  avisar("Caso apagado", "ok", () => salvar("despejos", salvo));
-                  setEd(null);
-                }}
-              >
+            {salvo && grava && !noClicksign && (
+              <Botao tom="texto" icone={Trash2} onClick={() => (arquivos.length ? setApaga(true) : apagarCaso())}>
                 Apagar caso
               </Botao>
             )}
@@ -440,12 +497,17 @@ export function GavetaCaso({ ed, setEd }: { ed: Despejo | null; setEd: (d: Despe
             itens={[
               { id: "prazos", nome: "Prazos" },
               { id: "divida", nome: "Dívida" },
+              { id: "notificacao", nome: "Notificação" },
+              { id: "acordo", nome: "Acordo" },
               { id: "dados", nome: "Dados" },
             ]}
           />
           {aba === "prazos" && <Prazos d={ed} onMuda={setEd} />}
           {aba === "divida" &&
             (k && debito ? <Divida d={ed} k={k} debito={debito} salvo={!!salvo} onMuda={setEd} /> : <Vazio>Escolha o contrato em Dados para ver a dívida.</Vazio>)}
+          {(aba === "notificacao" || aba === "acordo") && !fontes && <Vazio>Escolha o contrato em Dados primeiro.</Vazio>}
+          {aba === "notificacao" && fontes && <Notificacao x={fontes} divida={debito?.total ?? 0} guardar={() => guardarAberto(ed)} onMuda={setEd} onAnexo={anexar(ed.id)} />}
+          {aba === "acordo" && fontes && <Acordo x={fontes} guardar={() => guardarAberto(ed)} onMuda={setEd} onAnexo={anexar(ed.id)} />}
           {aba === "dados" && (
             <>
               {lim && (
@@ -456,6 +518,14 @@ export function GavetaCaso({ ed, setEd }: { ed: Despejo | null; setEd: (d: Despe
               <Formulario grupos={grupos(contratos, diasParaSair({ ...ed, diasSaida: "" }))} valor={ed} onMuda={(v) => setEd(comFim(v))} />
             </>
           )}
+          <Confirmar
+            aberta={apaga}
+            titulo="Apagar este caso?"
+            texto={`${arquivos.length === 1 ? "O arquivo anexado também é apagado" : `Os ${arquivos.length} arquivos anexados também são apagados`}, e não dá para desfazer.`}
+            sim="Apagar caso"
+            onSim={apagarCaso}
+            onNao={() => setApaga(false)}
+          />
         </div>
       )}
     </Gaveta>

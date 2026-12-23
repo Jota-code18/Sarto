@@ -3,12 +3,26 @@ import { Plus, X } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { type Assinante, assinantesDoCard, type DocDoCard, faltaNoAssinante, NOMES_DOC, NOMES_PAPEL } from "@/lib/assinaturas";
 import { AGUARDA_MINUTA } from "@/lib/contratacao";
+import type { SituacaoContrato } from "@/lib/contratoReserva";
 import { brHora } from "@/lib/datas";
 import { novoDocumento } from "@/lib/documentos";
 import { novoId } from "@/lib/formato";
 import { acao, enviar, useSarto } from "@/lib/store";
 import type { Assinatura, ContratacaoLocacao, PapelAssinante } from "@/lib/tipos";
-import { Anexar, Botao, Nota, Selo } from "./ui";
+import { Anexar, Botao, Nota, Selo, type Tom } from "./ui";
+
+/** A cor de cada situação de um texto que passa pela Gabi e vai para assinatura */
+export const TOM_CONTRATO: Record<SituacaoContrato, Tom> = {
+  sem: "neutro",
+  anexado: "ok",
+  rascunho: "neutro",
+  em_revisao: "alerta",
+  ajustar: "erro",
+  liberada: "ok",
+  enviado: "alerta",
+  assinado: "ok",
+  cancelado: "erro",
+};
 
 type Config = { ligado: boolean; webhook: boolean };
 let config: Promise<Config> | null = null;

@@ -725,8 +725,10 @@ export interface Assinatura {
   contratacaoId: string;
   /** a reserva do lançamento, no contrato de reserva */
   reservaId?: string;
-  doc: "contrato" | "vistoria" | "reserva";
-  /** o PDF enviado, do bucket do painel; o contrato de reserva é montado na hora do envio e não tem chave */
+  /** o caso de despejo, no acordo */
+  despejoId?: string;
+  doc: "contrato" | "vistoria" | "reserva" | "acordo";
+  /** o PDF enviado, do bucket do painel; o contrato de reserva e o acordo são montados na hora do envio e não têm chave */
   arquivo: { chave: string; nome: string };
   assinantes: { nome: string; papel: PapelAssinante; canal: CanalAssinatura }[];
   status: "enviado" | "assinado" | "cancelado";
@@ -734,7 +736,7 @@ export interface Assinatura {
   concluido?: Feito;
   /** o PDF assinado, guardado em documentos */
   documentoAssinado?: string;
-  /** o PDF assinado do contrato de reserva, na pasta das reservas */
+  /** o PDF assinado do contrato de reserva ou do acordo, na pasta da coleção dele */
   assinado?: Anexo;
   /** o pedido saiu, mas o aviso aos assinantes não: reenviar pelo ClickSign */
   semAviso?: boolean;
@@ -1057,6 +1059,40 @@ export interface Dossie {
 
 export type MotivoDespejo = "falta_pagamento" | "fim_prazo" | "garantia" | "infracao" | "outro";
 export type DesfechoDespejo = "pagou" | "quitou_juizo" | "acordo" | "desocupou" | "desistiu";
+export type MeioNotificacao = "ar" | "cartorio" | "email" | "whatsapp" | "maos";
+/** Uma vez que a notificação foi mandada, com a prova */
+export interface EnvioNotificacao {
+  id: string;
+  meio: MeioNotificacao;
+  em: Dia;
+  /** a prova de que chegou: o dia do AR, da certidão do cartório, da resposta do inquilino */
+  recebidaEm?: Dia;
+  /** código de rastreio, número no cartório, quem recebeu */
+  obs: string;
+  comprovante?: Anexo;
+}
+export interface ParcelaAcordo {
+  id: string;
+  em: Dia;
+  valor: number;
+  /** baixa feita à mão */
+  pago?: { em: Dia; por: string };
+}
+/** O parcelamento da dívida do caso; regras em src/lib/acordo.ts */
+export interface AcordoDespejo {
+  /** o dia até quando a dívida foi calculada */
+  calculadoEm: Dia;
+  /** honorários e custas que entraram no acordo */
+  extras: number;
+  /** o que foi combinado; as parcelas saem daqui e podem ser acertadas uma a uma */
+  plano: { valor: number; entrada: number; entradaEm: Dia; vezes: number; primeiraEm: Dia };
+  parcelas: ParcelaAcordo[];
+  /** o proprietário concordou com estas parcelas; mudou o combinado, pede de novo */
+  dono?: Feito;
+  donoComo?: string;
+  /** assinado fora do painel */
+  assinado?: Anexo;
+}
 /** Um caso de despejo de um contrato. A etapa e os prazos da lei saem das datas (src/lib/despejo.ts). */
 export interface Despejo {
   id: string;
@@ -1068,6 +1104,10 @@ export interface Despejo {
   /** até quando a notificação deu para responder ou pagar */
   respostaAte?: Dia;
   acordoEm?: Dia;
+  /** dias que a notificação dá para pagar; vazio, vale o padrão */
+  prazoDias?: number;
+  envios?: EnvioNotificacao[];
+  acordo?: AcordoDespejo;
   /** número do processo no padrão do CNJ */
   processo?: string;
   vara?: string;
@@ -1096,6 +1136,8 @@ export interface Despejo {
   obs: string;
 }
 
+/** Os textos de um caso de despejo que passam pela Gabi */
+export type TextoDespejo = "notificacao" | "acordo";
 export interface Modelo {
   id: string;
   nome: string;
@@ -1114,7 +1156,10 @@ export interface Minuta {
   contratoId?: string;
   /** a reserva do lançamento de onde o contrato saiu */
   reservaId?: string;
-  /** o que a ficha da reserva preencheu: se ela mudar, o contrato precisa ser refeito */
+  /** o caso de despejo de onde o texto saiu, e qual dos dois textos é */
+  despejoId?: string;
+  despejoDoc?: TextoDespejo;
+  /** o que a ficha da reserva ou o caso preencheu: se mudar, o texto precisa ser refeito */
   base?: Record<string, string>;
   campos: Record<string, string>;
   texto: string;

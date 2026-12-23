@@ -10,7 +10,7 @@ import { subirArquivosLocais } from "./arquivos";
 import { agora } from "./datas";
 import { dadosVazios, semExemplos } from "./base";
 import { novoId } from "./formato";
-import { posso } from "./permissao";
+import { possoMudar } from "./permissao";
 import { PERFIS, REGRAS } from "./regras";
 import {
   type Atividade,
@@ -168,14 +168,14 @@ export async function enviar(aoSair = false) {
 }
 
 /** Com login, o que o perfil grava; sem login, o painel age como sócio */
-const gravaNoBanco = (sessao: Sessao | null) => (colecao: string) => !sessao || posso(sessao, colecao, true);
+const gravaNoBanco = (sessao: Sessao | null) => (o: Op) => !sessao || possoMudar(sessao, o);
 
 /** Põe na fila, se a coleção vai para o banco e o perfil grava nela. Leads não vão: moram no JetImob. */
 function mandar(ops: Op[]) {
   const s = useSarto.getState();
   if (s.banco === "local") return;
   const grava = gravaNoBanco(s.sessao);
-  const vao = ops.filter((o) => vaiProBanco(o.colecao) && grava(o.colecao));
+  const vao = ops.filter((o) => vaiProBanco(o.colecao) && grava(o));
   if (!vao.length) return;
   fila.push(...vao);
   guardar();

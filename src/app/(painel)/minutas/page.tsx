@@ -7,6 +7,7 @@ import { usePosso } from "@/componentes/ficha";
 import { Abas, Botao, Busca, Cabecalho, Confirmar, cx, estiloBotao, Fita, Gaveta, Nota, Selo, type Tom, Vazio } from "@/componentes/ui";
 import { useParam } from "@/componentes/uso";
 import { conferir, guardar, pegar } from "@/lib/arquivos";
+import { datasDoTexto } from "@/lib/acordo";
 import { camposDaReserva, datasDaLiberacao } from "@/lib/contratoReserva";
 import { agora, brHora, hoje } from "@/lib/datas";
 import { docxDeTexto, preencherDocx, textoDoDocx } from "@/lib/docx";
@@ -28,7 +29,18 @@ const ST: Record<Minuta["status"], { nome: string; tom: Tom }> = {
 };
 
 /** Campos de frase inteira: precisam de mais espaço para conferir */
-const LONGOS = new Set(["condicoes", "condicoes_pagamento", "unidade_descricao", "preco_composicao", "proponente_endereco"]);
+const LONGOS = new Set([
+  "condicoes",
+  "condicoes_pagamento",
+  "unidade_descricao",
+  "preco_composicao",
+  "proponente_endereco",
+  "divida_detalhe",
+  "acordo_parcelas",
+  "acordo_acao",
+  "acordo_fiador",
+  "acordo_assinaturas",
+]);
 /** O que o contrato de reserva de um lançamento preenche sozinho, para quem monta o modelo */
 const CAMPOS_RESERVA = Object.keys(camposDaReserva(novaReserva("", hoje()), novoEmpreendimento(hoje()), hoje()));
 
@@ -135,7 +147,7 @@ function EditarMinuta({ m, onFecha }: { m: Minuta; onFecha: () => void }) {
                   }
                   onClick={() => {
                     const r = feito();
-                    const n = f.reservaId ? { ...f, ...datasDaLiberacao(f, hoje()) } : f;
+                    const n = f.reservaId ? { ...f, ...datasDaLiberacao(f, hoje()) } : f.despejoId ? { ...f, ...datasDoTexto(f, hoje()) } : f;
                     gravar({ ...n, status: "liberada", revisao: r, texto: manual ? texto : preencher(corpo, n.campos) });
                     setManual(true);
                     if (f.vendaId) {
@@ -164,6 +176,11 @@ function EditarMinuta({ m, onFecha }: { m: Minuta; onFecha: () => void }) {
           {f.reservaId && dados.reservas.some((r) => r.id === f.reservaId) && (
             <Link className={estiloBotao()} href={`/lancamentos?r=${f.reservaId}`}>
               Ver a reserva
+            </Link>
+          )}
+          {f.despejoId && dados.despejos.some((d) => d.id === f.despejoId) && (
+            <Link className={estiloBotao()} href={`/despejos?caso=${encodeURIComponent(f.despejoId)}`}>
+              Ver o caso
             </Link>
           )}
           {!modelo?.validado && f.status !== "liberada" && <Nota>Modelo provisório: a Gabi precisa validar em Modelos antes de liberar qualquer minuta feita com ele.</Nota>}

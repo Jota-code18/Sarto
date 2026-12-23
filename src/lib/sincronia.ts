@@ -75,10 +75,10 @@ export function motivoDaFalha(status: number | null): string {
 }
 
 /** Separa o que a pessoa pode gravar do que não pode: o permitido sobe, o resto é recusado sem travar a fila */
-export function separarPermitidas(ops: Op[], grava: (colecao: string) => boolean): { vao: Op[]; recusadas: Op[] } {
+export function separarPermitidas(ops: Op[], grava: (o: Op) => boolean): { vao: Op[]; recusadas: Op[] } {
   const vao: Op[] = [];
   const recusadas: Op[] = [];
-  for (const o of ops) (grava(o.colecao) ? vao : recusadas).push(o);
+  for (const o of ops) (grava(o) ? vao : recusadas).push(o);
   return { vao, recusadas };
 }
 
@@ -170,13 +170,13 @@ export function aplicarMudancas(local: Dados, m: Mudancas): { dados: Dados; regr
  * Na primeira vez que um navegador encontra o banco: o que só existe aqui sobe, o que já está lá
  * não é sobrescrito. Depois disso, o banco manda.
  */
-export function soNoNavegador(local: Partial<Dados>, banco: Partial<Dados>, grava: (colecao: string) => boolean = () => true): Op[] {
+export function soNoNavegador(local: Partial<Dados>, banco: Partial<Dados>, grava: (o: Op) => boolean = () => true): Op[] {
   const ops: Op[] = [];
   // o que o perfil não grava fica de fora: um item recusado não pode travar a fila inteira
-  for (const c of COLECOES_BANCO.filter(grava)) {
+  for (const c of COLECOES_BANCO) {
     const la = new Set(((banco[c] ?? []) as { id: string }[]).map((x) => x.id));
     for (const it of (local[c] ?? []) as { id: string }[])
       if (it?.id && ID.test(it.id) && !la.has(it.id)) ops.push({ colecao: c, op: "salvar", id: it.id, dados: it as unknown as Record<string, unknown> });
   }
-  return ops;
+  return ops.filter(grava);
 }

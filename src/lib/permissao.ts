@@ -46,8 +46,8 @@ export const PERMISSOES: Record<string, Perfil[]> = {
   reservas: ["comercial"],
   // o administrativo abre os contratos e as certidões deles, mas não muda o dossiê (ver SO_LE)
   dossies: ["comercial", "juridico", "locacao", "administrativo"],
-  // o comercial lê para gerar o contrato de reserva; só o jurídico grava (ver SO_LE)
-  modelos: ["juridico", "comercial"],
+  // o comercial lê para gerar o contrato de reserva; a locação e o administrativo, a notificação e o acordo; só o jurídico grava (ver SO_LE)
+  modelos: ["juridico", "comercial", "locacao", "administrativo"],
   minutas: ["comercial", "juridico", "locacao"],
   contasPagar: ["administrativo"],
   lancamentos: ["administrativo"],
@@ -71,7 +71,7 @@ const FINANCEIRO = new Set(["contasPagar", "lancamentos", "centrosCusto", "custo
 const SO_SERVIDOR = new Set(["assinaturas", "notasFiscais", "boletos", "emails"]);
 /** Perfis que leem a coleção, mas não gravam */
 const SO_LE: Record<string, Perfil[]> = {
-  modelos: ["comercial"],
+  modelos: ["comercial", "locacao", "administrativo"],
   dossies: ["administrativo"],
   contratos: ["juridico"],
   cobrancas: ["juridico"],
@@ -92,6 +92,18 @@ export function posso(q: Quem, colecao: string, gravar: boolean): boolean {
   if (FINANCEIRO.has(colecao) && q.acessos.includes("financeiro")) return true;
   if (gravar && SO_LE[colecao]?.includes(q.perfil)) return false;
   return (PERMISSOES[colecao] ?? []).includes(q.perfil);
+}
+
+/**
+ * O texto e a assinatura de um caso de despejo seguem o acesso do caso: têm a dívida do inquilino, que o comercial
+ * não vê. É a mesma regra da função posso_linha no banco.
+ */
+const DO_CASO = new Set(["minutas", "assinaturas"]);
+export const colecaoDaLinha = (colecao: string, dados: unknown): string => (DO_CASO.has(colecao) && (dados as { despejoId?: string } | null)?.despejoId ? "despejos" : colecao);
+/** Se a pessoa pode mandar esta mudança. Apagar vem sem os dados: a rota olha a linha guardada */
+export function possoMudar(q: Quem, o: { colecao: string; dados?: unknown }): boolean {
+  if (SO_SERVIDOR.has(o.colecao) || !DO_CASO.has(o.colecao)) return posso(q, o.colecao, true);
+  return o.dados ? posso(q, colecaoDaLinha(o.colecao, o.dados), true) : posso(q, o.colecao, true) || posso(q, "despejos", true);
 }
 
 /** Quem cria e muda as contas do painel */

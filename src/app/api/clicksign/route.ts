@@ -7,7 +7,8 @@ import { mesmaOrigem } from "@/lib/protecao";
 import { tipoReal } from "@/lib/tipoArquivo";
 import type { Assinatura } from "@/lib/tipos";
 import { naoEntrou, pode, quemPede, semPermissao } from "../quem";
-import { conferirEnvios, documentosDoCard, enviosDaReserva, enviosPendentes, guardarEnvio, lerCard } from "./envios";
+import { acordoDoCaso } from "./acordo";
+import { conferirEnvios, documentosDoCard, enviosDaReserva, enviosDoDespejo, enviosPendentes, guardarEnvio, lerCard } from "./envios";
 import { contratoDaReserva } from "./reserva";
 
 export const dynamic = "force-dynamic";
@@ -51,21 +52,23 @@ async function responder(r: Enviado, x: Omit<Assinatura, "id" | "documentoId" | 
 }
 const semContato = (l: Assinante[]) => l.map((a) => ({ nome: a.nome, papel: a.papel, canal: a.canal }));
 
-/** O contrato de reserva de um lançamento: quem grava reservas manda para assinatura e confere */
-async function daReserva(corpo: Record<string, unknown>, nome: string) {
+/** O contrato de reserva de um lançamento ou o acordo de um caso de despejo: o documento sai do texto liberado */
+async function deMinuta(corpo: Record<string, unknown>, nome: string) {
+  const reserva = corpo.reservaId !== undefined;
   if (corpo.acao === "conferir") {
+    const id = reserva ? corpo.reservaId : corpo.despejoId;
     try {
-      return Response.json(await conferirEnvios(await enviosDaReserva(typeof corpo.reservaId === "string" ? corpo.reservaId : "")));
+      return Response.json(await conferirEnvios(await (reserva ? enviosDaReserva : enviosDoDespejo)(typeof id === "string" ? id : "")));
     } catch {
       return recusa(502, "Não consegui conferir no ClickSign");
     }
   }
   if (corpo.acao !== "enviar") return recusa(400, "Pedido inválido");
-  let c: Awaited<ReturnType<typeof contratoDaReserva>>;
+  let c: Awaited<ReturnType<typeof contratoDaReserva>> | Awaited<ReturnType<typeof acordoDoCaso>>;
   try {
-    c = await contratoDaReserva(corpo);
+    c = await (reserva ? contratoDaReserva : acordoDoCaso)(corpo);
   } catch {
-    return recusa(502, "Não consegui ler o contrato no banco");
+    return recusa(502, `Não consegui ler o ${reserva ? "contrato" : "acordo"} no banco`);
   }
   if ("erro" in c) return recusa(c.status, c.erro);
   let r: Enviado;
@@ -76,7 +79,12 @@ async function daReserva(corpo: Record<string, unknown>, nome: string) {
   }
   return responder(
     r,
-    { contratacaoId: "", reservaId: c.reserva.id, doc: "reserva", arquivo: { chave: "", nome: c.nomeArquivo }, assinantes: semContato(c.assinantes) },
+    {
+      contratacaoId: "",
+      ...("reserva" in c ? { reservaId: c.reserva.id, doc: "reserva" as const } : { despejoId: c.caso.id, doc: "acordo" as const }),
+      arquivo: { chave: "", nome: c.nomeArquivo },
+      assinantes: semContato(c.assinantes),
+    },
     nome,
     `enviou ${c.nome} para assinatura no ClickSign`,
   );
@@ -100,10 +108,17 @@ export async function POST(req: Request) {
   const quem = await quemPede();
   if (!quem) return naoEntrou();
   const reserva = corpo?.reservaId !== undefined;
-  if (reserva ? !pode(quem, "reservas", true) || !pode(quem, "minutas", false) : !pode(quem, "contratacoes", true) || !pode(quem, "documentos", false)) return semPermissao();
+  const acordo = !reserva && corpo?.despejoId !== undefined;
+  // quem conduz o caso lê o contrato, a dívida e o texto dele
+  const deixa = reserva
+    ? pode(quem, "reservas", true) && pode(quem, "minutas", false)
+    : acordo
+      ? pode(quem, "despejos", true)
+      : pode(quem, "contratacoes", true) && pode(quem, "documentos", false);
+  if (!deixa) return semPermissao();
   const nome = quem.login ? quem.eu.nome : typeof corpo.quem === "string" && corpo.quem.trim() ? corpo.quem.trim().slice(0, 120) : "Painel";
 
-  if (reserva) return daReserva(corpo, nome);
+  if (reserva || acordo) return deMinuta(corpo, nome);
 
   if (corpo?.acao === "conferir") {
     const id = typeof corpo.contratacaoId === "string" ? corpo.contratacaoId : "";

@@ -3,6 +3,7 @@ import { jaAssinado, ondeFicaODossie, resumoDossie } from "./certidoes";
 import { CHECK_CORRETOR } from "./comercial";
 import { atraso, ETAPAS_CONTRATO } from "./contratacao";
 import { agora, br, competencia, diasEntre, hoje, maisComp, maisDias, prazo } from "./datas";
+import { pendenciasDosCasos } from "./acordo";
 import { paraNotificar, prazosAbertos } from "./despejo";
 import { mudouDepoisDeAprovar } from "./donos";
 import { situacaoEmissao } from "./fatura";
@@ -242,7 +243,29 @@ function pendencias(d: Dados, r: Regras): Pend[] {
     });
 
   /* Jurídico */
-  const notificar = paraNotificar(d, r, h);
+  const atrasados = paraNotificar(d, r, h);
+  for (const x of atrasados)
+    if (x.enviada && x.caso)
+      add({
+        id: `dsp${x.caso.id}receb`,
+        area: "Jurídico",
+        texto: `Notificação de ${x.k.inquilino.nome || "inquilino"} sem confirmação de recebimento`,
+        detalhe: `${x.k.imovel}, enviada em ${br(x.enviada)}`,
+        href: `/despejos?caso=${encodeURIComponent(x.caso.id)}`,
+        grave: diasEntre(x.enviada, h) > 7,
+        perfis: ["juridico", "locacao", "socios"],
+      });
+  for (const x of pendenciasDosCasos(d, h))
+    add({
+      id: x.id,
+      area: "Jurídico",
+      texto: x.texto,
+      detalhe: x.detalhe,
+      href: `/despejos?caso=${encodeURIComponent(x.caso)}`,
+      grave: x.grave,
+      perfis: ["juridico", "locacao", "socios"],
+    });
+  const notificar = atrasados.filter((x) => !x.enviada);
   if (notificar.length)
     add({
       id: "notificar",

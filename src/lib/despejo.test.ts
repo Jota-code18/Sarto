@@ -1,22 +1,26 @@
 import { describe, expect, it } from "vitest";
 import {
+  aguardaRecebimento,
   arrumarDespejo,
   conferirDespejo,
   debitoDoContrato,
   diasParaSair,
+  emDespejo,
   etapaDe,
   liminar,
   mascaraProcesso,
   novoDespejo,
   paraNotificar,
   paraQuitar,
+  prazoDias,
   prazosAbertos,
   prazosDoCaso,
   processoValido,
   quitouAntes,
+  seguirEnvios,
 } from "./despejo";
 import { cob, k } from "./locacao.fixture";
-import type { ContaInquilino, Despejo } from "./tipos";
+import type { ContaInquilino, Despejo, EnvioNotificacao } from "./tipos";
 
 const REF = "2026-12-23";
 const caso = (p: Partial<Despejo> = {}): Despejo => ({ ...novoDespejo("d1", "a", "2026-12-01"), ...p });
@@ -213,6 +217,50 @@ describe("liminar", () => {
   });
 });
 
+describe("envio da notificação", () => {
+  const envio = (p: Partial<EnvioNotificacao>): EnvioNotificacao => ({ id: "e1", meio: "ar", em: "2026-12-10", obs: "", ...p });
+  const manda = (d: Despejo, ...envios: EnvioNotificacao[]) => seguirEnvios(d, { ...d, envios });
+  it("o inquilino fica notificado quando recebe, e o prazo conta daí", () => {
+    const enviada = manda(caso(), envio({}));
+    expect(enviada).toMatchObject({ notificadoEm: undefined, respostaAte: undefined });
+    expect(aguardaRecebimento(enviada)).toBe("2026-12-10");
+    const chegou = manda(enviada, envio({ recebidaEm: "2026-12-14" }));
+    expect(chegou).toMatchObject({ notificadoEm: "2026-12-14", respostaAte: "2026-12-24" });
+    expect(aguardaRecebimento(chegou)).toBeUndefined();
+    expect(prazosDoCaso(chegou)[0]).toMatchObject({ id: "resposta", em: "2026-12-24", base: "10 dias do recebimento" });
+    // tirou o envio, a data sai junto
+    expect(manda(chegou)).toMatchObject({ notificadoEm: undefined, respostaAte: undefined });
+  });
+  it("entregue em mãos vale no dia; entre vários, vale o primeiro que chegou e espera o último mandado", () => {
+    expect(manda(caso(), envio({ meio: "maos" })).notificadoEm).toBe("2026-12-10");
+    const dois = manda(caso(), envio({ recebidaEm: "2026-12-16" }), envio({ id: "e2", meio: "email", em: "2026-12-11", recebidaEm: "2026-12-12" }));
+    expect(dois.notificadoEm).toBe("2026-12-12");
+    expect(aguardaRecebimento({ envios: [envio({ em: "2026-12-12" }), envio({ id: "e2", em: "2026-12-11" }), envio({ id: "e3", em: "" })] })).toBe("2026-12-12");
+    expect(aguardaRecebimento(caso())).toBeUndefined();
+  });
+  it("o prazo muda por caso, e o que foi digitado em Dados fica", () => {
+    expect([prazoDias({}), prazoDias({ prazoDias: 0 }), prazoDias({ prazoDias: 15 })]).toEqual([10, 10, 15]);
+    const d = manda(caso(), envio({ recebidaEm: "2026-12-14" }));
+    expect(seguirEnvios(d, { ...d, prazoDias: 15 }).respostaAte).toBe("2026-12-29");
+    const aMao = { ...d, notificadoEm: "2026-12-13", respostaAte: "2026-12-31" };
+    expect(manda(aMao, envio({ recebidaEm: "2026-12-15" }))).toMatchObject({ notificadoEm: "2026-12-13", respostaAte: "2026-12-31" });
+    expect(prazosDoCaso(aMao)[0].base).toBe("Data escrita na notificação");
+  });
+  it("aponta envio no futuro e recebimento antes do envio", () => {
+    const erros = (p: Partial<EnvioNotificacao>) => conferirDespejo(caso({ envios: [envio(p)] }), REF);
+    expect(erros({ em: REF, recebidaEm: REF })).toEqual([]);
+    expect(erros({ em: "2026-12-24" })).toEqual(["Um envio da notificação está com data no futuro"]);
+    expect(erros({ recebidaEm: "2026-12-24" })).toEqual(["Um envio da notificação está com data no futuro"]);
+    expect(erros({ recebidaEm: "2026-12-09" })).toEqual(["Uma notificação consta como recebida antes de ser enviada"]);
+  });
+  it("contrato em despejo é o que tem caso aberto", () => {
+    expect(emDespejo("a", [caso()])).toBe(true);
+    expect(emDespejo("b", [caso()])).toBe(false);
+    expect(emDespejo("a", [caso({ fim: { em: REF, como: "pagou" } })])).toBe(false);
+    expect(emDespejo("a", [])).toBe(false);
+  });
+});
+
 describe("conferência do caso", () => {
   it("aponta data fora de ordem, no futuro e etapa pulada", () => {
     expect(conferirDespejo(caso(), REF)).toEqual([]);
@@ -279,6 +327,12 @@ describe("quem notificar", () => {
       ["a", undefined],
     ]);
     expect(com({ notificadoEm: "2026-12-20" })).toEqual([["a", undefined]]);
+    // mandada e sem prova de que chegou: continua na lista, com o dia do envio
+    const enviado = caso({ contratoId: "e", envios: [{ id: "e1", meio: "ar", em: "2026-12-18", obs: "" }] });
+    expect(paraNotificar({ ...base, despejos: [enviado] }, r, REF).map((x) => [x.k.id, x.enviada])).toEqual([
+      ["e", "2026-12-18"],
+      ["a", undefined],
+    ]);
     // foi direto para a ação
     expect(com({ ajuizadaEm: "2026-12-20" })).toEqual([["a", undefined]]);
   });

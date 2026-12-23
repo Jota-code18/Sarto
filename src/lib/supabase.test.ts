@@ -6,7 +6,8 @@ import { certidoesSoltas, dossieDe, dossieQueRecebe, levarAoDossie } from "./dos
 import { areasVisiveis } from "./fin/acesso";
 import { titulosDaComissao } from "./fin/comissao";
 import { PLANO } from "./fin/plano";
-import { PERMISSOES, posso } from "./permissao";
+import { MODELOS_PROVISORIOS } from "./modelos";
+import { colecaoDaLinha, PERMISSOES, posso, possoMudar } from "./permissao";
 import { COLECOES_BANCO } from "./sincronia";
 import { podeVer } from "./telas";
 import type { Contrato, Documento, Dossie, Empreendimento, ReservaLancamento } from "./tipos";
@@ -82,6 +83,7 @@ beforeAll(async () => {
     "0025_faturas_boletos_emails.sql",
     "0026_certidoes_no_dossie.sql",
     "0027_despejos.sql",
+    "0028_notificacao_e_acordo.sql",
   ])
     await db.exec(readFileSync(`supabase/migrations/${m}`, "utf8"));
   for (const id of [SOCIO, LOCACAO, CORRETOR, INATIVO, SEM_CONVITE]) await db.exec(`insert into auth.users values ('${id}')`);
@@ -95,7 +97,8 @@ describe("políticas do banco", () => {
     await grava(CORRETOR, "captacoes", "p1");
     await expect(grava(CORRETOR, "contratos", "c2")).rejects.toThrow(/row-level security/);
     expect(await como(CORRETOR, "select * from public.registros where colecao = 'contratos'")).toEqual([]);
-    expect(await como(SOCIO, "select id from public.registros order by id")).toEqual([{ id: "c1" }, { id: "p1" }]);
+    // os modelos do despejo já vêm da migração
+    expect(await como(SOCIO, "select id from public.registros where colecao <> 'modelos' order by id")).toEqual([{ id: "c1" }, { id: "p1" }]);
   });
   it("sem convite, desativado ou sem login não vê nem grava", async () => {
     for (const q of [INATIVO, SEM_CONVITE]) {
@@ -168,7 +171,7 @@ describe("políticas do banco", () => {
     await db.exec(`insert into public.usuarios (id, nome, email, perfil) values ('${IGOR}', 'Comercial', 'co@x', 'comercial')`);
     await db.exec("insert into public.registros (colecao, id, dados) values ('modelos', 'mo1', '{}')");
     await db.exec("insert into storage.objects (bucket_id, name) values ('documentos', 'modelos/abc123.docx')");
-    expect(await como(IGOR, "select id from public.registros where colecao = 'modelos'")).toEqual([{ id: "mo1" }]);
+    expect(await como(IGOR, "select id from public.registros where colecao = 'modelos' and id = 'mo1'")).toEqual([{ id: "mo1" }]);
     expect(await como(IGOR, "select name from storage.objects where name like 'modelos/%'")).toEqual([{ name: "modelos/abc123.docx" }]);
     await expect(grava(IGOR, "modelos", "mo2")).rejects.toThrow(/row-level security/);
     expect(await como(IGOR, "update public.registros set dados = '{\"corpo\":\"x\"}' where id = 'mo1' returning id")).toEqual([]);
@@ -197,6 +200,78 @@ describe("políticas do banco", () => {
     expect(await como(CORRETOR, "select id from public.registros where colecao = 'despejos'")).toEqual([]);
     await expect(grava(CORRETOR, "despejos", "dp9")).rejects.toThrow(/row-level security/);
     await db.exec("delete from public.registros where id = 'dj1' or colecao = 'despejos'");
+  });
+  it("texto e assinatura do despejo seguem o acesso do caso, não o da minuta", async () => {
+    const [CO, JU, AD] = ["00000000-0000-0000-0000-000000000012", "00000000-0000-0000-0000-000000000013", "00000000-0000-0000-0000-000000000014"];
+    await db.exec(`insert into auth.users values ('${CO}'), ('${JU}'), ('${AD}')`);
+    await db.exec(
+      `insert into public.usuarios (id, nome, email, perfil) values ('${CO}', 'Co', 'co2@x', 'comercial'), ('${JU}', 'Ju', 'ju2@x', 'juridico'), ('${AD}', 'Ad', 'ad2@x', 'administrativo')`,
+    );
+    const nova = (q: string, id: string, dados: object, colecao = "minutas") =>
+      como<{ id: string }>(q, `insert into public.registros (colecao, id, dados) values ('${colecao}', '${id}', '${JSON.stringify(dados)}') returning id`);
+    const muda = (q: string, id: string, dados: object) =>
+      como(q, `update public.registros set dados = '${JSON.stringify(dados)}' where colecao = 'minutas' and id = '${id}' returning id`);
+    const ve = (q: string, colecao: string) => como<{ id: string }>(q, `select id from public.registros where colecao = '${colecao}' order by id`);
+    const caso = { despejoId: "dp1", corpo: "dívida" };
+
+    await nova(LOCACAO, "mi-caso", caso);
+    await nova(CO, "mi-venda", { corpo: "venda" });
+    await db.exec(`insert into public.registros (colecao, id, dados) values ('assinaturas', 'as-caso', '${JSON.stringify(caso)}'), ('assinaturas', 'as-venda', '{}')`);
+
+    // comercial: só a minuta e a assinatura que não são de despejo
+    expect(await ve(CO, "minutas")).toEqual([{ id: "mi-venda" }]);
+    expect(await ve(CO, "assinaturas")).toEqual([{ id: "as-venda" }]);
+    await expect(nova(CO, "mi-x", caso)).rejects.toThrow(/row-level security/);
+    expect(await muda(CO, "mi-caso", { corpo: "x" })).toEqual([]);
+    await expect(muda(CO, "mi-venda", caso)).rejects.toThrow(/row-level security/);
+    expect(await como(CO, "delete from public.registros where id = 'mi-caso' returning id")).toEqual([]);
+
+    // quem conduz o caso lê e muda o texto dele; o administrativo não ganha as outras minutas
+    for (const q of [LOCACAO, JU]) expect(await ve(q, "minutas")).toEqual([{ id: "mi-caso" }, { id: "mi-venda" }]);
+    expect(await ve(AD, "minutas")).toEqual([{ id: "mi-caso" }]);
+    expect(await ve(AD, "assinaturas")).toEqual([{ id: "as-caso" }]);
+    for (const q of [LOCACAO, JU, AD]) expect(await muda(q, "mi-caso", { ...caso, corpo: q })).toEqual([{ id: "mi-caso" }]);
+    await expect(nova(AD, "mi-y", { corpo: "contrato" })).rejects.toThrow(/row-level security/);
+    // tirar o vínculo mostraria a dívida a mais gente: o administrativo não consegue
+    await expect(muda(AD, "mi-caso", { corpo: "solta" })).rejects.toThrow(/row-level security/);
+
+    // a assinatura continua só com o servidor, com ou sem caso
+    for (const q of [LOCACAO, JU, AD, SOCIO]) await expect(nova(q, "as-z", caso, "assinaturas")).rejects.toThrow(/row-level security/);
+    expect(await ve(CORRETOR, "minutas")).toEqual([]);
+
+    // a mesma regra no servidor
+    const quem = (perfil: "comercial" | "juridico" | "administrativo") => ({ perfil, acessos: [] });
+    expect(colecaoDaLinha("minutas", caso)).toBe("despejos");
+    expect(colecaoDaLinha("minutas", { corpo: "" })).toBe("minutas");
+    expect(colecaoDaLinha("contratos", caso)).toBe("contratos");
+    expect(possoMudar(quem("comercial"), { colecao: "minutas", dados: caso })).toBe(false);
+    expect(possoMudar(quem("comercial"), { colecao: "minutas", dados: {} })).toBe(true);
+    expect(possoMudar(quem("administrativo"), { colecao: "minutas", dados: caso })).toBe(true);
+    expect(possoMudar(quem("administrativo"), { colecao: "minutas", dados: {} })).toBe(false);
+    expect(possoMudar(quem("juridico"), { colecao: "assinaturas", dados: caso })).toBe(false);
+    await db.exec("delete from public.registros where id in ('mi-caso', 'mi-venda', 'as-caso', 'as-venda')");
+  });
+  it("quem abre o caso lê os modelos, com o texto igual ao do painel, e só o jurídico muda", async () => {
+    const doDespejo = MODELOS_PROVISORIOS.filter((m) => ["mod_notificacao", "mod_acordo"].includes(m.id));
+    expect(doDespejo).toHaveLength(2);
+    const linhas = await como<{ id: string; dados: { nome: string; grupo: string; corpo: string; validado?: unknown } }>(
+      LOCACAO,
+      "select id, dados from public.registros where colecao = 'modelos'",
+    );
+    for (const m of doDespejo) {
+      const l = linhas.find((x) => x.id === m.id)?.dados;
+      expect({ nome: l?.nome, grupo: l?.grupo, corpo: l?.corpo }).toEqual({ nome: m.nome, grupo: m.grupo, corpo: m.corpo });
+      // a advogada ainda não conferiu
+      expect(l?.validado).toBeUndefined();
+    }
+    await expect(grava(LOCACAO, "modelos", "mo9")).rejects.toThrow(/row-level security/);
+    expect(await como(LOCACAO, "update public.registros set dados = '{}' where id = 'mod_acordo' returning id")).toEqual([]);
+  });
+  it("comprovante do envio fica com quem vê o caso", async () => {
+    await como(LOCACAO, "insert into storage.objects (bucket_id, name) values ('documentos', 'despejos/dp1/ar.pdf') returning name");
+    expect(await como(LOCACAO, "select name from storage.objects where name like 'despejos/%'")).toEqual([{ name: "despejos/dp1/ar.pdf" }]);
+    expect(await como(CORRETOR, "select name from storage.objects where name like 'despejos/%'")).toEqual([]);
+    await db.exec("delete from storage.objects where name = 'despejos/dp1/ar.pdf'");
   });
   it("administrativo lê o dossiê de certidões e não muda", async () => {
     const ADM = "00000000-0000-0000-0000-000000000009";
