@@ -136,7 +136,7 @@ export function GavetaFatura({ id, onFecha, onBaixa }: { id: string | null; onFe
             <section aria-label="Imposto de renda retido">
               <h3 className="text-[13px] font-semibold uppercase tracking-wide">Imposto de renda retido</h3>
               <p className="mt-1 text-[13px] text-cinza">
-                O inquilino é empresa e o proprietário, pessoa física: a empresa desconta o imposto do aluguel e recolhe. Confira o valor com o contador.
+                O inquilino é empresa e o proprietário, pessoa física: a empresa desconta o imposto do aluguel e recolhe. A sugestão já traz a redução da lei.
               </p>
               {aberta && podeMudar ? (
                 <div className="mt-2 flex flex-wrap items-center gap-2">

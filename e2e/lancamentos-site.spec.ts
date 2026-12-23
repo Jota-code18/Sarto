@@ -91,7 +91,17 @@ test.describe("o que vem do site da incorporadora", () => {
     await expect(g.getByText("À vista (10% de desconto)").first()).toBeVisible();
     const planta = g.getByRole("region", { name: "Lugar na planta" });
     await expect(planta.getByRole("img", { name: "Planta: Andar tipo, com a unidade 201 em destaque" })).toBeVisible();
+    // o final 1 fica na beira do andar: aproximado, vai para o meio do quadro em vez de sair cortado
+    const meio = async (x: number) => {
+      const [quadro, img] = await Promise.all([planta.locator("figure > div").boundingBox(), planta.getByRole("img").boundingBox()]);
+      if (!quadro || !img) throw new Error("a planta não está na tela");
+      return { zoom: img.width / quadro.width, dx: (img.x + (img.width * x) / 100 - quadro.x) / quadro.width, dy: (img.y + img.height / 2 - quadro.y) / quadro.height };
+    };
+    expect((await meio(16.7)).dx).toBeCloseTo(0.167, 1);
     await planta.getByRole("button", { name: "Aproximar" }).click();
+    await expect.poll(async () => (await meio(16.7)).zoom).toBeCloseTo(2.5, 1);
+    expect((await meio(16.7)).dx).toBeCloseTo(0.5, 1);
+    expect((await meio(16.7)).dy).toBeCloseTo(0.5, 1);
     await expect(planta.getByRole("button", { name: "Ver o andar todo" })).toHaveAttribute("aria-pressed", "true");
     await expect(planta.getByRole("link", { name: "Abrir o tour 360°" })).toHaveAttribute("href", "https://incorporadora.example.com/?tour=exemplo");
 

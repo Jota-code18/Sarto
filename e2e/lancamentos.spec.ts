@@ -5,6 +5,9 @@ import { comExemplos, xlsx } from "./apoio";
 const cartao = (page: Page, nome: string) => page.locator("section[id^=lancamento-]").filter({ has: page.getByRole("heading", { name: new RegExp(`^${nome}`) }) });
 const setinha = (page: Page, nome: string) => page.getByRole("button", { name: new RegExp(`^${nome}`) });
 
+/** um PDF mínimo, só para o painel conferir o tipo pelo conteúdo */
+const arquivo = (name: string) => ({ name, mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF") });
+
 test.describe("lançamentos", () => {
   test("cada lançamento é um card; a setinha mostra e esconde o espelho e fica lembrada", async ({ page }) => {
     await comExemplos(page);
@@ -276,10 +279,25 @@ test.describe("lançamentos", () => {
     await g.getByRole("button", { name: "Salvar reserva" }).click();
     await expect(page.getByText("Reserva da unidade 201 salva.")).toBeVisible();
 
+    // a tela continua aberta, já nos documentos do cliente
+    const salva = page.getByRole("dialog").filter({ hasText: "Reserva de Cliente Exemplo Três" });
+    await expect(salva.getByRole("heading", { name: "Documentos do cliente" })).toBeFocused();
+    await expect(salva.getByRole("heading", { name: "Documentos do cliente" })).toBeInViewport();
+    await salva.getByLabel("Anexar Documento com foto e CPF").setInputFiles(arquivo("identidade.pdf"));
+    await expect(salva.getByRole("button", { name: "identidade.pdf" })).toBeVisible();
+    await salva.getByLabel("Anexar Outros documentos").setInputFiles([arquivo("conjuge.pdf"), arquivo("procuracao.pdf")]);
+    await expect(salva.getByRole("button", { name: "procuracao.pdf", exact: true })).toBeVisible();
+    await salva.getByRole("button", { name: "Fechar" }).click();
+
     await expect(lista.getByText("2 reservas · VGV")).toBeVisible();
     await expect(lista.getByRole("button", { name: /^Reserva 2: Cliente Exemplo Três, unidade 201, vaga 4/ })).toBeVisible();
     // sem o site, a unidade reservada pela Sarto passa a aparecer reservada
     await expect(modelo.getByRole("button", { name: "Unidade 201, Studio, reservada, reserva da Sarto" })).toBeVisible();
+    // salvou: não sobra rascunho para recuperar, e os documentos ficaram na reserva
+    await page.reload();
+    await lista.getByRole("button", { name: /^Reserva 2: Cliente Exemplo Três/ }).click();
+    await expect(salva.getByRole("button", { name: "conjuge.pdf", exact: true })).toBeVisible();
+    await expect(salva.getByText("Há alterações não salvas")).toHaveCount(0);
   });
 
   test("fila: outro cliente espera a unidade e assume quando a reserva é encerrada", async ({ page }) => {
@@ -334,8 +352,7 @@ test.describe("lançamentos", () => {
     await g.getByLabel("Profissão").fill("Professora");
     await g.getByRole("button", { name: "Confirmada pela incorporadora" }).click();
     await expect(g.getByText(/Falta o comprovante do pagamento\.$/)).toBeVisible();
-    const pdf = Buffer.from("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF");
-    await g.getByLabel("Anexar Comprovante do pagamento da reserva").setInputFiles({ name: "comprovante.pdf", mimeType: "application/pdf", buffer: pdf });
+    await g.getByLabel("Anexar Comprovante do pagamento da reserva").setInputFiles(arquivo("comprovante.pdf"));
     await expect(g.getByText(/Comprovante anexado\.$/)).toBeVisible();
     await expect(g.getByLabel("Profissão")).toHaveValue("Professora");
     await g.getByRole("button", { name: "Salvar reserva" }).click();

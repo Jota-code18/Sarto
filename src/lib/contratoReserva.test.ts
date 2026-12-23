@@ -384,6 +384,19 @@ describe("situação e envio do contrato", () => {
     const velho = envio({ id: "v", enviado: { em: "2026-12-01", por: "Igor" } });
     expect(enviosDaReserva({ id: "r1" }, [velho, envio(), envio({ id: "o", reservaId: "r2" })]).map((a) => a.id)).toEqual(["env1", "v"]);
   });
+  it("contrato assinado fora do painel entra como anexo e dispensa a minuta e o ClickSign", () => {
+    const contrato = { nome: "contrato.pdf", chave: "nuvem:reservas/abc123.pdf", ...igor };
+    const cancelado = envio({ status: "cancelado", concluido: { em: "2026-12-21T10:00:00.000Z", por: "ClickSign" } });
+    expect(situacaoContrato(undefined, [], contrato)).toBe("anexado");
+    expect(situacaoContrato(liberada(), [cancelado], contrato)).toBe("anexado");
+    // o que está no ClickSign continua mandando
+    expect(situacaoContrato(liberada(), [envio()], contrato)).toBe("enviado");
+    expect(situacaoContrato(liberada(), [envio({ status: "assinado" })], contrato)).toBe("assinado");
+    const comAnexo = { ...paga(), docs: { contrato } };
+    expect(impedeAssinatura({ ...base, reserva: comAnexo, minuta: liberada() })).toContain("já tem um contrato anexado");
+    expect(pendenciasDosContratos([emp()], [comAnexo], [], [], AGORA)).toEqual([]);
+    expect(pendenciasDosContratos([emp()], [comAnexo], [liberada()], [cancelado], AGORA)).toEqual([]);
+  });
   it("assinam o cliente, a incorporadora e a Sarto; sem e-mail, o pedido vai pelo WhatsApp", () => {
     expect(assinantesDaReserva(reserva(), emp()).map((a) => [a.nome, a.papel, a.canal, a.cpf])).toEqual([
       ["Ana Exemplo Teste", "proponente", "email", "12345678909"],

@@ -1,6 +1,6 @@
 "use client";
 import { Trash2, Users } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Formulario, type GrupoDef } from "@/componentes/formulario";
 import { useRascunho } from "@/componentes/rascunho";
 import { Botao, Confirmar, cx, Gaveta, ListaInfo, Nota } from "@/componentes/ui";
@@ -108,8 +108,17 @@ export function GavetaReserva({
   const fichas = useMemo(() => todas.map(fichaDe), [todas]);
   const [ed, setEd] = useState<Ficha | null>(null);
   const [apaga, setApaga] = useState(false);
+  /** a reserva que acabou de ser criada: a tela segue aberta e vai para os documentos */
+  const [criada, setCriada] = useState("");
+  const docs = useRef<HTMLHeadingElement>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: abre de novo só quando muda a reserva
   useEffect(() => setEd(reserva && fichaDe(reserva)), [reserva?.id]);
+  useEffect(() => {
+    if (!criada) return;
+    docs.current?.scrollIntoView({ block: "start" });
+    docs.current?.focus({ preventScroll: true });
+    setCriada("");
+  }, [criada]);
   // um rascunho por lançamento: a reserva nova de um não aparece para recuperar no outro
   const avisoRascunho = useRascunho(`reserva-${e.id}`, ed, setEd, fichas);
 
@@ -204,12 +213,19 @@ export function GavetaReserva({
     const falta = faltaNaReserva(nova, e, todas);
     if (falta) return avisar(falta, "erro");
     gravarReserva(e, nova, antes);
-    avisar(fila ? `${nova.cliente} entrou na fila da unidade ${nova.unidade}.` : `Reserva da unidade ${nova.unidade} salva.`, "ok");
-    onFecha();
+    if (fila || antes) {
+      avisar(fila ? `${nova.cliente} entrou na fila da unidade ${nova.unidade}.` : `Reserva da unidade ${nova.unidade} salva.`, "ok");
+      return onFecha();
+    }
+    // reserva nova: a mesma tela passa a ser a da reserva salva, para anexar os documentos sem procurar por ela
+    avisar(`Reserva da unidade ${nova.unidade} salva. Anexe os documentos do cliente.`, "ok");
+    setEd(fichaDe(nova));
+    setCriada(nova.id);
   };
   const pedirExclusao = () => {
     // contrato enviado ou assinado é prova do que foi combinado: não sai do painel por engano
     if (assinaturas.some((a) => a.reservaId === antes?.id)) return avisar("Esta reserva tem contrato no ClickSign. Encerre a reserva em vez de excluir.", "erro");
+    if (antes?.docs?.contrato) return avisar("Esta reserva tem o contrato anexado. Encerre a reserva em vez de excluir, ou tire o anexo antes.", "erro");
     if (antes?.comissaoEm) return avisar("A comissão desta reserva está no financeiro. Encerre a reserva em vez de excluir.", "erro");
     setApaga(true);
   };
@@ -256,7 +272,28 @@ export function GavetaReserva({
         {ed && pronta && (
           <div className="space-y-6">
             {antes && <Andamento e={e} r={antes} instante={instante} />}
-            <Formulario grupos={grupos} valor={ed} onMuda={setEd} />
+            <Formulario
+              grupos={grupos}
+              valor={ed}
+              onMuda={setEd}
+              depois={{
+                // junto dos dados do cliente, e não no fim da tela
+                conta: (
+                  <section aria-label="Documentos do cliente" className="border-t border-linha pt-4">
+                    <h3 ref={docs} tabIndex={-1} className="mb-1 scroll-mt-4 text-[13px] font-semibold uppercase tracking-wide outline-none">
+                      Documentos do cliente
+                    </h3>
+                    {antes ? (
+                      <DocumentosDaReserva e={e} r={antes} />
+                    ) : (
+                      <p className="text-[13px] text-cinza">
+                        Salve a reserva para anexar aqui: documento com foto e CPF, certidão, comprovante de residência e o do pagamento. O contrato entra mais abaixo.
+                      </p>
+                    )}
+                  </section>
+                ),
+              }}
+            />
             {dona && (
               <Nota tom="alerta">
                 A unidade {pronta.unidade} já tem reserva da Sarto, de {dona.cliente}. Este cliente entra na fila, em {naFila + 1}º.
@@ -272,7 +309,6 @@ export function GavetaReserva({
             ))}
             {antes ? (
               <>
-                <DocumentosDaReserva e={e} r={antes} />
                 <ContratoDaReserva e={e} r={antes} instante={instante} naoSalva={naoSalva} />
                 <ComissaoDaReserva key={antes.id} e={e} r={antes} naoSalva={naoSalva} />
               </>
@@ -280,7 +316,7 @@ export function GavetaReserva({
               <p className="text-[13px] text-cinza">
                 {dona
                   ? "Na fila, a unidade não fica bloqueada e o preço só é guardado quando chegar a vez deste cliente."
-                  : "Ao salvar, a unidade fica bloqueada por 24 h até a incorporadora confirmar. Os documentos do cliente entram depois, nesta mesma tela."}
+                  : "Ao salvar, a unidade fica bloqueada por 24 h até a incorporadora confirmar, e esta tela continua aberta para anexar os documentos e o contrato."}
               </p>
             )}
             {vagaNaPlanta && plantaDaVaga && (
