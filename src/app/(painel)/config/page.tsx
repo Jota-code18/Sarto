@@ -4,7 +4,10 @@ import { useState } from "react";
 import { type CampoDef, Formulario, type GrupoDef } from "@/componentes/formulario";
 import { TrocarSenha } from "@/componentes/senha";
 import { useBusca } from "@/componentes/busca";
-import { Botao, Busca, Cabecalho, Cartao, Confirmar, estiloBotao } from "@/componentes/ui";
+import { EscolhaPassos } from "@/componentes/emails";
+import { type LigacaoEmail, useLigacao } from "@/componentes/ligacoes";
+import { Botao, Busca, Cabecalho, Cartao, Confirmar, estiloBotao, Nota } from "@/componentes/ui";
+import { semEmail } from "@/lib/emails";
 import { TIPOS_CERT } from "@/lib/certidoes";
 import { REGIMES } from "@/lib/nfse";
 import { brHora, hoje } from "@/lib/datas";
@@ -50,6 +53,16 @@ const GRUPOS: GrupoDef[] = [
       c("repasseDiasUteis", "Repasse em quantos dias úteis", "numero"),
       c("admMeses", "Vigência do contrato de administração (meses)", "numero"),
       c("admAvisoDias", "Aviso para não renovar (dias)", "numero"),
+    ],
+  },
+  {
+    grupo: "Faturas e e-mails",
+    descricao: "Quando a fatura do aluguel sai e o que o painel faz sozinho, todo dia às 8h.",
+    campos: [
+      { k: "faturaDiasAntes", nome: "Emitir a fatura quantos dias antes do vencimento", tipo: "numero", col: 3 },
+      { k: "taxaBancaria", nome: "Taxa bancária descontada do repasse", tipo: "dinheiro", col: 3, dica: "Por repasse. Zero: a Sarto paga a tarifa" },
+      { k: "faturaAuto", nome: "Gerar as faturas sozinho", tipo: "sim", col: 3, dica: "Desligado, alguém gera em Cobranças e repasses" },
+      { k: "emailAuto", nome: "Mandar os avisos de vencimento sozinho", tipo: "sim", col: 3, dica: "Vai para o inquilino com e-mail no contrato" },
     ],
   },
   {
@@ -146,6 +159,8 @@ export default function Config() {
   const [arq, setArq] = useState<unknown>(null);
   const [q, setQ] = useBusca("/config");
   const historico = (q.trim() ? dados.logs.filter((l) => bate(q, l.quem, l.texto, l.area)) : dados.logs).slice(0, 80);
+  const correio = useLigacao<LigacaoEmail>("/api/emails");
+  const semEndereco = semEmail(dados.contratos, f).length;
   const mudou = JSON.stringify(f) !== JSON.stringify(regras);
   const backup = () => baixarArquivo(`backup-sarto-${hoje()}.json`, exportarTudo(), "application/json");
 
@@ -172,7 +187,24 @@ export default function Config() {
       {minhaConta}
       <div className="grid gap-6 lg:grid-cols-[1.6fr_1fr]">
         <div className="min-w-0">
-          <Formulario grupos={GRUPOS} valor={f} onMuda={setF} />
+          <Formulario
+            grupos={GRUPOS}
+            valor={f}
+            onMuda={setF}
+            depois={{
+              emailAuto: (
+                <div className="space-y-3">
+                  <EscolhaPassos legenda="Dias de aviso ao inquilino" passos={f.emailPassos} onMuda={(emailPassos) => setF({ ...f, emailPassos })} />
+                  {correio && !correio.ligado && <Nota>O envio de e-mail ainda não está ligado: falta a chave do provedor nas variáveis da Vercel.</Nota>}
+                  {semEndereco > 0 && (
+                    <p className="text-[13px] text-cinza">
+                      {semEndereco} {semEndereco === 1 ? "contrato está" : "contratos estão"} sem o e-mail do inquilino e não {semEndereco === 1 ? "recebe" : "recebem"} aviso.
+                    </p>
+                  )}
+                </div>
+              ),
+            }}
+          />
           <details className="mt-7">
             <summary className="text-[13px] font-semibold uppercase tracking-wide">Validade das certidões, em dias</summary>
             <p className="mt-2 text-[13px] text-cinza">Usada quando o PDF não informa a validade. A Gabi define o que ela aceita.</p>

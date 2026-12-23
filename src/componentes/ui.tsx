@@ -559,7 +559,24 @@ export function Gaveta({
   );
 }
 
-export function Confirmar({ aberta, titulo, texto, sim, onSim, onNao }: { aberta: boolean; titulo: string; texto: ReactNode; sim: string; onSim: () => void; onNao: () => void }) {
+export function Confirmar({
+  aberta,
+  titulo,
+  texto,
+  sim,
+  nao = "Cancelar",
+  onSim,
+  onNao,
+}: {
+  aberta: boolean;
+  titulo: string;
+  texto: ReactNode;
+  sim: string;
+  /** quando a própria ação é "cancelar", o botão de desistir precisa de outra palavra */
+  nao?: string;
+  onSim: () => void;
+  onNao: () => void;
+}) {
   const r = useRef<HTMLDialogElement>(null);
   const idTitulo = useId();
   useEffect(ouvirToques, []);
@@ -587,7 +604,7 @@ export function Confirmar({ aberta, titulo, texto, sim, onSim, onNao }: { aberta
           </h2>
           <div className="mt-2 text-cinza">{texto}</div>
           <div className="mt-5 flex justify-end gap-2">
-            <Botao onClick={onNao}>Cancelar</Botao>
+            <Botao onClick={onNao}>{nao}</Botao>
             <Botao tom="erro" onClick={onSim}>
               {sim}
             </Botao>

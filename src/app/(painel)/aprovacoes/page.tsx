@@ -1,16 +1,21 @@
 "use client";
 import { Check, X } from "lucide-react";
 import Link from "next/link";
+import { aprovarRepasse } from "@/componentes/acoesLocacao";
 import { useBusca } from "@/componentes/busca";
+import { OutrosDoRepasse } from "@/componentes/outrosDoRepasse";
 import { Botao, Busca, Cabecalho, Cartao, Selo, Vazio, Tabela } from "@/componentes/ui";
 import { bate, daPessoa } from "@/lib/busca";
 import { br, prazo } from "@/lib/datas";
+import { mudouDepoisDeAprovar, partesDoRepasse } from "@/lib/donos";
+import { emAberto } from "@/lib/fatura";
 import { nomeConta } from "@/lib/financeiro";
 import { brl, num } from "@/lib/formato";
 import { pendenciasDe } from "@/lib/hoje";
 import { dividirComissao } from "@/lib/juridico";
 import { pode, quemPode } from "@/lib/regras";
 import { acao, useSarto } from "@/lib/store";
+import type { Repasse } from "@/lib/tipos";
 
 export default function Aprovacoes() {
   const { dados, regras, perfil } = useSarto();
@@ -28,7 +33,8 @@ export default function Aprovacoes() {
     const k = contrato(id);
     return k ? [k.codigo, k.imovel, ...daPessoa(k.proprietario), ...daPessoa(k.inquilino)] : [];
   };
-  const repasses = dados.repasses.filter((r) => r.status === "calculado" && bate(q, ...doContrato(r.contratoId)));
+  // aprovado, e depois o Pix ou a divisão mudou: volta para a fila, porque quem aprovou não viu o destino de agora
+  const repasses = dados.repasses.filter((r) => (r.status === "calculado" || mudouDepoisDeAprovar(r, contrato(r.contratoId))) && bate(q, ...doContrato(r.contratoId)));
   const multas = dados.multas.filter((m) => m.status === "proposta" && bate(q, m.motivo, m.clausula, ...doContrato(m.contratoId)));
   const comissoes = dados.vendas.filter((v) => v.comissaoStatus === "enviada" && bate(q, v.imovel, v.imovelCod, ...daPessoa(v.vendedor), ...daPessoa(v.comprador)));
   const contasPagar = dados.contasPagar
@@ -37,12 +43,9 @@ export default function Aprovacoes() {
   const outras = pendenciasDe(perfil, dados, regras).filter((p) => p.aprovar && p.href !== "/aprovacoes" && bate(q, p.texto));
   const totalRep = repasses.reduce((a, r) => a + r.liquido, 0);
 
-  const aprovarRepasse = (id: string) => {
-    const r = dados.repasses.find((x) => x.id === id);
-    if (!r) return;
-    mudar("repasses", id, { status: "aprovado", aprovado: feito() });
-    registrar("Locação", `aprovou repasse de ${brl(r.liquido)} (${contrato(r.contratoId)?.imovel ?? ""})`);
-    avisar("Repasse aprovado");
+  const aprovar = (rs: Repasse[]) => {
+    for (const r of rs) aprovarRepasse(r);
+    avisar(rs.length === 1 ? "Repasse aprovado" : `${rs.length} repasses aprovados`);
   };
 
   return (
@@ -56,7 +59,7 @@ export default function Aprovacoes() {
           titulo={`Repasses (${repasses.length})`}
           acao={
             repasses.length > 1 && pode(perfil, "repasse") ? (
-              <Botao pequeno onClick={() => repasses.forEach((r) => void aprovarRepasse(r.id))} icone={Check}>
+              <Botao pequeno onClick={() => aprovar(repasses)} icone={Check}>
                 Aprovar todos: {brl(totalRep)}
               </Botao>
             ) : undefined
@@ -72,42 +75,63 @@ export default function Aprovacoes() {
                   <th>Imóvel</th>
                   <th className="n">Aluguel</th>
                   <th className="n">Taxa</th>
-                  <th className="n">Descontos</th>
+                  <th className="n">Outros</th>
                   <th className="n">Líquido</th>
                   <th>Previsto</th>
                   <th />
                 </tr>
               </thead>
               <tbody>
-                {repasses.map((r) => (
-                  <tr key={r.id}>
-                    <td className="font-medium">{contrato(r.contratoId)?.proprietario.nome}</td>
-                    <td>{contrato(r.contratoId)?.imovel}</td>
-                    <td className="n">{brl(r.bruto)}</td>
-                    <td className="n">
-                      {brl(r.taxa)} <span className="text-cinza">({num(r.taxaPct)}%)</span>
-                    </td>
-                    <td className="n" title={r.descontoMotivo}>
-                      {r.descontos ? brl(r.descontos) : "—"}
-                    </td>
-                    <td className="n font-semibold">{brl(r.liquido)}</td>
-                    <td>
-                      {br(r.previsto)} <span className="text-[12px] text-cinza">{prazo(r.previsto)}</span>
-                    </td>
-                    <td>
-                      <Botao
-                        pequeno
-                        tom="cheio"
-                        disabled={!pode(perfil, "repasse")}
-                        title={pode(perfil, "repasse") ? undefined : `Quem aprova: ${quemPode("repasse")}`}
-                        onClick={() => aprovarRepasse(r.id)}
-                        icone={Check}
-                      >
-                        Aprovar
-                      </Botao>
-                    </td>
-                  </tr>
-                ))}
+                {repasses.map((r) => {
+                  const k = contrato(r.contratoId);
+                  const partes = k && r.liquido > 0 ? partesDoRepasse(r, k) : [];
+                  const mudou = mudouDepoisDeAprovar(r, k);
+                  return (
+                    <tr key={r.id}>
+                      <td>
+                        <span className="block">
+                          <span className="font-medium">{k?.proprietario.nome}</span>
+                          {/* quem aprova vê para onde o dinheiro vai */}
+                          {partes.map((p) => (
+                            <span key={p.id} className="block text-[12px] text-cinza">
+                              {partes.length > 1 && `${p.nome}: ${brl(p.valor)}, `}
+                              {p.pix ? `Pix ${p.pix}` : "sem Pix no contrato"}
+                            </span>
+                          ))}
+                          {mudou && (
+                            <span className="block text-[13px] text-erro">
+                              O destino mudou depois da aprovação, por {k?.pixMudou?.por}. Confirme com o proprietário por telefone.
+                            </span>
+                          )}
+                        </span>
+                      </td>
+                      <td>{k?.imovel}</td>
+                      <td className="n">{brl(r.bruto)}</td>
+                      <td className="n">
+                        {brl(r.taxa)} <span className="text-cinza">({num(r.taxaPct)}%)</span>
+                      </td>
+                      <td className="n">
+                        <OutrosDoRepasse r={r} c={dados.cobrancas.find((x) => x.contratoId === r.contratoId && x.comp === r.comp)} />
+                      </td>
+                      <td className="n font-semibold">{brl(r.liquido)}</td>
+                      <td>
+                        {br(r.previsto)} <span className="text-[12px] text-cinza">{prazo(r.previsto)}</span>
+                      </td>
+                      <td>
+                        <Botao
+                          pequeno
+                          tom="cheio"
+                          disabled={!pode(perfil, "repasse")}
+                          title={pode(perfil, "repasse") ? undefined : `Quem aprova: ${quemPode("repasse")}`}
+                          onClick={() => aprovar([r])}
+                          icone={Check}
+                        >
+                          {mudou ? "Aprovar de novo" : "Aprovar"}
+                        </Botao>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </Tabela>
           )}
@@ -240,7 +264,7 @@ export default function Aprovacoes() {
                   mudar("multas", m.id, { status, decisao: feito() });
                   registrar("Locação", `${status === "aprovada" ? "aprovou" : "recusou"} multa de ${brl(m.valor)} (${k?.imovel ?? ""})`);
                   if (status === "aprovada") {
-                    const c = dados.cobrancas.filter((x) => x.contratoId === m.contratoId && !x.pagoEm).sort((a, b) => a.vencimento.localeCompare(b.vencimento))[0];
+                    const c = dados.cobrancas.filter((x) => x.contratoId === m.contratoId && emAberto(x)).sort((a, b) => a.vencimento.localeCompare(b.vencimento))[0];
                     if (c) {
                       mudar("cobrancas", c.id, { extra: c.extra + m.valor, extraMotivo: [c.extraMotivo, `Multa: ${m.motivo}`].filter(Boolean).join("; ") });
                       avisar("Multa aprovada e somada à próxima cobrança em aberto");

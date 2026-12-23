@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { senhaFraca } from "@/lib/permissao";
 import { useSarto } from "@/lib/store";
-import { Botao, Nota } from "./ui";
+import { Botao, Confirmar, Nota } from "./ui";
 
 /** Trocar a própria senha. No primeiro acesso, é a única coisa que a tela mostra. */
 export function TrocarSenha({ primeira = false }: { primeira?: boolean }) {
@@ -76,5 +76,63 @@ export function TrocarSenha({ primeira = false }: { primeira?: boolean }) {
         {indo ? "Trocando…" : "Trocar senha"}
       </Botao>
     </form>
+  );
+}
+
+/** Antes de mudar para onde vai o dinheiro, quem está logado digita a senha de novo. O servidor libera por 10 minutos. */
+export function ConfirmarSenha({ aberta, motivo, onSim, onNao }: { aberta: boolean; motivo: string; onSim: () => void; onNao: () => void }) {
+  const [senha, setSenha] = useState("");
+  const [erro, setErro] = useState("");
+  const [indo, setIndo] = useState(false);
+  const fechar = () => {
+    setSenha("");
+    setErro("");
+    onNao();
+  };
+  const conferir = async () => {
+    if (indo) return;
+    if (!senha) return setErro("Digite a sua senha.");
+    setIndo(true);
+    setErro("");
+    try {
+      const r = await fetch("/api/conta/confirmar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ senha }) });
+      const j = (await r.json().catch(() => ({}))) as { erro?: string };
+      if (!r.ok) return setErro(j.erro ?? "Não consegui conferir a senha. Tente de novo.");
+      setSenha("");
+      onSim();
+    } catch {
+      setErro("Sem conexão. O que você preencheu continua aqui: tente de novo quando a internet voltar.");
+    } finally {
+      setIndo(false);
+    }
+  };
+  return (
+    <Confirmar
+      aberta={aberta}
+      titulo="Confirme que é você"
+      sim="Confirmar e salvar"
+      onNao={fechar}
+      onSim={() => void conferir()}
+      texto={
+        <form
+          className="space-y-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void conferir();
+          }}
+        >
+          <p>{motivo}</p>
+          <label className="block text-[13px] font-medium text-tinta">
+            Sua senha do painel
+            <input type="password" autoComplete="current-password" className="campo mt-1.5" value={senha} onChange={(e) => setSenha(e.target.value)} />
+          </label>
+          {erro && (
+            <p role="alert" className="text-[13px] text-erro">
+              {erro}
+            </p>
+          )}
+        </form>
+      }
+    />
   );
 }

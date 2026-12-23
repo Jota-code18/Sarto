@@ -17,15 +17,16 @@ export default function Obrigacoes() {
   const linhas = useMemo(() => linhasDimob(dados.contratos, dados.cobrancas, dados.repasses, ano), [dados, ano]);
   const fora = dados.contratos.filter((k) => k.status !== "encerrado" && !entraNaDimob(k));
   const donos = useMemo(() => {
-    const m = new Map<string, { nome: string; doc: string; bruto: number; taxa: number; n: number }>();
+    const m = new Map<string, { nome: string; doc: string; bruto: number; taxa: number; imposto: number; n: number }>();
     for (const l of linhas) {
-      const c = semAcento(l.contrato.proprietario.nome);
-      const x = m.get(c) ?? { nome: l.contrato.proprietario.nome, doc: l.contrato.proprietario.doc, bruto: 0, taxa: 0, n: 0 };
-      m.set(c, { ...x, bruto: arred(x.bruto + l.total.aluguel), taxa: arred(x.taxa + l.total.comissao), n: x.n + 1 });
+      const c = semAcento(l.dono.nome);
+      const x = m.get(c) ?? { nome: l.dono.nome, doc: l.dono.doc, bruto: 0, taxa: 0, imposto: 0, n: 0 };
+      m.set(c, { ...x, bruto: arred(x.bruto + l.total.aluguel), taxa: arred(x.taxa + l.total.comissao), imposto: arred(x.imposto + l.total.imposto), n: x.n + 1 });
     }
     return [...m.values()].sort((a, b) => a.nome.localeCompare(b.nome));
   }, [linhas]);
-  const faltas = linhas.filter((l) => l.pendencias.length);
+  // imóvel de dois donos tem duas linhas, mas a pendência é do contrato
+  const faltas = linhas.filter((l, i) => l.pendencias.length && linhas.findIndex((x) => x.contrato.id === l.contrato.id) === i);
   const [q, setQ] = useBusca("/locacao/obrigacoes");
   const donosVistos = donos.filter((d) => bate(q, d.nome, d.doc));
 
@@ -101,6 +102,7 @@ export default function Obrigacoes() {
               <th className="n">Imóveis</th>
               <th className="n">Aluguéis</th>
               <th className="n">Taxas</th>
+              <th className="n">IR retido</th>
               <th />
             </tr>
           </thead>
@@ -112,6 +114,7 @@ export default function Obrigacoes() {
                 <td className="n">{d.n}</td>
                 <td className="n">{brl(d.bruto)}</td>
                 <td className="n">{brl(d.taxa)}</td>
+                <td className="n">{d.imposto ? brl(d.imposto) : "—"}</td>
                 <td className="text-right">
                   <a className={estiloBotao("linha", true)} href={`/imprimir?tipo=informe&ano=${ano}&dono=${encodeURIComponent(d.nome)}`} target="_blank" rel="noreferrer">
                     Informe

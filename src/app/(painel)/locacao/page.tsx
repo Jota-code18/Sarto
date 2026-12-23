@@ -2,6 +2,7 @@
 import { useRascunho } from "@/componentes/rascunho";
 import { CertidoesSoltas } from "@/componentes/certidoesSoltas";
 import { ChecklistDocumentos } from "@/componentes/documentos";
+import { Coproprietarios, Ocupantes } from "@/componentes/partesDoContrato";
 import { AbaDossie } from "@/componentes/dossie";
 import { type AlvoConta, CelulaConta, GavetaConta } from "@/componentes/encargos";
 import { FinanceiroLigado } from "@/componentes/financeiroLigado";
@@ -11,18 +12,13 @@ import { Download, FileText, Plus, Trash2, Upload } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { usePosso } from "@/componentes/ficha";
-import {
-  CAMPO_TEM_PROCURADOR,
-  CAMPOS_PESSOA,
-  CampoNumero,
-  campoPix,
-  camposMobilia,
-  Formulario,
-  GRUPO_PROCURADOR,
-  type GrupoDef,
-  obrigatoriosVazios,
-  PRAZOS_ADM,
-} from "@/componentes/formulario";
+import { CampoNumero, Formulario, obrigatoriosVazios } from "@/componentes/formulario";
+import { BuscarCep } from "@/componentes/cep";
+import { ReguaDoContrato } from "@/componentes/emails";
+import { FaturasDoContrato, GavetaFatura, SITUACAO_FATURA } from "@/componentes/fatura";
+import { FiltrosSalvos } from "@/componentes/filtrosSalvos";
+import { LancamentosContrato } from "@/componentes/lancamentosContrato";
+import { ConfirmarSenha } from "@/componentes/senha";
 import { pixDe, procuradorDe, telsDe } from "@/lib/contatos";
 import {
   Abas,
@@ -52,7 +48,8 @@ import { lerCsv } from "@/lib/extrato";
 import { baixarArquivo, brl, csv, lerValor, mascaraDoc, mascaraTel, novoId, num, semAcento } from "@/lib/formato";
 import { resumoDocumentos, situacaoDocumentos } from "@/lib/documentos";
 import { dossieDe, tituloDoDossie } from "@/lib/dossieLocacao";
-import { aPedir, CODIGO, CONTAS, comPedido, encargosDoMes, modoEncargos, textoPedido } from "@/lib/encargos";
+import { emAberto, valorDaFatura } from "@/lib/fatura";
+import { aPedir, CONTAS, comPedido, encargosDoMes, modoEncargos, textoPedido } from "@/lib/encargos";
 import {
   alertasContrato,
   CHECK_CONTRATO,
@@ -80,216 +77,13 @@ import { acao, useSarto } from "@/lib/store";
 import type { Contrato, Regras } from "@/lib/tipos";
 import { AluguelEscalonado, CondicoesEspeciais } from "@/componentes/condicoes";
 import { entraNaDimob } from "@/lib/dimob";
+import { dosOutros } from "@/lib/busca";
+import { coproprietariosDe, faltaNosDonos, faltaNosOcupantes, mudouDestino, ocupantesDe } from "@/lib/donos";
+import { GRUPOS } from "./campos";
+import { CadastroEmEtapas, etapaGuardada } from "./etapas";
 
 const COR = { verde: "ok", amarelo: "alerta", vermelho: "erro" } as const;
 const NOME_COR = { verde: "Em dia", amarelo: "Atenção", vermelho: "Resolver" };
-
-const GARANTIAS = Object.entries(NOMES_GARANTIA).map(([id, nome]) => ({ id, nome }));
-const comGarantia =
-  (...t: string[]) =>
-  (v: Record<string, unknown>) =>
-    t.includes(String(v.garantiaTipo ?? ""));
-
-const admComPrazo = (v: Record<string, unknown>) => !admIndeterminada(v as Pick<Contrato, "adm">);
-
-/**
- * Na ordem em que o contrato acontece, como no JetImob: o imóvel e as partes, o prazo, o que o inquilino
- * paga, as multas, o que fica com a Sarto, a DIMOB e a garantia. Cada seção diz em uma frase o que decide.
- */
-const TODOS_GRUPOS: GrupoDef[] = [
-  {
-    grupo: "Imóvel",
-    descricao: "Qual imóvel e o que a Sarto faz nele. CEP, cidade e UF vão para a DIMOB.",
-    campos: [
-      {
-        k: "modalidade",
-        nome: "A Sarto",
-        tipo: "opcoes",
-        col: 3,
-        opcoes: [
-          { id: "administracao", nome: "Administra (cobra e repassa)" },
-          { id: "intermediacao", nome: "Só intermediou a locação" },
-        ],
-      },
-      { k: "honorarios", nome: "Honorários da intermediação", tipo: "dinheiro", col: 3, se: (v) => v.modalidade === "intermediacao" },
-      { k: "codigo", nome: "Código", col: 2 },
-      { k: "imovel", nome: "Imóvel", col: 4, obrigatorio: true, dica: "Como a equipe chama: prédio e unidade" },
-      { k: "endereco", nome: "Endereço completo", col: 4 },
-      { k: "bairro", nome: "Bairro", col: 2 },
-      { k: "cep", nome: "CEP", col: 2 },
-      { k: "cidade", nome: "Cidade", col: 3 },
-      { k: "uf", nome: "UF", col: 1 },
-      ...camposMobilia(),
-    ],
-  },
-  {
-    grupo: "Proprietário",
-    descricao: "Quem recebe o aluguel. O Pix do repasse é a primeira chave. Se mora fora ou outra pessoa assina por ele, marque o procurador.",
-    campos: [
-      ...CAMPOS_PESSOA("proprietario", "Nome", true),
-      campoPix((v) => v.modalidade !== "intermediacao"),
-      { k: "imoveisDoDono", nome: "Imóveis na Sarto", tipo: "numero", col: 2, dica: "3 ou mais usa a taxa reduzida", se: (v) => v.modalidade !== "intermediacao" },
-      CAMPO_TEM_PROCURADOR,
-    ],
-  },
-  GRUPO_PROCURADOR,
-  { grupo: "Inquilino", descricao: "Quem paga o aluguel. CPF ou CNPJ é obrigatório na DIMOB.", campos: CAMPOS_PESSOA("inquilino", "Nome", true) },
-  {
-    grupo: "Prazo e reajuste",
-    descricao: "Quando o contrato começa e termina, e como o aluguel é corrigido todo ano.",
-    campos: [
-      { k: "inicio", nome: "Início", tipo: "data", col: 2, obrigatorio: true },
-      { k: "fim", nome: "Fim", tipo: "data", col: 2, obrigatorio: true },
-      {
-        k: "status",
-        nome: "Situação",
-        tipo: "opcoes",
-        col: 2,
-        opcoes: [
-          { id: "ativo", nome: "Ativo" },
-          { id: "encerrando", nome: "Em saída" },
-          { id: "encerrado", nome: "Encerrado" },
-        ],
-      },
-      { k: "indice", nome: "Índice de reajuste", tipo: "opcoes", col: 2, opcoes: ["IGP-M", "IPCA", "INPC"] },
-      { k: "ultimoReajuste", nome: "Último reajuste ou início", tipo: "data", col: 2 },
-    ],
-  },
-  {
-    grupo: "Aluguel e encargos",
-    descricao: "O que o inquilino paga todo mês, como paga e em que dia vence.",
-    campos: [
-      { k: "aluguel", nome: "Aluguel", tipo: "dinheiro", col: 2, obrigatorio: true },
-      { k: "condominio", nome: "Condomínio", tipo: "dinheiro", col: 2 },
-      { k: "iptuMensal", nome: "IPTU por mês", tipo: "dinheiro", col: 2 },
-      {
-        k: "encargos",
-        nome: "Condomínio e IPTU",
-        tipo: "opcoes",
-        col: 3,
-        opcoes: [
-          { id: "separados", nome: "O inquilino paga direto" },
-          { id: "no_boleto", nome: "Somados ao aluguel no boleto" },
-          { id: "inclusos", nome: "Inclusos no aluguel (a Sarto paga)" },
-        ],
-        dica: "Inclusos: a Sarto paga e tira do repasse",
-      },
-      {
-        k: "pagamento",
-        nome: "Pagamento",
-        tipo: "opcoes",
-        col: 3,
-        opcoes: [
-          { id: "vencido", nome: "Vencido: paga o mês usado" },
-          { id: "antecipado", nome: "Antecipado: 1º aluguel na assinatura" },
-        ],
-      },
-      { k: "diaVencimento", nome: "Dia do vencimento", tipo: "numero", col: 2 },
-    ],
-  },
-  {
-    grupo: "Códigos das contas",
-    descricao: "Com o que se acha a 2ª via no site de cada empresa. Aparecem em Encargos dos imóveis, com botão de copiar.",
-    campos: [
-      { k: "codigos.agua", nome: CODIGO.agua.nome, col: 3, dica: `Fica ${CODIGO.agua.onde}` },
-      { k: "codigos.energia", nome: CODIGO.energia.nome, col: 3, dica: `Fica ${CODIGO.energia.onde}` },
-      { k: "codigos.iptu", nome: CODIGO.iptu.nome, col: 3, dica: `Fica ${CODIGO.iptu.onde}` },
-      { k: "codigos.administradora", nome: "Administradora do condomínio", col: 3 },
-      { k: "codigos.administradoraContato", nome: "Telefone ou e-mail da administradora", col: 3 },
-      { k: "codigos.administradoraSite", nome: "Site da 2ª via do condomínio", col: 3, dica: "Endereço completo, com https://" },
-    ],
-  },
-  {
-    grupo: "Multas",
-    descricao: "O que se cobra de quem atrasa e de quem sai antes do fim.",
-    campos: [
-      { k: "multaPct", nome: "Multa por atraso (%)", tipo: "numero", col: 2 },
-      { k: "jurosMes", nome: "Juros ao mês (%)", tipo: "numero", col: 2 },
-      {
-        k: "rescisoriaModo",
-        nome: "Multa rescisória",
-        tipo: "opcoes",
-        col: 3,
-        opcoes: [
-          { id: "pct_restante", nome: "% dos aluguéis que faltam" },
-          { id: "alugueis", nome: "Aluguéis proporcionais ao que falta" },
-        ],
-      },
-      { k: "rescisoriaValor", nome: "% ou nº de aluguéis", tipo: "numero", col: 3, dica: "Vazio: o % de Configurações ou 3 aluguéis" },
-    ],
-  },
-  {
-    grupo: "Taxas e repasse",
-    descricao: "O que fica com a Sarto e quando o proprietário recebe. Vazio usa as regras de Configurações.",
-    campos: [
-      { k: "taxaAdmPct", nome: "Administração (%)", tipo: "numero", col: 2, dica: "Vazio: a regra (10% ou 8%)" },
-      { k: "taxaCaptacaoPct", nome: "1º aluguel (%)", tipo: "numero", col: 2 },
-      { k: "taxaRenovacaoPct", nome: "Renovação (% do aluguel)", tipo: "numero", col: 2 },
-      {
-        k: "repasseModo",
-        nome: "Repasse",
-        tipo: "opcoes",
-        col: 3,
-        opcoes: [
-          { id: "dias_uteis", nome: "Dias úteis depois do pagamento" },
-          { id: "dia_fixo", nome: "Dia fixo do mês" },
-        ],
-      },
-      { k: "repasseDiasUteis", nome: "Dias úteis", tipo: "numero", col: 3, dica: "Vazio: o de Configurações", se: (v) => v.repasseModo === "dias_uteis" },
-      { k: "diaRepasse", nome: "Dia do repasse", tipo: "numero", col: 3, se: (v) => v.repasseModo !== "dias_uteis" },
-    ],
-  },
-  {
-    grupo: "Contrato de administração",
-    descricao: "O contrato entre a Sarto e o proprietário, separado do de locação.",
-    campos: [
-      { k: "adm.inicio", nome: "Assinado em", tipo: "data", col: 2 },
-      { k: "adm.prazo", nome: "Prazo", tipo: "opcoes", col: 2, opcoes: PRAZOS_ADM },
-      { k: "adm.meses", nome: "Vigência (meses)", tipo: "numero", col: 2, dica: "Vazio: o de Configurações", se: admComPrazo },
-      { k: "adm.avisoDias", nome: "Aviso para não renovar (dias)", tipo: "numero", col: 2, dica: "Vazio: o de Configurações", se: admComPrazo },
-      { k: "adm.avisoDias", nome: "Aviso para encerrar (dias)", tipo: "numero", col: 2, dica: "Sem data de fim: vale até alguém avisar", se: (v) => !admComPrazo(v) },
-      { k: "adm.renovaAuto", nome: "Renova sozinho no fim", tipo: "sim", col: 2, se: admComPrazo },
-      { k: "adm.anterior", nome: "Veio de outra administradora? Qual", col: 4, dica: "Preenchido, os documentos pedem o aditivo" },
-    ],
-  },
-  {
-    grupo: "DIMOB",
-    descricao: "Declaração anual à Receita dos aluguéis que a Sarto recebe. Os valores saem das cobranças pagas e dos repasses.",
-    campos: [
-      { k: "dimob", nome: "Incluir no relatório da DIMOB", tipo: "sim", col: 3, dica: "Na intermediação, só se a Sarto também recebe os aluguéis" },
-      { k: "rural", nome: "Imóvel rural", tipo: "sim", col: 3 },
-    ],
-  },
-  {
-    grupo: "Garantia e seguro",
-    descricao: "O que protege o proprietário se o inquilino não pagar, e o seguro incêndio.",
-    campos: [
-      { k: "garantiaTipo", nome: "Tipo", tipo: "opcoes", col: 3, opcoes: GARANTIAS },
-      {
-        k: "garantiaValor",
-        nome: "Valor",
-        tipo: "dinheiro",
-        col: 3,
-        se: comGarantia("caucao", "titulo", "seguro_fianca", "fianca_empresa", "outra"),
-        dica: "Caução é do inquilino: fica à parte, a devolver",
-      },
-      { k: "garantiaEmpresa", nome: "Seguradora ou empresa", col: 3, se: comGarantia("seguro_fianca", "fianca_empresa", "titulo", "outra") },
-      { k: "garantiaApolice", nome: "Nº da apólice, proposta ou título", col: 3, se: comGarantia("seguro_fianca", "fianca_empresa", "titulo", "outra") },
-      { k: "garantiaLimite", nome: "Limite de cobertura", tipo: "dinheiro", col: 3, se: comGarantia("seguro_fianca", "fianca_empresa") },
-      { k: "garantiaVence", nome: "Garantia vence", tipo: "data", col: 3, se: comGarantia("seguro_fianca", "fianca_empresa", "titulo", "outra") },
-      ...CAMPOS_PESSOA("fiador", "Fiador").map((c) => ({ ...c, se: comGarantia("fiador") })),
-      { k: "garantia", nome: "Detalhes da garantia", col: 6 },
-      { k: "seguroVence", nome: "Seguro incêndio vence", tipo: "data", col: 2 },
-    ],
-  },
-  { grupo: "Observações", campos: [{ k: "obs", nome: "Observações", tipo: "area", col: 6, linhas: 3 }] },
-];
-
-/** Na intermediação o proprietário cuida da cobrança e do repasse: somem os campos da administração */
-const SO_ADMINISTRACAO = new Set(["Contrato de administração", "Taxas e repasse", "Códigos das contas"]);
-const GRUPOS: GrupoDef[] = TODOS_GRUPOS.map((g) =>
-  SO_ADMINISTRACAO.has(g.grupo) ? { ...g, campos: g.campos.map((c) => ({ ...c, se: (v: Record<string, unknown>) => v.modalidade !== "intermediacao" && (!c.se || c.se(v)) })) } : g,
-);
 
 /** Contrato antigo abre com os campos novos já lidos do que ele tinha */
 const comPadroes = (k: Contrato): Contrato => ({
@@ -310,6 +104,16 @@ const comAluguelDeHoje = (k: Contrato): Contrato => ({ ...k, aluguel: aluguelVig
 const textoAluguel = (k: Contrato) => {
   const f = proximaFaixa(k, hoje());
   return `${brl(aluguelVigente(k, hoje()))}${f ? ` (escalonado: ${brl(f.aluguel)} a partir de ${br(f.em)})` : k.faixas?.length ? " (escalonado)" : ""}`;
+};
+
+/** Coproprietários e ocupantes na visão geral, só quando o contrato tem */
+const outrasPartes = (k: Contrato): [string, string][] => {
+  const donos = coproprietariosDe(k);
+  const ocupantes = ocupantesDe(k);
+  return [
+    ...(donos.length ? [["Coproprietários", donos.map((c) => (c.parte ? `${c.nome} (${num(c.parte)}%)` : c.nome)).join(", ")] as [string, string]] : []),
+    ...(ocupantes.length ? [["Ocupantes autorizados", ocupantes.map((o) => o.nome).join(", ")] as [string, string]] : []),
+  ];
 };
 
 /** Renovação assinada: novo prazo e novo valor. A taxa de renovação sai do 1º aluguel do novo período. */
@@ -348,7 +152,7 @@ function Rescisoria({ k }: { k: Contrato }) {
   const [dia, setDia] = useState(hoje());
   const [semAviso, setSemAviso] = useState(false);
   const m = multaRescisoria(k, dia, regras, semAviso);
-  const aberta = dados.cobrancas.filter((c) => c.contratoId === k.id && !c.pagoEm).sort((a, b) => b.comp.localeCompare(a.comp))[0];
+  const aberta = dados.cobrancas.filter((c) => c.contratoId === k.id && emAberto(c)).sort((a, b) => b.comp.localeCompare(a.comp))[0];
   const livre = aberta && (!aberta.extra || /^multa rescis/i.test(aberta.extraMotivo));
   return (
     <section className="space-y-3">
@@ -561,20 +365,28 @@ function TaxaNaLinha({ k, regras, editavel }: { k: Contrato; regras: Regras; edi
 }
 
 export default function Locacao() {
-  const { dados, regras, perfil } = useSarto();
+  const { dados, regras, perfil, sessao } = useSarto();
   const { salvar, remover, avisar, registrar, varios } = acao();
   const editaContrato = usePosso("contratos", true);
   const pc = useParam("c");
   const [aberto, setAberto] = useState<string | null>(pc);
   const [ed, setEd] = useState<Contrato | null>(null);
   const pAba = useParam("aba");
-  const [aba, setAba] = useState<"visao" | "documentos" | "contas" | "dados" | "saida" | "dossie">(pAba === "dossie" || pAba === "contas" ? pAba : "visao");
+  const [aba, setAba] = useState<"visao" | "faturas" | "documentos" | "contas" | "dados" | "saida" | "dossie">(
+    pAba === "dossie" || pAba === "contas" || pAba === "faturas" ? pAba : "visao",
+  );
   const [q, setQ] = useBusca("/locacao");
   const [f, setF] = useState<"" | "vermelho" | "amarelo" | "verde">("");
   const [fd, setFd] = useState<"" | "faltando" | "completos">("");
   // administração (cobra e repassa) ou intermediação (só a locação): cada uma na sua aba
   const [modo, setModo] = useState<"adm" | "inter">(() => (dados.contratos.some((k) => k.id === pc && intermediacao(k)) ? "inter" : "adm"));
   const [apaga, setApaga] = useState(false);
+  const [fatura, setFatura] = useState<string | null>(null);
+  /** contrato novo entra em etapas; quem prefere pode abrir o formulário inteiro */
+  const [inteiro, setInteiro] = useState(false);
+  const [etapa, setEtapa] = useState(0);
+  /** mudança no destino do repasse: espera a senha para gravar */
+  const [espera, setEspera] = useState<(() => void) | null>(null);
 
   const novo = (): Contrato => ({
     id: novoId(),
@@ -629,7 +441,7 @@ export default function Locacao() {
   const lista = daAba
     .filter((l) => modo === "inter" || !f || l.cor === f)
     .filter((l) => !fd || (fd === "faltando" ? l.docs.faltam > 0 : l.docs.faltam === 0))
-    .filter((l) => !t || semAcento(`${l.k.codigo} ${l.k.imovel} ${l.k.inquilino.nome} ${l.k.proprietario.nome}`).includes(t))
+    .filter((l) => !t || semAcento(`${l.k.codigo} ${l.k.imovel} ${l.k.inquilino.nome} ${l.k.proprietario.nome} ${dosOutros(l.k).join(" ")}`).includes(t))
     .sort((a, b) => ["vermelho", "amarelo", "verde"].indexOf(a.cor) - ["vermelho", "amarelo", "verde"].indexOf(b.cor));
   const ver = linhas.find((l) => l.k.id === aberto);
 
@@ -647,11 +459,34 @@ export default function Locacao() {
           atual,
         ),
         ...faltaNasFaixas(atual.faixas),
+        ...faltaNosDonos(atual.coproprietarios),
+        ...faltaNosOcupantes(atual.ocupantes),
       ]
     : [];
   const fechar = () => {
     setAberto(null);
     setEd(null);
+  };
+  const cadastrar = () => {
+    setInteiro(false);
+    setEtapa(0);
+    abrir(novo(), "dados");
+  };
+  /** Grava o contrato. Se o destino do repasse mudou, pede a senha antes: sem ela, o servidor recusa. */
+  const guardar = (n: Contrato, depois?: () => void) => {
+    const grava = () => {
+      salvar("contratos", n);
+      depois?.();
+    };
+    if (
+      sessao &&
+      mudouDestino(
+        dados.contratos.find((c) => c.id === n.id),
+        n,
+      )
+    )
+      setEspera(() => grava);
+    else grava();
   };
 
   const importar = async (arq?: File) => {
@@ -746,7 +581,17 @@ export default function Locacao() {
       "text/csv;charset=utf-8",
     );
 
-  const avisoRascunho = useRascunho("contrato", atual, setEd, dados.contratos);
+  const avisoRascunho = useRascunho(
+    "contrato",
+    atual,
+    (n) => {
+      setEd(n);
+      // o contrato novo volta na etapa em que parou
+      if (!dados.contratos.some((c) => c.id === n.id)) setEtapa(etapaGuardada());
+    },
+    dados.contratos,
+  );
+  const emEtapas = !!atual && !existe && !inteiro;
   return (
     <>
       <Cabecalho area="LOCAÇÃO CONTRATOS" titulo="Contratos de locação" texto="O semáforo junta pagamento, contas, documentos, seguro, garantia, reajuste e prazo.">
@@ -757,7 +602,7 @@ export default function Locacao() {
         <Botao onClick={exportar} icone={Download}>
           Exportar
         </Botao>
-        <Botao tom="cheio" onClick={() => abrir(novo(), "dados")}>
+        <Botao tom="cheio" onClick={cadastrar}>
           <Plus size={16} /> Novo contrato
         </Botao>
       </Cabecalho>
@@ -831,12 +676,22 @@ export default function Locacao() {
             { id: "completos", nome: "Documentação completa" },
           ]}
         />
+        <FiltrosSalvos
+          lista="contratos"
+          atual={{ semaforo: f, documentos: fd, busca: q }}
+          vazio={{ semaforo: "", documentos: "", busca: "" }}
+          onAplicar={(x) => {
+            setF(x.semaforo as typeof f);
+            setFd(x.documentos as typeof fd);
+            setQ(x.busca);
+          }}
+        />
       </div>
       {lista.length === 0 ? (
         modo === "inter" ? (
           <Vazio
             acao={
-              <Botao onClick={() => abrir(novo(), "dados")} icone={Plus}>
+              <Botao onClick={cadastrar} icone={Plus}>
                 Cadastrar intermediação
               </Botao>
             }
@@ -846,7 +701,7 @@ export default function Locacao() {
         ) : (
           <Vazio
             acao={
-              <Botao onClick={() => abrir(novo(), "dados")} icone={Plus}>
+              <Botao onClick={cadastrar} icone={Plus}>
                 Cadastrar contrato
               </Botao>
             }
@@ -971,7 +826,8 @@ export default function Locacao() {
         sub={atual && [atual.codigo, atual.inquilino.nome].filter(Boolean).join(", ")}
         onFecha={fechar}
         rodape={
-          atual && (
+          atual &&
+          !emEtapas && (
             <>
               {existe && (
                 <Botao tom="texto" onClick={() => setApaga(true)} icone={Trash2}>
@@ -987,11 +843,12 @@ export default function Locacao() {
                 tom="cheio"
                 disabled={faltam.length > 0}
                 title={faltam.length ? `Falta: ${faltam.join(", ")}` : undefined}
-                onClick={() => {
-                  salvar("contratos", atual);
-                  avisar("Contrato salvo");
-                  fechar();
-                }}
+                onClick={() =>
+                  guardar(atual, () => {
+                    avisar("Contrato salvo");
+                    fechar();
+                  })
+                }
               >
                 Salvar contrato
               </Botao>
@@ -1000,7 +857,24 @@ export default function Locacao() {
         }
       >
         {avisoRascunho && <div className="mb-5">{avisoRascunho}</div>}
-        {atual && (
+        {atual && emEtapas && (
+          <CadastroEmEtapas
+            k={atual}
+            etapa={etapa}
+            onEtapa={setEtapa}
+            onMuda={setEd}
+            onInteiro={() => setInteiro(true)}
+            onSalvar={() =>
+              guardar(atual, () => {
+                registrar("Locação", `cadastrou o contrato de ${atual.imovel}`);
+                avisar("Contrato salvo. Agora anexe os documentos.");
+                setAberto(atual.id);
+                setAba("documentos");
+              })
+            }
+          />
+        )}
+        {atual && !emEtapas && (
           <>
             <Abas
               atual={aba}
@@ -1015,6 +889,7 @@ export default function Locacao() {
                     ]
                   : [
                       { id: "visao", nome: "Visão geral" },
+                      { id: "faturas", nome: "Faturas" },
                       { id: "documentos", nome: "Documentos" },
                       { id: "dossie", nome: "Dossiê" },
                       { id: "contas", nome: "Contas do imóvel" },
@@ -1045,6 +920,7 @@ export default function Locacao() {
                       ["Proprietário", atual.proprietario.nome],
                       ["Contato", telsDe(atual.proprietario).map(mascaraTel).join(", ")],
                       ...(procuradorDe(atual.proprietario) ? [["Procurador", procuradorDe(atual.proprietario)?.nome] as [string, string]] : []),
+                      ...outrasPartes(atual),
                     ]}
                   />
                 </div>
@@ -1112,6 +988,7 @@ export default function Locacao() {
                       ["Proprietário", atual.proprietario.nome],
                       ["Contato", telsDe(atual.proprietario).map(mascaraTel).join(", ")],
                       ...(procuradorDe(atual.proprietario) ? [["Procurador", procuradorDe(atual.proprietario)?.nome] as [string, string]] : []),
+                      ...outrasPartes(atual),
                       ["Pix", pixDe(atual.proprietario).join(", ")],
                     ]}
                   />
@@ -1132,14 +1009,14 @@ export default function Locacao() {
                     onMuda={(checklist) => {
                       const n = { ...atual, checklist };
                       setEd(n);
-                      if (existe) salvar("contratos", n);
+                      if (existe) guardar(n);
                     }}
                     pasta="contrato"
                     anexos={atual.anexos}
                     onAnexos={(anexos, checklist) => {
                       const n = { ...atual, anexos, checklist };
                       setEd(n);
-                      if (existe) salvar("contratos", n);
+                      if (existe) guardar(n);
                     }}
                   />
                 </div>
@@ -1147,12 +1024,13 @@ export default function Locacao() {
                   <Renovar
                     k={atual}
                     r={regras}
-                    onRenovar={(n) => {
-                      salvar("contratos", n);
-                      setEd(n);
-                      registrar("Locação", `renovou ${atual.imovel} até ${br(n.fim)}`);
-                      avisar("Renovação registrada. Anexe o termo assinado em Documentos.");
-                    }}
+                    onRenovar={(n) =>
+                      guardar(n, () => {
+                        setEd(n);
+                        registrar("Locação", `renovou ${atual.imovel} até ${br(n.fim)}`);
+                        avisar("Renovação registrada. Anexe o termo assinado em Documentos.");
+                      })
+                    }
                   />
                 )}
                 {existe && (
@@ -1160,10 +1038,11 @@ export default function Locacao() {
                     k={atual}
                     onAplicar={(aluguel, ultimoReajuste) => {
                       const n = { ...comNovoAluguel(atual, aluguel, ultimoReajuste), ultimoReajuste };
-                      salvar("contratos", n);
-                      setEd(n);
-                      registrar("Locação", `reajustou ${atual.imovel} de ${brl(aluguelVigente(atual, ultimoReajuste))} para ${brl(aluguel)}`);
-                      avisar("Reajuste aplicado. Vale para as próximas cobranças.");
+                      guardar(n, () => {
+                        setEd(n);
+                        registrar("Locação", `reajustou ${atual.imovel} de ${brl(aluguelVigente(atual, ultimoReajuste))} para ${brl(aluguel)}`);
+                        avisar("Reajuste aplicado. Vale para as próximas cobranças.");
+                      });
                     }}
                   />
                 )}
@@ -1179,9 +1058,9 @@ export default function Locacao() {
                         return (
                           <li key={c.id} className="flex items-center justify-between gap-3 py-2">
                             <span>{brComp(c.comp)}</span>
-                            <span className="tabular-nums">{brl(c.aluguel + c.encargos + c.extra)}</span>
-                            <Selo tom={s === "paga" ? "ok" : s === "atrasada" ? "erro" : "neutro"}>
-                              {s === "paga" ? `Paga em ${br(c.pagoEm)}` : s === "atrasada" ? "Em atraso" : `Vence ${br(c.vencimento)}`}
+                            <span className="tabular-nums">{brl(valorDaFatura(c))}</span>
+                            <Selo tom={SITUACAO_FATURA[s].tom}>
+                              {s === "paga" ? `Paga em ${br(c.pagoEm)}` : s === "a_vencer" ? `Vence ${br(c.vencimento)}` : SITUACAO_FATURA[s].nome}
                             </Selo>
                           </li>
                         );
@@ -1191,6 +1070,16 @@ export default function Locacao() {
                 {existe && <FinanceiroLigado por="contratoId" id={atual.id} />}
               </div>
             )}
+            {aba === "faturas" &&
+              !intermediacao(atual) &&
+              (existe ? (
+                <div className="space-y-8">
+                  <FaturasDoContrato contratoId={atual.id} onAbre={setFatura} />
+                  <LancamentosContrato contratoId={atual.id} onMuda={(lancamentos) => setEd({ ...atual, lancamentos })} />
+                </div>
+              ) : (
+                <Nota>Salve o contrato antes de lançar nas faturas.</Nota>
+              ))}
             {aba === "documentos" &&
               (existe ? (
                 <ChecklistDocumentos
@@ -1198,7 +1087,7 @@ export default function Locacao() {
                   onDispensar={(docsDispensados) => {
                     const n = { ...atual, docsDispensados };
                     setEd(n);
-                    salvar("contratos", n);
+                    guardar(n);
                   }}
                 />
               ) : (
@@ -1234,7 +1123,20 @@ export default function Locacao() {
                   valor={atual}
                   onMuda={setEd}
                   indice
-                  depois={{ iptuMensal: <AluguelEscalonado key={atual.id} k={atual} onMuda={(m) => setEd({ ...atual, ...m })} /> }}
+                  depois={{
+                    cep: <BuscarCep cep={atual.cep ?? ""} onAchou={(e) => setEd({ ...atual, ...e })} />,
+                    ...(intermediacao(atual) ? {} : { diaVencimento: <ReguaDoContrato k={atual} onMuda={(regua) => setEd({ ...atual, regua })} /> }),
+                    iptuMensal: <AluguelEscalonado key={atual.id} k={atual} onMuda={(m) => setEd({ ...atual, ...m })} />,
+                    "inquilino.email": <Ocupantes lista={atual.ocupantes} onMuda={(ocupantes) => setEd({ ...atual, ocupantes })} />,
+                    "proprietario.temProcurador": (
+                      <Coproprietarios
+                        lista={atual.coproprietarios}
+                        principal={atual.proprietario.nome}
+                        comRepasse={!intermediacao(atual)}
+                        onMuda={(coproprietarios) => setEd({ ...atual, coproprietarios })}
+                      />
+                    ),
+                  }}
                 />
                 {!intermediacao(atual) && <CondicoesEspeciais k={atual} onMuda={(m) => setEd({ ...atual, ...m })} />}
               </div>
@@ -1261,19 +1163,20 @@ export default function Locacao() {
                       onAnexos={(anexosSaida, saida) => {
                         const n = { ...atual, anexosSaida, saida };
                         setEd(n);
-                        if (existe) salvar("contratos", n);
+                        if (existe) guardar(n);
                       }}
                     />
                     {existe && <Rescisoria k={atual} />}
                     <Botao
                       tom="cheio"
                       disabled={!CHECK_SAIDA.every((c) => atual.saida[c.id]) || !pode(perfil, "reajuste")}
-                      onClick={() => {
-                        salvar("contratos", { ...atual, status: "encerrado" });
-                        registrar("Locação", `encerrou o contrato de ${atual.imovel}`);
-                        avisar("Contrato encerrado");
-                        fechar();
-                      }}
+                      onClick={() =>
+                        guardar({ ...atual, status: "encerrado" }, () => {
+                          registrar("Locação", `encerrou o contrato de ${atual.imovel}`);
+                          avisar("Contrato encerrado");
+                          fechar();
+                        })
+                      }
                     >
                       Encerrar contrato
                     </Botao>
@@ -1284,6 +1187,16 @@ export default function Locacao() {
           </>
         )}
       </Gaveta>
+      <GavetaFatura id={fatura} onFecha={() => setFatura(null)} />
+      <ConfirmarSenha
+        aberta={!!espera}
+        motivo="O destino do repasse mudou: a chave Pix, quem recebe ou a parte de cada um. Confira com o proprietário por telefone antes de salvar."
+        onNao={() => setEspera(null)}
+        onSim={() => {
+          espera?.();
+          setEspera(null);
+        }}
+      />
       <Confirmar
         aberta={apaga}
         titulo="Excluir este contrato?"
@@ -1291,6 +1204,10 @@ export default function Locacao() {
         sim="Excluir contrato"
         onNao={() => setApaga(false)}
         onSim={() => {
+          if (atual && dados.boletos.some((b) => b.contratoId === atual.id && b.situacao === "aberto")) {
+            setApaga(false);
+            return avisar("Este contrato tem boleto em aberto no Sicoob. Cancele a fatura antes de excluir.", "erro");
+          }
           if (atual) {
             for (const c of dados.cobrancas.filter((x) => x.contratoId === atual.id)) remover("cobrancas", c.id);
             for (const c of dados.repasses.filter((x) => x.contratoId === atual.id)) remover("repasses", c.id);

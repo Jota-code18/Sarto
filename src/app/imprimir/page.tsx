@@ -8,6 +8,9 @@ import { faltando, TIPOS_IMOVEL } from "@/lib/comercial";
 import { br, brCompLongo, brHora, hoje, MESES, porExtenso } from "@/lib/datas";
 import { encargosDoMes, modoEncargos, nomeConta } from "@/lib/encargos";
 import { arred, brl, mascaraDoc, num } from "@/lib/formato";
+import { rendimentosDoAno } from "@/lib/dimob";
+import { partesDoRepasse } from "@/lib/donos";
+import { linhasDoExtrato } from "@/lib/fatura";
 import { dividirComissao, MARCA, preencher, resumoNegociacao } from "@/lib/juridico";
 import { useSarto } from "@/lib/store";
 import type { Captacao } from "@/lib/tipos";
@@ -144,12 +147,8 @@ function Conteudo({ p }: { p: URLSearchParams }) {
       const k = r && dados.contratos.find((x) => x.id === r.contratoId);
       const c = r && dados.cobrancas.find((x) => x.contratoId === r.contratoId && x.comp === r.comp);
       if (!r || !k) return nada;
-      const L: [string, number][] = [
-        ["Aluguel recebido", r.bruto],
-        [r.taxaPct === 100 ? "Intermediação (1º aluguel)" : `Taxa de administração (${num(r.taxaPct)}%)`, -r.taxa],
-      ];
-      if (r.encargos) L.push(["Condomínio e IPTU (inclusos no aluguel)", -r.encargos]);
-      if (r.descontos) L.push([r.descontoMotivo || "Descontos", -r.descontos]);
+      const L = linhasDoExtrato(r, c);
+      const partes = r.liquido > 0 ? partesDoRepasse(r, k) : [];
       const contas = encargosDoMes(k, r.comp, dados.contasInquilino).filter((e) => e.sit === "paga" || e.sit === "atrasada" || e.sit === "a_vencer");
       return (
         <Folha>
@@ -174,8 +173,9 @@ function Conteudo({ p }: { p: URLSearchParams }) {
           </dl>
           <table className="tabela">
             <tbody>
-              {L.map(([n, v]) => (
-                <tr key={n}>
+              {L.map(([n, v], i) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: dois lançamentos podem ter o mesmo nome e valor
+                <tr key={i}>
                   <td>{n}</td>
                   <td className="n">{brl(v)}</td>
                 </tr>
@@ -184,6 +184,13 @@ function Conteudo({ p }: { p: URLSearchParams }) {
                 <td className="font-semibold">Líquido</td>
                 <td className="n text-[20px] font-medium">{brl(r.liquido)}</td>
               </tr>
+              {partes.length > 1 &&
+                partes.map((x) => (
+                  <tr key={x.id}>
+                    <td className="pl-4 text-cinza">Para {x.nome}</td>
+                    <td className="n">{brl(x.valor)}</td>
+                  </tr>
+                ))}
             </tbody>
           </table>
           <p className="mt-4 text-[12px] text-cinza">
@@ -224,27 +231,23 @@ function Conteudo({ p }: { p: URLSearchParams }) {
     case "informe": {
       const ano = p.get("ano") ?? "";
       const dono = p.get("dono") ?? "";
-      const ks = dados.contratos.filter((k) => k.proprietario.nome === dono);
-      if (!ks.length) return nada;
+      // a mesma conta da DIMOB: a Receita cruza as duas. Imóvel de mais de um dono traz só a parte desta pessoa
+      const linhas = rendimentosDoAno(dados.contratos, dados.cobrancas, dados.repasses, ano).filter((l) => l.dono.nome === dono);
+      if (!linhas.length) return nada;
+      const doc = linhas.find((l) => l.dono.doc)?.dono.doc;
+      const comIr = linhas.some((l) => l.total.imposto > 0);
+      const liquido = (m: { aluguel: number; comissao: number; imposto: number }) => arred(m.aluguel - m.comissao - m.imposto);
       return (
         <Folha>
-          <Topo tag="LOCAÇÃO" titulo={`Informe de rendimentos ${ano}`} sub={`${dono}${ks[0].proprietario.doc ? `, ${mascaraDoc(ks[0].proprietario.doc)}` : ""}`} />
-          {ks.map((k) => {
-            const cs = dados.cobrancas.filter((c) => c.contratoId === k.id && c.pagoEm?.startsWith(ano));
-            const taxa = (m: string) =>
-              dados.repasses.filter((r) => r.contratoId === k.id && cs.some((c) => c.comp === r.comp && c.pagoEm?.startsWith(m))).reduce((a, r) => a + r.taxa, 0);
-            const ms = MESES.map((n, i) => {
-              const m = `${ano}-${String(i + 1).padStart(2, "0")}`;
-              return { n, b: arred(cs.filter((c) => c.pagoEm?.startsWith(m)).reduce((a, c) => a + c.aluguel, 0)), t: arred(taxa(m)) };
-            }).filter((x) => x.b);
-            if (!ms.length) return null;
-            const sb = arred(ms.reduce((a, x) => a + x.b, 0));
-            const st = arred(ms.reduce((a, x) => a + x.t, 0));
+          <Topo tag="LOCAÇÃO" titulo={`Informe de rendimentos ${ano}`} sub={`${dono}${doc ? `, ${mascaraDoc(doc)}` : ""}`} />
+          {linhas.map(({ contrato: k, dono: d, meses, total }) => {
+            const ms = meses.map((m, i) => ({ ...m, n: MESES[i] })).filter((m) => m.aluguel);
             return (
               <section key={k.id} className="mb-6">
                 <h2 className="font-semibold">{k.imovel}</h2>
                 <p className="mb-2 text-[12px] text-cinza">
                   Inquilino: {k.inquilino.nome} {mascaraDoc(k.inquilino.doc)}
+                  {d.parte < 100 && `. Valores da parte de ${dono}: ${num(d.parte)}%`}
                 </p>
                 <table className="tabela text-[12px]">
                   <thead>
@@ -252,6 +255,7 @@ function Conteudo({ p }: { p: URLSearchParams }) {
                       <th>Mês do recebimento</th>
                       <th className="n">Aluguel</th>
                       <th className="n">Taxa</th>
+                      {comIr && <th className="n">IR retido</th>}
                       <th className="n">Líquido</th>
                     </tr>
                   </thead>
@@ -259,16 +263,18 @@ function Conteudo({ p }: { p: URLSearchParams }) {
                     {ms.map((x) => (
                       <tr key={x.n}>
                         <td>{x.n}</td>
-                        <td className="n">{brl(x.b)}</td>
-                        <td className="n">{brl(x.t)}</td>
-                        <td className="n">{brl(x.b - x.t)}</td>
+                        <td className="n">{brl(x.aluguel)}</td>
+                        <td className="n">{brl(x.comissao)}</td>
+                        {comIr && <td className="n">{brl(x.imposto)}</td>}
+                        <td className="n">{brl(liquido(x))}</td>
                       </tr>
                     ))}
                     <tr className="font-semibold">
                       <td>Total</td>
-                      <td className="n">{brl(sb)}</td>
-                      <td className="n">{brl(st)}</td>
-                      <td className="n">{brl(sb - st)}</td>
+                      <td className="n">{brl(total.aluguel)}</td>
+                      <td className="n">{brl(total.comissao)}</td>
+                      {comIr && <td className="n">{brl(total.imposto)}</td>}
+                      <td className="n">{brl(liquido(total))}</td>
                     </tr>
                   </tbody>
                 </table>
