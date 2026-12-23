@@ -6,8 +6,11 @@ import {
   faltaNoLancamento,
   lancamentosDoMes,
   lancamentosNoTotal,
+  linhasDaFatura,
   linhasDoExtrato,
   mapaPorCategoria,
+  mesesParaEscolher,
+  nomeLado,
   parcelaNoMes,
   parteDaFatura,
   previsaoDeEmissao,
@@ -15,12 +18,13 @@ import {
   saldoDo,
   sentidoDa,
   situacaoEmissao,
+  textoCancelada,
   valorDaFatura,
 } from "./fatura";
 import { idFixo } from "./formato";
 import { calcularRepasse, gerarCobrancas, idDaFatura, idDoRepasse, linhasCompletas, situacao, totalCobranca } from "./locacao";
 import { REGRAS } from "./regras";
-import type { Cobranca, Contrato, LancamentoContrato, LancamentoFatura } from "./tipos";
+import type { Cobranca, Contrato, LancamentoContrato, LancamentoFatura, Repasse } from "./tipos";
 
 // antes do vencimento das faturas do teste: sem multa nem juros na conta
 beforeAll(() => void vi.useFakeTimers({ now: new Date("2026-05-01T12:00:00-03:00") }));
@@ -239,5 +243,121 @@ describe("emissão e cancelamento", () => {
     expect(idFixo("fat", "k", "2026-05")).toBe("fat-k-2026-05");
     expect(idFixo("fat", longo, "2026-05").length).toBeLessThanOrEqual(60);
     expect(idFixo("fat", longo, "2026-05")).not.toBe(idFixo("fat", longo, "2026-06"));
+  });
+});
+
+describe("cada linha sai do lado certo", () => {
+  it.each([
+    ["Desconto", "locador", "locatario", true, true],
+    ["Manutenção e reparos", "locador", "locatario", false, false],
+    ["Reembolso", "locador", "locatario", false, false],
+    ["Aluguel", "locatario", "locador", true, true],
+    ["Garagem", "locatario", "locador", true, true],
+    ["Taxa de vistoria", "locatario", "intermediador", false, false],
+    ["Seguro incêndio", "locatario", "intermediador", false, false],
+    ["Seguro fiança", "locatario", "intermediador", false, false],
+    ["Água", "locatario", "locador", false, false],
+  ])("%s: de %s para %s", (categoria, debito, credito, taxaAdm, dimob) => {
+    expect(sentidoDa(categoria)).toEqual({ debito, credito, taxaAdm, dimob });
+  });
+  const rep = (p: Partial<Repasse> = {}): Repasse => ({ bruto: 2000, taxaPct: 10, taxa: 200, descontos: 0, descontoMotivo: "", ...p }) as Repasse;
+  const curta = (c: Cobranca, r: Repasse, acrescimo?: number) =>
+    linhasDaFatura(c, r, acrescimo).map((l) => `${l.id}|${l.categoria}|${l.debito}>${l.credito}|${l.valor}|${l.origem}`);
+  it("a fatura com tudo: aluguel, contas, extra, lançamento, atraso, imposto, taxa, banco e desconto", () => {
+    const c = cob({ encargos: 300, extra: 50, irrf: 80, lancamentos: [linha()] });
+    expect(curta(c, rep({ encargos: 120, taxaBancaria: 3.5, descontos: 40 }), 25.5)).toEqual([
+      "aluguel|Aluguel|locatario>locador|2000|calculo",
+      "encargos|Condomínio e IPTU|locatario>intermediador|300|calculo",
+      "extra|Valor extra|locatario>intermediador|50|calculo",
+      "x|Água|locatario>locador|100|lancamento",
+      "acrescimo|Multa e juros do atraso|locatario>intermediador|25.5|calculo",
+      "irrf|Imposto de renda retido|locador>locatario|80|calculo",
+      "inclusos|Condomínio e IPTU inclusos no aluguel|locador>intermediador|120|calculo",
+      "taxa|Taxa de administração|locador>intermediador|200|calculo",
+      "bancaria|Taxa bancária|locador>intermediador|3.5|calculo",
+      "descontos|Desconto no repasse|locador>intermediador|40|calculo",
+    ]);
+  });
+  it("sem valor não há linha; pago a menos, taxa do 1º mês e motivos com o nome deles", () => {
+    expect(curta(cob(), rep({ taxa: 0 }))).toEqual(["aluguel|Aluguel|locatario>locador|2000|calculo"]);
+    const nomes = (c: Cobranca, r: Repasse, a?: number) => linhasDaFatura(c, r, a).map((l) => l.categoria);
+    expect(nomes(cob({ extra: 10, extraMotivo: " Chave " }), rep({ tipoTaxa: "captacao", descontos: 5, descontoMotivo: "Reparo" }), -30)).toEqual([
+      "Aluguel",
+      "Chave",
+      "Recebido a menos",
+      "Intermediação (1º aluguel)",
+      "Reparo",
+    ]);
+    expect(nomes(cob(), rep({ tipoTaxa: "renovacao" }))).toContain("Administração e renovação");
+  });
+  it("a multa rescisória é do dono, menos a parte da Sarto", () => {
+    const l = curta(cob({ extra: 900, extraMotivo: "Multa rescisória" }), rep({ rescisoriaSarto: 200 }));
+    expect(l).toContain("rescisoria-dono|Multa rescisória|locatario>locador|700|calculo");
+    expect(l).toContain("rescisoria-sarto|Multa rescisória, parte da Sarto|locatario>intermediador|200|calculo");
+    expect(l.some((x) => x.startsWith("extra|"))).toBe(false);
+  });
+  it("o extrato abre os lançamentos quando somam o que foi repassado; senão, mostra o total", () => {
+    const tudo = rep({ lancamentos: 60, encargos: 120, irrf: 80, taxaBancaria: 3.5, descontos: 40, descontoMotivo: "Reparo" });
+    const fim = [
+      ["Taxa de administração (10%)", -200],
+      ["Condomínio e IPTU (inclusos no aluguel)", -120],
+      ["Imposto de renda retido pelo inquilino", -80],
+      ["Taxa bancária", -3.5],
+      ["Reparo", -40],
+    ];
+    const ls = [
+      linha(),
+      linha({ id: "y", categoria: "Reembolso", debito: "locador", credito: "locatario", valor: 40, parcela: "1 de 2", descricao: "torneira" }),
+      linha({ id: "z", credito: "intermediador" }),
+    ];
+    expect(linhasDoExtrato(tudo, { lancamentos: ls })).toEqual([["Aluguel recebido", 2000], ["Água", 100], ["Reembolso (1 de 2), torneira", -40], ...fim]);
+    // a fatura mudou depois do repasse: o extrato não pode contradizer o que foi pago
+    expect(linhasDoExtrato(tudo, { lancamentos: [linha({ valor: 999 })] })).toEqual([["Aluguel recebido", 2000], ["Lançamentos da fatura", 60], ...fim]);
+    expect(linhasDoExtrato(rep({ taxaPct: 100, taxa: 2000 }))).toEqual([
+      ["Aluguel recebido", 2000],
+      ["Intermediação (1º aluguel)", -2000],
+    ]);
+  });
+});
+
+describe("os limites do lançamento", () => {
+  const falta = (p: Partial<LancamentoContrato>, c: Partial<Cobranca>[] = []) =>
+    faltaNoLancamento(
+      lan(p),
+      c.map((x) => cob(x)),
+      "k",
+    );
+  it("aceita o valor da borda e recusa o que passa dela", () => {
+    expect(falta({ emPct: true, valor: 100 })).toEqual([]);
+    expect(falta({ emPct: true, valor: 100.01 })).toEqual(["o percentual passa de 100%"]);
+    expect(falta({ emPct: true, valor: 0 })).toEqual(["percentual"]);
+    expect(falta({ valor: 101 })).toEqual([]);
+    expect(falta({ comp: "2026-5" })).toEqual(["mês"]);
+    expect(falta({ comp: "x2026-05" })).toEqual(["mês"]);
+    expect(falta({ tipo: "parcelado", parcelas: 2 })).toEqual([]);
+    expect(falta({ tipo: "parcelado", parcelas: 1 })).toEqual(["número de parcelas (2 ou mais)"]);
+    expect(falta({ tipo: "parcelado", parcelas: 3, parcela: 3 })).toEqual([]);
+    expect(falta({ tipo: "parcelado", parcelas: 3, parcela: 4 })).toEqual(["a primeira parcela passa do total"]);
+    expect(falta({ tipo: "recorrente", ate: "2026-05" })).toEqual([]);
+    expect(falta({ tipo: "recorrente", ate: "2026-04" })).toEqual(["o último mês vem antes do primeiro"]);
+  });
+  it("só a fatura fechada do mesmo contrato e do mesmo mês impede", () => {
+    const paga = { pagoEm: "2026-05-05" };
+    expect(falta({}, [paga])).toEqual(["a fatura de mai/26 já está paga: escolha outro mês"]);
+    expect(falta({}, [{ cancelada: { em: "2026-05-02T10:00:00", por: "Ana", motivo: "" } }])).toEqual(["a fatura de mai/26 já está cancelada: escolha outro mês"]);
+    expect(falta({}, [{ ...paga, contratoId: "outro" }])).toEqual([]);
+    expect(falta({}, [{ ...paga, comp: "2026-04" }])).toEqual([]);
+    expect(falta({}, [{}])).toEqual([]);
+    expect(falta({ tipo: "recorrente" }, [paga])).toEqual([]);
+  });
+  it("diz quando entra, quem é cada lado e quem cancelou", () => {
+    expect(quandoEntra(lan({ canceladoDe: "2026-08", tipo: "recorrente", ate: "2026-12" }))).toBe("Todo mês desde mai/26 até dez/26, cancelado a partir de ago/26");
+    expect(quandoEntra(lan({ tipo: "parcelado", parcelas: 5, parcela: 3 }))).toBe("Parcelas 3 a 5, de mai/26 a jul/26");
+    expect(quandoEntra(lan())).toBe("Só em mai/26");
+    expect([nomeLado("locatario"), nomeLado("locador"), nomeLado("intermediador")]).toEqual(["Locatário", "Locador", "Sarto"]);
+    expect(textoCancelada({ cancelada: { em: "2026-05-02T10:00:00", por: "Ana", motivo: "duplicada" } })).toBe("Cancelada em 02/05/2026 por Ana: duplicada");
+    expect(textoCancelada({})).toBe("");
+    const meses = mesesParaEscolher("2026-05-20");
+    expect([meses.length, meses[0], meses.at(-1)]).toEqual([16, "2026-02", "2027-05"]);
   });
 });
