@@ -1,5 +1,6 @@
 import { emailsDe, procuradorDe, telsDe } from "./contatos";
 import { ITENS_VISTORIA_ASSINADA } from "./contratacao";
+import { coproprietariosDe } from "./donos";
 import { cpfValido, mascaraDoc, soDigitos, telDeFora } from "./formato";
 import { MIME } from "./tipoArquivo";
 import type { Assinatura, CanalAssinatura, Checklist, ContratacaoLocacao, Feito, PapelAssinante, Pessoa } from "./tipos";
@@ -10,6 +11,7 @@ import type { Assinatura, CanalAssinatura, Checklist, ContratacaoLocacao, Feito,
  */
 export const NOMES_PAPEL: Record<PapelAssinante, string> = {
   proprietario: "Proprietário",
+  coproprietario: "Coproprietário",
   procurador: "Procurador do proprietário",
   inquilino: "Inquilino",
   fiador: "Fiador",
@@ -23,6 +25,7 @@ export const NOMES_PAPEL: Record<PapelAssinante, string> = {
 /** O papel de cada um no documento, como o ClickSign escreve no PDF assinado */
 const ROLE: Record<PapelAssinante, string> = {
   proprietario: "lessor",
+  coproprietario: "lessor",
   // assina pelo proprietário; o contrato diz que ele o representa
   procurador: "sign",
   inquilino: "lessee",
@@ -127,8 +130,8 @@ function lerAssinantes(x: unknown): { assinantes: Assinante[] } | { erro: string
   return { assinantes };
 }
 
-/** Proprietário (ou o procurador dele), inquilino e fiador do card, prontos para conferir e completar na tela */
-export function assinantesDoCard(c: Pick<ContratacaoLocacao, "proprietario" | "inquilino" | "ficha">): Assinante[] {
+/** Proprietário (ou o procurador dele), coproprietários, inquilino e fiador do card, prontos para conferir e completar na tela */
+export function assinantesDoCard(c: Pick<ContratacaoLocacao, "proprietario" | "coproprietarios" | "inquilino" | "ficha">): Assinante[] {
   const de = (p: Pessoa | undefined, papel: PapelAssinante): Assinante[] =>
     p?.nome?.trim()
       ? [
@@ -143,7 +146,12 @@ export function assinantesDoCard(c: Pick<ContratacaoLocacao, "proprietario" | "i
         ]
       : [];
   const procurador = procuradorDe(c.proprietario);
-  return [...(procurador ? de(procurador, "procurador") : de(c.proprietario, "proprietario")), ...de(c.inquilino, "inquilino"), ...de(c.ficha?.fiador, "fiador")];
+  return [
+    ...(procurador ? de(procurador, "procurador") : de(c.proprietario, "proprietario")),
+    ...coproprietariosDe(c).flatMap((x) => de(x, "coproprietario")),
+    ...de(c.inquilino, "inquilino"),
+    ...de(c.ficha?.fiador, "fiador"),
+  ];
 }
 
 /* Corpos da API v3 (JSON:API). Ver https://developers.clicksign.com */

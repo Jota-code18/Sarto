@@ -13,7 +13,7 @@ describe("intermediação", () => {
   it("não gera cobrança", () => {
     expect(intermediacao(inter)).toBe(true);
     expect(intermediacao(adm)).toBe(false);
-    expect(gerarCobrancas([adm, inter], [], "2026-04", () => "x").map((c) => c.contratoId)).toEqual(["a1"]);
+    expect(gerarCobrancas([adm, inter], [], "2026-04").map((c) => c.contratoId)).toEqual(["a1"]);
   });
   it("fica fora dos números da administração", () => {
     const r = relatorioLocacao(base({ contratos: [adm, inter] }), REGRAS, "2026-04", "2026-04-20");

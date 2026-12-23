@@ -1,0 +1,72 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { dadosVazios } from "./base";
+import { pendenciasDe } from "./hoje";
+import { REGRAS } from "./regras";
+import type { Boleto, Cobranca, Contrato, Dados, EmailEnviado, Repasse } from "./tipos";
+
+beforeEach(() => void vi.useFakeTimers({ now: new Date("2026-05-31T10:00:00-03:00"), toFake: ["Date"] }));
+afterEach(() => void vi.useRealTimers());
+
+const contrato = {
+  id: "k",
+  codigo: "L1",
+  imovel: "Ap 1",
+  proprietario: { nome: "Ana Teste", doc: "", tel: "", email: "", pix: "ana@pix" },
+  inquilino: { nome: "Lia Teste", doc: "", tel: "", email: "" },
+  aluguel: 2000,
+  condominio: 0,
+  iptuMensal: 0,
+  diaVencimento: 10,
+  diaRepasse: 15,
+  inicio: "2026-05-20",
+  fim: "2028-07-20",
+  ultimoReajuste: "2026-05-20",
+  garantiaVence: "",
+  seguroVence: "",
+  status: "ativo",
+  checklist: {},
+  saida: {},
+} as unknown as Contrato;
+const rep = (p: Partial<Repasse>) =>
+  ({ id: "r", contratoId: "k", comp: "2026-05", liquido: 1800, status: "aprovado", aprovado: { em: "2026-05-20T10:00:00.000Z", por: "V" }, ...p }) as Repasse;
+const email = (p: Partial<EmailEnviado>) =>
+  ({ id: "e", tipo: "aviso", contratoId: "k", cobrancaId: "c", situacao: "devolvido", em: "2026-05-30T10:00:00.000Z", eventos: [], para: [], ...p }) as EmailEnviado;
+const ver = (d: Partial<Dados>, r = REGRAS) =>
+  pendenciasDe("locacao", { ...dadosVazios(), contratos: [contrato], ...d } as Dados, r).filter((x) => /^(rpg|rpx|faturas|eml|bol)/.test(x.id));
+
+describe("alertas da locação", () => {
+  it("repasse programado: avisa no dia, fica grave se passou, e nada antes", () => {
+    const p = (para: string) => ver({ repasses: [rep({ programado: { para, em: "", por: "" } })] }, { ...REGRAS, faturaAuto: true });
+    expect(p("2026-06-01")).toEqual([]);
+    expect(p("2026-05-31")[0]).toMatchObject({ grave: false, detalhe: "programado para hoje", href: "/locacao/cobrancas?aba=repasses&mes=2026-05" });
+    expect(p("2026-05-30")[0]).toMatchObject({ grave: true });
+  });
+  it("Pix trocado depois da aprovação volta para aprovar", () => {
+    const l = ver({ contratos: [{ ...contrato, pixMudou: { em: "2026-05-21T10:00:00.000Z", por: "X" } }], repasses: [rep({})] }, { ...REGRAS, faturaAuto: true });
+    expect(l).toEqual([expect.objectContaining({ id: "rpxr", grave: true, aprovar: true, href: "/aprovacoes" })]);
+  });
+  it("boleto pago com a fatura sem baixa, ou com outra baixa, pede conferência", () => {
+    const auto = { ...REGRAS, faturaAuto: true };
+    const b = { id: "b", contratoId: "k", cobrancaId: "c", situacao: "pago", ambiente: "producao", valor: 2000, valorPago: 2000, pagoEm: "2026-05-28" } as Boleto;
+    const c = { id: "c", contratoId: "k", comp: "2026-05", vencimento: "2026-06-10", aluguel: 2000, encargos: 0, extra: 0, extraMotivo: "", avisos: [] } as Cobranca;
+    const ids = (bo: Partial<Boleto>, co: Partial<Cobranca>) => ver({ boletos: [{ ...b, ...bo }], cobrancas: [{ ...c, ...co }] }, auto).map((x) => x.texto);
+    expect(ids({}, {})).toEqual(["Boleto pago com a fatura sem baixa: Lia Teste"]);
+    expect(ids({}, { pagoEm: "2026-05-28", valorPago: 2000 })).toEqual([]);
+    expect(ids({ erro: "já tinha baixa" }, { pagoEm: "2026-05-20", valorPago: 2000 })).toEqual(["Boleto pago de fatura que já tinha baixa: Lia Teste"]);
+    expect(ids({ erro: "já tinha baixa", pagoEm: "2026-05-10" }, { pagoEm: "2026-05-09", valorPago: 2000 })).toEqual([]);
+    // boleto de teste e boleto em aberto não contam
+    expect(ids({ ambiente: "teste" }, {})).toEqual([]);
+    expect(ids({ situacao: "aberto" }, {})).toEqual([]);
+  });
+  it("faturas no prazo de emissão: avisa só enquanto não saem sozinhas", () => {
+    expect(ver({})[0]).toMatchObject({ id: "faturas", texto: "1 fatura para emitir", href: "/locacao/cobrancas?aba=agendadas" });
+    expect(ver({}, { ...REGRAS, faturaAuto: true })).toEqual([]);
+    expect(ver({}, { ...REGRAS, faturaDiasAntes: 9 })).toEqual([]);
+  });
+  it("e-mail devolvido: vale o último de cada fatura, por 15 dias", () => {
+    const auto = { ...REGRAS, faturaAuto: true };
+    expect(ver({ emails: [email({})] }, auto)[0]).toMatchObject({ texto: "E-mail devolvido: Lia Teste", href: "/locacao?c=k" });
+    expect(ver({ emails: [email({}), email({ id: "e2", situacao: "entregue", em: "2026-05-31T09:00:00.000Z" })] }, auto)).toEqual([]);
+    expect(ver({ emails: [email({ em: "2026-05-10T10:00:00.000Z" })] }, auto)).toEqual([]);
+  });
+});

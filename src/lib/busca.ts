@@ -1,6 +1,6 @@
 import { semAcento, soDigitos } from "./formato";
 import { emContrato } from "./juridico";
-import type { Dados, Pessoa } from "./tipos";
+import type { Coproprietario, Dados, Ocupante, Pessoa } from "./tipos";
 
 /**
  * A busca de todas as telas. Sem acento e sem diferença de maiúscula; cada palavra digitada
@@ -72,13 +72,19 @@ const imovelDoContrato = (d: Dados, id?: string) => (id ? d.contratos.find((c) =
 const nomeCorretor = (d: Dados, id?: string) => (id ? d.corretores.find((c) => c.id === id)?.nome : undefined);
 const juntar = (...xs: (string | undefined | null | false)[]) => xs.filter(Boolean).join(" · ") || undefined;
 
+/** Coproprietários e ocupantes autorizados do contrato ou do card */
+export const dosOutros = (c: { coproprietarios?: Coproprietario[]; ocupantes?: Ocupante[] }) => [
+  ...(c.coproprietarios ?? []).flatMap((x) => daPessoa(x)),
+  ...(c.ocupantes ?? []).flatMap((x) => daPessoa({ ...x, tel: x.tel ?? "", email: "" })),
+];
+
 /** Onde a busca geral procura: cada coleção leva à tela em que ela é trabalhada */
 const FONTES = [
   fonte({
     nome: "Contratos de locação",
     href: "/locacao",
     itens: (d) => d.contratos,
-    campos: (c) => [c.codigo, c.imovel, c.endereco, c.bairro, ...daPessoa(c.proprietario), ...daPessoa(c.inquilino), ...daPessoa(c.fiador)],
+    campos: (c) => [c.codigo, c.imovel, c.endereco, c.bairro, ...daPessoa(c.proprietario), ...daPessoa(c.inquilino), ...daPessoa(c.fiador), ...dosOutros(c)],
     titulo: (c) => c.imovel || c.codigo,
     detalhe: (c) => juntar(c.inquilino?.nome && `Inquilino ${c.inquilino.nome}`, c.proprietario?.nome && `Proprietário ${c.proprietario.nome}`),
   }),
@@ -86,7 +92,7 @@ const FONTES = [
     nome: "Funil de contrato",
     href: "/locacao/contratacao",
     itens: (d) => d.contratacoes,
-    campos: (c) => [c.codigo, c.imovel, c.bairro, c.obs, ...daPessoa(c.proprietario), ...daPessoa(c.inquilino)],
+    campos: (c) => [c.codigo, c.imovel, c.bairro, c.obs, ...daPessoa(c.proprietario), ...daPessoa(c.inquilino), ...dosOutros(c)],
     titulo: (c) => c.imovel || c.codigo,
     detalhe: (c) => juntar(c.coluna, c.inquilino?.nome),
   }),

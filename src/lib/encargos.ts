@@ -1,8 +1,9 @@
 import { arquivosDe } from "./anexos";
 import { formatarLinha } from "./boleto";
 import { br, brComp, type Dia, diasEntre, hoje, maisComp } from "./datas";
+import { dividir } from "./donos";
 import { arred, brl } from "./formato";
-import type { Cobranca, ContaDetalhe, ContaInquilino, ContaPagar, ContaTipo, Contrato, ModoEncargos, Regras, Repasse, TipoGarantia } from "./tipos";
+import type { Cobranca, ContaDetalhe, ContaInquilino, ContaPagar, ContaTipo, Contrato, ModoEncargos, ParteRepasse, Regras, Repasse, TipoGarantia } from "./tipos";
 
 /**
  * Encargos do imóvel: IPTU, condomínio, água e energia, mês a mês. Conta que o inquilino não paga vira
@@ -158,10 +159,18 @@ export function descontoDoDono(k: ComValores, ci?: ContaInquilino): { valor: num
 /** Cobrança do mês já gerada, ainda não paga e com encargos diferentes da conta real */
 export function cobrancaDesatualizada(k: Contrato, ci: ContaInquilino, cobrancas: Cobranca[]): { cobranca: Cobranca; encargos: number } | null {
   if (modoEncargos(k) !== "no_boleto") return null;
-  const cobranca = cobrancas.find((c) => c.contratoId === k.id && c.comp === ci.comp && !c.pagoEm);
+  const cobranca = cobrancas.find((c) => c.contratoId === k.id && c.comp === ci.comp && !c.pagoEm && !c.cancelada);
   const encargos = encargosNoBoletoDoMes(k, ci);
   return cobranca && arred(cobranca.encargos) !== encargos ? { cobranca, encargos } : null;
 }
+
+const redividir = (ps: ParteRepasse[], liquido: number): ParteRepasse[] => {
+  const valores = dividir(
+    Math.max(0, liquido),
+    ps.map((p) => p.valor),
+  );
+  return ps.map((p, i) => ({ ...p, valor: valores[i] }));
+};
 
 /**
  * Repasse já calculado com o valor antigo. Enquanto espera aprovação, dá para corrigir; depois de
@@ -185,6 +194,8 @@ export function repasseDesatualizado(
     diferenca,
     muda: {
       liquido: arred(r.liquido - diferenca),
+      // dividido entre donos: cada parte acompanha, na mesma proporção
+      ...(r.partes ? { partes: redividir(r.partes, arred(r.liquido - diferenca)) } : {}),
       ...(inclusos ? { encargos: inclusos } : {}),
       ...(novoDesconto ? { descontos: arred(r.descontos + novoDesconto), descontoMotivo: [r.descontoMotivo, dono.motivo].filter(Boolean).join(" · ") } : {}),
     },

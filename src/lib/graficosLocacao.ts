@@ -40,7 +40,7 @@ export function graficosLocacao(b: Base, r: Regras, comp: string = competencia(h
   const base = (id: string) => ({ imovel: k(id)?.imovel ?? "Contrato não encontrado", proprietario: k(id)?.proprietario.nome ?? "", inquilino: k(id)?.inquilino.nome ?? "" });
 
   // ---------- Dinheiro: as cobranças do mês
-  const doMes = b.cobrancas.filter((c) => c.comp === comp);
+  const doMes = b.cobrancas.filter((c) => c.comp === comp && !c.cancelada);
   const linhaCob = (c: (typeof doMes)[number]) => ({
     ...base(c.contratoId),
     vencimento: c.vencimento,

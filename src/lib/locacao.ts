@@ -1,7 +1,10 @@
 import { competencia, type Dia, diaNoMes, diasEntre, hoje, maisDias, maisDiasUteis, maisMeses } from "./datas";
 import { aluguelDaComp, aluguelVigente, alugueisRestantes, comNovoAluguel, primeiraComp, primeiraCompPaga, proximaFaixa } from "./condicoes";
-import { avisoDaGarantia, encargosDoMes, encargosInclusosDoMes, encargosNoBoletoDoMes, nomeNaFrase } from "./encargos";
-import { arred, brl } from "./formato";
+import { avisoDaGarantia, descontoDoDono, encargosDoMes, encargosInclusosDoMes, encargosNoBoletoDoMes, nomeNaFrase } from "./encargos";
+import { dividir, donosDe } from "./donos";
+import { baseDaTaxa, emAberto, lancamentosDoMes, type LinhaFatura, linhasDaFatura, saldoDo, valorDaFatura } from "./fatura";
+import { arred, brl, idFixo } from "./formato";
+import { irrfSugerido } from "./irrf";
 import { mesmoCodigo } from "./jetimob";
 import type { Checklist, Cobranca, ContaInquilino, Contrato, FunilLocacao, ImovelSite, Mobilia, Regras, Renovacao, Repasse, TipoGarantia } from "./tipos";
 
@@ -59,10 +62,13 @@ export function tipoGarantia(k: Pick<Contrato, "garantiaTipo" | "garantia">): Ti
 /** Caução é dinheiro do inquilino: fica separada, rende para ele e volta na saída. Nunca é receita. */
 export const caucaoADevolver = (k: Contrato) => (k.status !== "encerrado" && tipoGarantia(k) === "caucao" ? arred(k.garantiaValor ?? 0) : 0);
 
-export const totalCobranca = (c: Cobranca) => arred(c.aluguel + c.encargos + c.extra);
+/** O que o inquilino paga: aluguel, encargos, extra e lançamentos. Fatura cancelada não se cobra. */
+export const totalCobranca = (c: Cobranca) => (c.cancelada ? 0 : valorDaFatura(c));
 
-export function situacao(c: Cobranca, ref: Dia = hoje()): "paga" | "a_vencer" | "vence_hoje" | "atrasada" {
+export type SituacaoCobranca = "paga" | "a_vencer" | "vence_hoje" | "atrasada" | "cancelada";
+export function situacao(c: Cobranca, ref: Dia = hoje()): SituacaoCobranca {
   if (c.pagoEm) return "paga";
+  if (c.cancelada) return "cancelada";
   const n = diasEntre(c.vencimento, ref);
   return n > 0 ? "atrasada" : n === 0 ? "vence_hoje" : "a_vencer";
 }
@@ -83,32 +89,42 @@ export const intermediacao = (k: Pick<Contrato, "modalidade">) => k.modalidade =
 /**
  * Uma cobrança por competência até o fim do contrato. Vencido: a primeira é do mês seguinte ao
  * início. Antecipado: a primeira vence no início, na assinatura. Com a conta do condomínio do mês
- * registrada em Encargos, o boleto leva o valor real; sem ela, o do contrato.
+ * registrada em Encargos, o boleto leva o valor real; sem ela, o do contrato. Os lançamentos do contrato
+ * que valem no mês entram na fatura; com o IR retido marcado e as regras, entra a sugestão do imposto.
+ * O id é sempre o do contrato com o mês: gerar em dois lugares ao mesmo tempo não cobra duas vezes.
  */
-export function gerarCobrancas(contratos: Contrato[], existentes: Cobranca[], comp: string, id: () => string, contas: ContaInquilino[] = []): Cobranca[] {
+export const idDaFatura = (contratoId: string, comp: string) => idFixo("fat", contratoId, comp);
+/** Um repasse por contrato e mês: a baixa feita na tela e a que vem do banco dão no mesmo registro */
+export const idDoRepasse = (contratoId: string, comp: string) => idFixo("rep", contratoId, comp);
+export function gerarCobrancas(contratos: Contrato[], existentes: Cobranca[], comp: string, contas: ContaInquilino[] = [], r?: Regras): Cobranca[] {
   const tem = new Set(existentes.map((c) => `${c.contratoId}|${c.comp}`));
   return (
     contratos
       .filter((k) => k.status !== "encerrado" && !intermediacao(k))
       .filter((k) => cobra(k, comp))
       .filter((k) => !tem.has(`${k.id}|${comp}`))
-      .map((k) => ({
-        id: id(),
-        contratoId: k.id,
-        comp,
-        vencimento: k.pagamento === "antecipado" && comp === competencia(k.inicio) ? k.inicio : diaNoMes(comp, k.diaVencimento),
+      .map((k): Cobranca => {
         // escalonado: o valor da faixa; na carência, zero (os encargos do boleto continuam)
-        aluguel: aluguelDaComp(k, comp),
-        encargos: encargosNoBoletoDoMes(
-          k,
-          contas.find((x) => x.contratoId === k.id && x.comp === comp),
-        ),
-        extra: 0,
-        extraMotivo: "",
-        avisos: [],
-      }))
-      // carência sem encargo no boleto: não há o que cobrar
-      .filter((c) => c.aluguel + c.encargos > 0)
+        const aluguel = aluguelDaComp(k, comp);
+        const conta = contas.find((x) => x.contratoId === k.id && x.comp === comp);
+        const lancamentos = lancamentosDoMes(k, comp, aluguel);
+        const c: Cobranca = {
+          id: idDaFatura(k.id, comp),
+          contratoId: k.id,
+          comp,
+          vencimento: k.pagamento === "antecipado" && comp === competencia(k.inicio) ? k.inicio : diaNoMes(comp, k.diaVencimento),
+          aluguel,
+          encargos: encargosNoBoletoDoMes(k, conta),
+          extra: 0,
+          extraMotivo: "",
+          ...(lancamentos.length ? { lancamentos } : {}),
+          avisos: [],
+        };
+        const irrf = r && k.reteIr ? irrfDaFatura(c, k, r, conta) : 0;
+        return irrf ? { ...c, irrf } : c;
+      })
+      // carência sem encargo nem lançamento: não há o que cobrar
+      .filter((c) => c.aluguel + c.encargos > 0 || valorDaFatura(c) > 0)
   );
 }
 
@@ -121,12 +137,29 @@ function previstoRepasse(c: Pick<Cobranca, "comp" | "vencimento" | "pagoEm">, k:
 /** A cobrança é a primeira de um período renovado? */
 const primeiraDaRenovacao = (c: Cobranca, k: Contrato) => (k.renovacoes ?? []).some((x) => primeiraComp({ inicio: x.em, pagamento: k.pagamento }) === c.comp);
 
+/** As linhas De/Para da fatura inteira: com o repasse já calculado ou, antes da baixa, com a prévia dele */
+export function linhasCompletas(c: Cobranca, k: Contrato, r: Regras, repasse?: Repasse, conta?: ContaInquilino): LinhaFatura[] {
+  const dono = descontoDoDono(k, conta);
+  const rep = repasse ?? calcularRepasse(c, k, r, dono.valor, dono.motivo, "", conta);
+  const s = situacao(c);
+  const a = acrescimos(c, k);
+  const acrescimo = s === "paga" ? arred((c.valorPago ?? totalCobranca(c)) - totalCobranca(c)) : s === "atrasada" ? arred(a.multa + a.juros) : 0;
+  return linhasDaFatura(c, rep, acrescimo);
+}
+
+/** Sugestão do IR que o inquilino empresa retém: o que é do proprietário menos a taxa da Sarto e as contas inclusas */
+export function irrfDaFatura(c: Cobranca, k: Contrato, r: Regras, conta?: ContaInquilino): number {
+  const p = calcularRepasse({ ...c, irrf: 0 }, k, r, 0, "", "", conta);
+  return irrfSugerido(k, arred(p.bruto + (p.lancamentosDimob ?? 0)), arred(p.taxa + (p.encargos ?? 0)));
+}
+
 /**
  * Repasse só nasce de cobrança paga. O 1º aluguel fica com a imobiliária (captação); o 1º aluguel
  * depois de uma renovação paga a taxa de renovação somada à de administração. Encargos inclusos
  * no aluguel saem do repasse (a Sarto paga condomínio e IPTU, pelo valor real quando a conta do mês
  * está registrada), e a taxa de administração incide sobre o aluguel cheio, com eles. Multa
- * rescisória: a parte do proprietário entra no repasse, a da Sarto fica com ela.
+ * rescisória: a parte do proprietário entra no repasse, a da Sarto fica com ela. Os lançamentos da fatura
+ * somam ou tiram do proprietário conforme o De e o Para; o IR retido e a tarifa do banco saem do líquido.
  */
 export function calcularRepasse(c: Cobranca, k: Contrato, r: Regras, descontos: number, descontoMotivo: string, id: string, conta?: ContaInquilino): Repasse {
   // com carência no começo, o 1º aluguel da Sarto é o primeiro pago de verdade
@@ -135,11 +168,25 @@ export function calcularRepasse(c: Cobranca, k: Contrato, r: Regras, descontos: 
   // escalonado: a regra dos 10% ou 8% olha o valor da faixa daquele mês
   const adm = taxaAdm(k.faixas?.length && c.aluguel > 0 ? { ...k, aluguel: c.aluguel } : k, r);
   const taxaPct = tipoTaxa === "captacao" ? k.taxaCaptacaoPct || r.taxaCaptacao : tipoTaxa === "renovacao" ? adm + (k.taxaRenovacaoPct || r.taxaRenovacao) : adm;
-  const taxa = arred((c.aluguel * taxaPct) / 100);
+  const taxa = arred((baseDaTaxa(c) * taxaPct) / 100);
   const rescisoria = /^multa rescis/i.test(c.extraMotivo ?? "") ? c.extra : 0;
   const rescisoriaSarto = arred((rescisoria * r.parteSartoRescisoria) / 100);
   const bruto = arred(c.aluguel + rescisoria - rescisoriaSarto);
-  const liquido = arred(bruto - encargos - taxa - descontos);
+  const lancamentos = saldoDo("locador", c.lancamentos ?? []);
+  const lancamentosDimob = saldoDo(
+    "locador",
+    (c.lancamentos ?? []).filter((l) => l.dimob),
+  );
+  const irrf = c.irrf ?? 0;
+  const antesDaTarifa = arred(bruto - encargos - taxa - descontos + lancamentos - irrf);
+  // sem nada a transferir, não há tarifa a descontar
+  const taxaBancaria = antesDaTarifa > (r.taxaBancaria || 0) ? arred(r.taxaBancaria || 0) : 0;
+  const liquido = arred(antesDaTarifa - taxaBancaria);
+  const donos = donosDe(k);
+  const valores = dividir(
+    liquido,
+    donos.map((d) => d.parte),
+  );
   return {
     id,
     contratoId: k.id,
@@ -156,6 +203,11 @@ export function calcularRepasse(c: Cobranca, k: Contrato, r: Regras, descontos: 
     tipoTaxa,
     ...(encargos ? { encargos } : {}),
     ...(rescisoriaSarto ? { rescisoriaSarto } : {}),
+    ...(lancamentos ? { lancamentos } : {}),
+    ...(lancamentosDimob ? { lancamentosDimob } : {}),
+    ...(irrf ? { irrf } : {}),
+    ...(taxaBancaria ? { taxaBancaria } : {}),
+    ...(donos.length > 1 && liquido > 0 ? { partes: donos.map((d, i) => ({ id: d.id, nome: d.nome, pix: d.pix, valor: valores[i] })) } : {}),
   };
 }
 
@@ -249,7 +301,7 @@ export function alertasContrato(k: Contrato, cobrancas: Cobranca[], contas: Cont
   const add = (cor: Cor, tipo: Alerta["tipo"], texto: string, quando?: Dia) => a.push({ cor, tipo, texto, quando, contratoId: k.id });
   if (k.status === "encerrado") return a;
 
-  for (const c of cobrancas.filter((x) => x.contratoId === k.id && !x.pagoEm)) {
+  for (const c of cobrancas.filter((x) => x.contratoId === k.id && emAberto(x))) {
     const n = diasEntre(c.vencimento, ref);
     if (n > 0) add("vermelho", "pagamento", `Aluguel atrasado há ${n} ${n === 1 ? "dia" : "dias"}: ${brl(acrescimos(c, k, ref).total)}`, c.vencimento);
     else if (n >= -3) add("amarelo", "pagamento", n === 0 ? "Aluguel vence hoje" : `Aluguel vence em ${-n} ${n === -1 ? "dia" : "dias"}`, c.vencimento);

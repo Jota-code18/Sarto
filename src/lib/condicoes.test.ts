@@ -64,10 +64,10 @@ describe("contrato atípico: carência e aluguel escalonado", () => {
   });
   it("cobra o valor da faixa e zera só o aluguel da carência", () => {
     expect(["2026-03", "2026-04", "2026-05", "2027-03", "2028-03"].map((c) => aluguelDaComp(atipico, c))).toEqual([1000, 0, 1000, 1200, 1500]);
-    expect(gerarCobrancas([atipico], [], "2027-03", () => "x")[0].aluguel).toBe(1200);
+    expect(gerarCobrancas([atipico], [], "2027-03")[0].aluguel).toBe(1200);
     // carência sem encargo no boleto: nada a cobrar; com encargo, sai só o encargo
-    expect(gerarCobrancas([atipico], [], "2026-04", () => "x")).toHaveLength(0);
-    const comEncargo = gerarCobrancas([{ ...atipico, encargos: "no_boleto", condominio: 300, iptuMensal: 50 }], [], "2026-04", () => "x");
+    expect(gerarCobrancas([atipico], [], "2026-04")).toHaveLength(0);
+    const comEncargo = gerarCobrancas([{ ...atipico, encargos: "no_boleto", condominio: 300, iptuMensal: 50 }], [], "2026-04");
     expect(comEncargo.map((c) => [c.aluguel, c.encargos])).toEqual([[0, 350]]);
   });
   it("o 1º aluguel da Sarto é o primeiro pago de verdade", () => {

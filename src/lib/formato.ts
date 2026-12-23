@@ -152,6 +152,22 @@ export function valorExtenso(v: number): string {
 
 export const semAcento = (t: string) => (t ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
+/**
+ * Id montado de outros ids: o mesmo pedido dá sempre o mesmo id, então repetir não duplica. O banco aceita até
+ * 60 letras; o que passa disso termina com um resumo do texto inteiro, para dois ids longos não se confundirem.
+ */
+export function idFixo(...partes: (string | number)[]): string {
+  const t = partes.join("-");
+  if (t.length <= 60) return t;
+  let h = 0x811c9dc5;
+  let g = 5381;
+  for (let i = 0; i < t.length; i++) {
+    h = Math.imul(h ^ t.charCodeAt(i), 0x01000193) >>> 0;
+    g = (Math.imul(g, 33) + t.charCodeAt(i)) >>> 0;
+  }
+  return `${t.slice(0, 44)}-${h.toString(36)}${g.toString(36)}`.slice(0, 60);
+}
+
 export const novoId = () => Math.random().toString(36).slice(2, 8) + Date.now().toString(36).slice(-4);
 
 export function baixarArquivo(nome: string, conteudo: BlobPart, tipo = "text/plain;charset=utf-8") {

@@ -80,17 +80,17 @@ describe("contrato de administração e taxas", () => {
     expect(r.taxa).toBe(360);
     expect(r.liquido).toBe(2640);
     // nenhuma cobrança soma encargos ao boleto
-    expect(gerarCobrancas([k], [], "2026-04", () => "x")[0].encargos).toBe(0);
+    expect(gerarCobrancas([k], [], "2026-04")[0].encargos).toBe(0);
   });
   it("contrato antigo com encargos no boleto continua somando", () => {
-    expect(gerarCobrancas([contrato({ encargosNoBoleto: true })], [], "2026-04", () => "x")[0].encargos).toBe(600);
+    expect(gerarCobrancas([contrato({ encargosNoBoleto: true })], [], "2026-04")[0].encargos).toBe(600);
   });
   it("antecipado: a 1ª cobrança vence no início e o último mês não é cobrado de novo", () => {
     const k = contrato({ pagamento: "antecipado" });
-    const g = gerarCobrancas([k], [], "2026-01", () => "x");
+    const g = gerarCobrancas([k], [], "2026-01");
     expect(g).toHaveLength(1);
     expect(g[0].vencimento).toBe("2026-01-20");
-    expect(gerarCobrancas([k], [], "2027-01", () => "x")).toHaveLength(0);
+    expect(gerarCobrancas([k], [], "2027-01")).toHaveLength(0);
     expect(calcularRepasse(cobranca({ comp: "2026-01" }), k, REGRAS, 0, "", "r").tipoTaxa).toBe("captacao");
     expect(calcularRepasse(cobranca({ comp: "2026-02" }), k, REGRAS, 0, "", "r").tipoTaxa).toBe("adm");
   });
@@ -303,7 +303,7 @@ describe("funil de contrato por operação e ficha-resumo", () => {
     expect(t).toContain("Caução em dinheiro");
     expect(t).toContain("antecipado (1º aluguel na assinatura)");
     expect(t).toContain("Móveis: a combinar");
-    expect(t).toContain("Ocupantes: a combinar");
+    expect(t).toContain("Ocupantes autorizados: a combinar");
     expect(t).toContain("Reajuste anual pelo IPCA");
     expect(t).not.toContain("Condições especiais");
   });

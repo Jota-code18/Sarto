@@ -2,6 +2,7 @@ import { faltaNasFaixas, textoCondicoes } from "./condicoes";
 import { br } from "./datas";
 import { brl, mascaraDoc, mascaraTel, semAcento } from "./formato";
 import { emailsDe, pixDe, procuradorDe, telsDe } from "./contatos";
+import { coproprietariosDe, faltaNosDonos, faltaNosOcupantes, textoOcupantes } from "./donos";
 import { mobiliaDe, NOMES_GARANTIA, NOMES_MOBILIA, temMoveis, tipoGarantia } from "./locacao";
 import type { Checklist, ColunaQuadro, ContratacaoLocacao, Feito, Operacao, Parecer, Pessoa } from "./tipos";
 
@@ -184,6 +185,7 @@ export function faltaParaContrato(c: ContratacaoLocacao, check: Checklist = chec
     if (!c.inquilino.nome.trim()) f.push("Nome do inquilino");
     if (!c.proprietario.nome.trim()) f.push("Nome do proprietário");
     if (!(c.aluguel > 0)) f.push("Valor do aluguel");
+    for (const x of [...faltaNosDonos(c.coproprietarios), ...faltaNosOcupantes(c.ocupantes)]) f.push(x.charAt(0).toUpperCase() + x.slice(1));
     // escalonado: o contrato só nasce com todos os valores
     for (const x of faltaNasFaixas(c.ficha?.faixas)) f.push(x.charAt(0).toUpperCase() + x.slice(1));
   }
@@ -219,6 +221,7 @@ export function textoFicha(c: ContratacaoLocacao): string {
     linhaPessoa("Proprietário", c.proprietario),
     // quem mora fora assina por procurador: o contrato diz "representado por"
     ...(procuradorDe(c.proprietario) ? [linhaPessoa("Procurador do proprietário (assina por ele)", procuradorDe(c.proprietario))] : []),
+    ...coproprietariosDe(c).map((x) => `${linhaPessoa("Coproprietário (assina junto)", x)}${x.parte ? `, ${x.parte}% do repasse` : ""}`),
     ...(pixDe(c.proprietario).length ? [`Pix do proprietário: ${pixDe(c.proprietario).join(", ")}`] : []),
     linhaPessoa("Inquilino", c.inquilino),
   ];
@@ -240,7 +243,8 @@ export function textoFicha(c: ContratacaoLocacao): string {
   if (g === "fiador") linhas.push(linhaPessoa("Fiador", f.fiador));
   linhas.push(
     "",
-    `Ocupantes: ${v(f.ocupantes)}`,
+    // a lista de pessoas; o card antigo tinha só um texto
+    `Ocupantes autorizados: ${v([textoOcupantes(c), f.ocupantes].filter(Boolean).join("; "))}`,
     `Animais: ${v(f.animais)}`,
     `Mobília: ${mobiliaDe(f) ? NOMES_MOBILIA[mobiliaDe(f) as keyof typeof NOMES_MOBILIA] : "a combinar"}${temMoveis(f) ? `. Móveis: ${v(f.moveis)}` : ""}`,
     `Aviso prévio para sair: ${v(f.avisoPrevioDias)} dias`,

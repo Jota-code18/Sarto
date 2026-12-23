@@ -2,15 +2,17 @@ import { faltaAniversario } from "./agenda";
 import { jaAssinado, ondeFicaODossie, resumoDossie } from "./certidoes";
 import { CHECK_CORRETOR } from "./comercial";
 import { atraso, ETAPAS_CONTRATO } from "./contratacao";
-import { agora, competencia, diasEntre, hoje, prazo } from "./datas";
+import { agora, br, competencia, diasEntre, hoje, maisComp, maisDias, prazo } from "./datas";
+import { mudouDepoisDeAprovar } from "./donos";
+import { situacaoEmissao } from "./fatura";
 import { aDescontar, DESCONTAR_DE, nomeConta } from "./financeiro";
 import { brl } from "./formato";
 import { dividirComissao, ETAPAS_VENDA, emContrato, horasAte, prazoPix } from "./juridico";
-import { alertasContrato, intermediacao, situacao } from "./locacao";
+import { alertasContrato, gerarCobrancas, intermediacao, situacao, totalCobranca } from "./locacao";
 import { colunaDoCard, colunasDe } from "./quadro";
 import { pendenciasDosContratos } from "./contratoReserva";
 import { pendenciasDasReservas } from "./reservas";
-import type { Dados, Perfil, Regras } from "./tipos";
+import type { Cobranca, Dados, EmailEnviado, Perfil, Regras } from "./tipos";
 import { dentroPadrao } from "./varredura";
 
 export interface Pend {
@@ -25,6 +27,14 @@ export interface Pend {
   /** quantos itens esta linha representa */
   qtd?: number;
   perfis: Perfil[];
+}
+
+/** Faturas que já podem sair e ninguém gerou: do mês de hoje até o mês que o prazo de emissão alcança */
+function faturasAEmitir(d: Dados, r: Regras, h: string): Cobranca[] {
+  const ate = competencia(maisDias(h, r.faturaDiasAntes));
+  const novas: Cobranca[] = [];
+  for (let comp = competencia(h); comp <= ate; comp = maisComp(comp, 1)) novas.push(...gerarCobrancas(d.contratos, d.cobrancas, comp, d.contasInquilino, r));
+  return novas.filter((c) => situacaoEmissao(c.vencimento, r, h) === "emitir");
 }
 
 /** Tudo que espera alguém agora, calculado dos dados. Uma lista só para todos os setores. */
@@ -125,12 +135,83 @@ function pendencias(d: Dados, r: Regras): Pend[] {
           grave: a.tipo === "pagamento" || a.tipo === "conta",
           perfis: ["locacao", "socios"],
         });
+  // repasse aprovado e com dia marcado: a transferência é feita por uma pessoa, e o painel lembra
+  for (const x of d.repasses.filter((x) => x.status === "aprovado" && x.programado && x.programado.para <= h)) {
+    const k = contrato(x.contratoId);
+    const tarde = (x.programado?.para ?? h) < h;
+    add({
+      id: `rpg${x.id}`,
+      area: "Locação",
+      texto: `Transferir repasse de ${brl(x.liquido)} para ${k?.proprietario.nome ?? "proprietário"}`,
+      detalhe: tarde ? `programado para ${br(x.programado?.para)}, ainda sem baixa` : "programado para hoje",
+      href: `/locacao/cobrancas?aba=repasses&mes=${x.comp}`,
+      grave: tarde,
+      perfis: ["locacao", "socios"],
+    });
+  }
+  for (const x of d.repasses.filter((x) => mudouDepoisDeAprovar(x, contrato(x.contratoId))))
+    add({
+      id: `rpx${x.id}`,
+      area: "Locação",
+      texto: `O Pix do repasse de ${contrato(x.contratoId)?.proprietario.nome ?? "proprietário"} mudou depois da aprovação`,
+      detalhe: "confirme com o proprietário por telefone e aprove de novo",
+      href: "/aprovacoes",
+      grave: true,
+      aprovar: true,
+      perfis: ["locacao", "socios"],
+    });
+  // o banco recebeu e a fatura não mostra: alguém precisa conferir antes de cobrar de novo ou de repassar
+  for (const b of (d.boletos ?? []).filter((x) => x.situacao === "pago" && x.ambiente === "producao")) {
+    const c = d.cobrancas.find((x) => x.id === b.cobrancaId);
+    const semBaixa = !c?.pagoEm;
+    // com baixa de outro dia ou valor, pode ter sido pago duas vezes: avisa por 15 dias
+    const outra = !!c?.pagoEm && !!b.erro && diasEntre(b.pagoEm ?? h, h) <= 15;
+    if (!semBaixa && !outra) continue;
+    add({
+      id: `bol${b.id}`,
+      area: "Locação",
+      texto: `${semBaixa ? "Boleto pago com a fatura sem baixa" : "Boleto pago de fatura que já tinha baixa"}: ${contrato(b.contratoId)?.inquilino.nome ?? ""}`,
+      detalhe: `o Sicoob recebeu ${brl(b.valorPago ?? b.valor)} em ${br(b.pagoEm)}. Confira`,
+      href: c ? `/locacao/cobrancas?fatura=${c.id}` : `/locacao?c=${b.contratoId}`,
+      grave: true,
+      perfis: ["locacao", "socios"],
+    });
+  }
+  const emitir = faturasAEmitir(d, r, h);
+  if (emitir.length && !r.faturaAuto)
+    add({
+      id: "faturas",
+      area: "Locação",
+      texto: emitir.length === 1 ? "1 fatura para emitir" : `${emitir.length} faturas para emitir`,
+      detalhe: `a primeira vence em ${br(emitir.map((c) => c.vencimento).sort()[0])}`,
+      href: "/locacao/cobrancas?aba=agendadas",
+      grave: false,
+      qtd: emitir.length,
+      perfis: ["locacao"],
+    });
+  // só o último e-mail de cada fatura ou repasse, e só enquanto ainda dá para fazer algo
+  const ultimos = new Map<string, EmailEnviado>();
+  for (const e of [...(d.emails ?? [])].sort((a, b) => a.em.localeCompare(b.em))) ultimos.set(e.cobrancaId ?? e.repasseId ?? e.id, e);
+  for (const e of ultimos.values()) {
+    if (e.situacao !== "devolvido" && e.situacao !== "spam") continue;
+    if (diasEntre(e.em.slice(0, 10), h) > 15) continue;
+    const k = contrato(e.contratoId);
+    add({
+      id: `eml${e.id}`,
+      area: "Locação",
+      texto: `E-mail ${e.situacao === "spam" ? "marcado como spam" : "devolvido"}: ${(e.tipo === "aviso" ? k?.inquilino.nome : k?.proprietario.nome) ?? ""}`,
+      detalhe: "confira o endereço no contrato",
+      href: `/locacao?c=${e.contratoId}`,
+      grave: false,
+      perfis: ["locacao"],
+    });
+  }
   for (const c of d.cobrancas.filter((c) => situacao(c) === "vence_hoje"))
     add({
       id: `vh${c.id}`,
       area: "Locação",
       texto: `Aluguel vence hoje: ${contrato(c.contratoId)?.inquilino.nome ?? ""}`,
-      detalhe: brl(c.aluguel + c.encargos + c.extra),
+      detalhe: brl(totalCobranca(c)),
       href: "/locacao/cobrancas",
       grave: false,
       perfis: ["locacao"],
@@ -379,8 +460,8 @@ export function indicadores(d: Dados, comp = competencia(hoje())) {
   const doMes = (x?: string) => !!x && x.slice(0, 7) === comp;
   const porCanal = new Map<string, number>();
   for (const l of d.leads.filter((l) => doMes(l.criadoEm))) porCanal.set(l.canal || "Sem canal", (porCanal.get(l.canal || "Sem canal") ?? 0) + 1);
-  const cob = d.cobrancas.filter((c) => c.comp === comp);
-  const tot = (xs: typeof cob) => xs.reduce((a, c) => a + c.aluguel + c.encargos + c.extra, 0);
+  const cob = d.cobrancas.filter((c) => c.comp === comp && !c.cancelada);
+  const tot = (xs: typeof cob) => xs.reduce((a, c) => a + totalCobranca(c), 0);
   const lan = d.lancamentos.filter((l) => doMes(l.data));
   return {
     leads: d.leads.filter((l) => doMes(l.criadoEm)).length,

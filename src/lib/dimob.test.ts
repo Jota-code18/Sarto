@@ -74,7 +74,7 @@ describe("DIMOB", () => {
     expect(pendenciasDimob(vazio)).toEqual(["CPF ou CNPJ do proprietário", "CEP", "cidade e UF"]);
     // inquilino empresa e dono pessoa física: há IR retido para conferir
     expect(pendenciasDimob(completo("a1", { inquilino: { nome: "Empresa", doc: CNPJ, tel: "", email: "" } }))).toEqual([
-      "IR retido pelo inquilino empresa (confira com o contador)",
+      "IR retido pelo inquilino empresa: marque no contrato (confira com o contador)",
     ]);
     // aluguel pago sem repasse: a comissão não aparece
     const [l] = linhasDimob([completo("a1")], [cob("a1", "2026-03", "2026-03-10")], [], "2026");
@@ -85,7 +85,7 @@ describe("DIMOB", () => {
   it("a planilha tem os doze meses de aluguel, comissão e IR", () => {
     const [l] = linhasDimob([completo("a1")], [cob("a1", "2026-03", "2026-03-10")], [rep("a1", "2026-03", 2000, 200)], "2026");
     const [cab, linha] = planilhaDimob([l]);
-    expect(cab).toHaveLength(12 + 36 + 4);
+    expect(cab).toHaveLength(13 + 36 + 4);
     expect(cab[cab.indexOf("Mar aluguel")]).toBe("Mar aluguel");
     expect(linha[cab.indexOf("Mar aluguel")]).toBe(2000);
     expect(linha[cab.indexOf("Mar comissão")]).toBe(200);
