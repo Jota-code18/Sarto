@@ -349,6 +349,9 @@ describe("espelho", () => {
     const e = novoEmpreendimento("2026-12-19");
     expect(faltaNoEmpreendimento(e)).toBe("Escreva o nome do empreendimento.");
     expect(faltaNoEmpreendimento({ ...e, nome: "X", fonteSituacao: "http://x.example.com" })).toBe("O endereço da situação precisa começar com https:// e ser de um site público.");
+    expect(faltaNoEmpreendimento({ ...e, nome: "X", fonteTour: "https://localhost/tour.json" })).toMatch(/tour/);
+    expect(faltaNoEmpreendimento({ ...e, nome: "X", fonteTour: "https://x.example.com/tour.json" })).toBeNull();
+    expect(faltaNoEmpreendimento({ ...e, nome: "X", descontos: { vista: 80 } })).toMatch(/entre 0% e 50%/);
     expect(faltaNoEmpreendimento({ ...e, nome: "X", totalVagas: 2.5 })).toBe("O total de vagas precisa ser um número inteiro.");
     expect(faltaNoEmpreendimento({ ...e, nome: "X", fonteSituacao: "https://x.example.com/s", totalVagas: 10 })).toBeNull();
   });

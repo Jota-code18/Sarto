@@ -1,4 +1,5 @@
 import { br, brHora, type Dia, diasEntre, hojeNoBrasil, maisDiasUteis, prazo } from "./datas";
+import { comDesconto, condicoesComDesconto } from "./descontos";
 import { marcarSituacao, type SituacaoAoVivo, situacaoDa } from "./espelho";
 import { cpfValido, novoId, soDigitos } from "./formato";
 import type { Anexos, Empreendimento, Feito, ReservaLancamento, SituacaoUnidade, TabelaVendas } from "./tipos";
@@ -35,6 +36,11 @@ export function opcoesDaTabela(t: TabelaVendas | undefined): string[] {
   const nomes = (t?.blocos ?? []).flatMap((b) => b.colunas.map((c) => c.split(" · ")[0]?.trim() ?? "").filter((n, i) => n && b.colunas[i].includes(" · ")));
   return [...new Set(nomes)];
 }
+
+/** Tudo o que dá para escolher na reserva: as opções da tabela e as condições com desconto. A reserva feita não perde a sua */
+export const opcoesDaReserva = (e: Pick<Empreendimento, "tabela" | "descontos">, r?: Pick<ReservaLancamento, "opcao" | "desconto">): string[] => [
+  ...new Set([...opcoesDaTabela(e.tabela), ...condicoesComDesconto(e.descontos).map((d) => d.nome), ...(r?.desconto && r.desconto.nome === r.opcao ? [r.opcao] : [])]),
+];
 
 /** O bloco de preço da reserva: com nº de vaga, o bloco com vaga; sem, o sem vaga */
 export function blocoDa(t: TabelaVendas, vaga: string): number {
@@ -121,6 +127,7 @@ export function pedidoAoCliente(r: ReservaLancamento, e: Pick<Empreendimento, "n
  * Prepara a reserva para gravar. Reserva nova, ou que mudou de unidade ou de vaga, pega os valores da tabela
  * de agora; a que já existia mantém os valores do dia em que foi feita. Na fila o preço ainda não está
  * guardado: vale o da tabela de agora. Unidade nova pede outra confirmação: o bloqueio de 24 h recomeça.
+ * O desconto segue a mesma regra e é guardado quando a opção é escolhida.
  */
 export function comValores(r: ReservaLancamento, antes: ReservaLancamento | undefined, e: Empreendimento, agora: string): ReservaLancamento {
   const limpa: ReservaLancamento = {
@@ -139,6 +146,7 @@ export function comValores(r: ReservaLancamento, antes: ReservaLancamento | unde
     limpa.promessaEm = undefined;
   }
   const mudou = !antes || !!limpa.filaEm || antes.unidade !== limpa.unidade || !!antes.vaga !== !!limpa.vaga;
+  limpa.desconto = !mudou && antes.opcao === limpa.opcao ? antes.desconto : condicoesComDesconto(e.descontos).find((d) => d.nome === limpa.opcao);
   if (!mudou) return { ...limpa, versao: antes.versao, bloco: antes.bloco, colunas: antes.colunas, valores: antes.valores };
   return { ...limpa, ...(valoresDaTabela(e, limpa.unidade, limpa.vaga) ?? { versao: "", bloco: "", colunas: [], valores: [] }) };
 }
@@ -212,10 +220,9 @@ export function faltaNaReserva(r: ReservaLancamento, e: Empreendimento, todas: r
     if (outra) return `A vaga ${r.vaga.trim()} já está na reserva da unidade ${outra.unidade}.`;
   }
   const guardada = todas.find((x) => x.id === r.id);
-  if (guardada?.comissaoEm && (guardada.unidade !== n || !guardada.vaga !== !r.vaga.trim()))
-    return "A comissão desta reserva já está no financeiro com o preço de antes. Cancele a comissão antes de trocar a unidade ou a vaga.";
-  const ops = opcoesDaTabela(e.tabela);
-  if (r.opcao && !ops.includes(r.opcao)) return `A ${r.opcao} não está na tabela atual. Escolha outra opção.`;
+  if (guardada?.comissaoEm && (guardada.unidade !== n || !guardada.vaga !== !r.vaga.trim() || valorFinal(guardada) !== valorFinal(r)))
+    return "A comissão desta reserva já está no financeiro com o preço de antes. Cancele a comissão antes de trocar a unidade, a vaga ou o desconto.";
+  if (r.opcao && !opcoesDaReserva(e, r).includes(r.opcao)) return `A condição "${r.opcao}" não está na tabela atual. Escolha outra opção.`;
   return null;
 }
 
@@ -242,11 +249,13 @@ export function reservasDo(e: Pick<Empreendimento, "id">, todas: readonly Reserv
     .map((r, i) => ({ ...r, numero: i + 1 }));
 }
 
-/** O valor final guardado na reserva */
-export const valorFinal = (r: Pick<ReservaLancamento, "colunas" | "valores">) => {
+/** O preço de tabela guardado na reserva, sem desconto */
+export const valorDeTabela = (r: Pick<ReservaLancamento, "colunas" | "valores">) => {
   const i = r.colunas.findIndex((c) => /^valor final/i.test(c.trim()));
   return r.valores[Math.max(i, 0)] ?? 0;
 };
+/** O que o cliente paga pela unidade: o preço de tabela, menos o desconto da condição escolhida */
+export const valorFinal = (r: Pick<ReservaLancamento, "colunas" | "valores" | "desconto">) => comDesconto(valorDeTabela(r), r.desconto?.pct);
 
 /** O topo da planilha: quantas reservas, o VGV (soma dos valores finais) e quantas com vaga. Fila e encerradas não contam */
 export function resumoDasReservas(todas: readonly ReservaLancamento[]) {

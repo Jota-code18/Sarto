@@ -710,6 +710,30 @@ export interface RegraComissao {
   corretor: number;
   gestor: number;
 }
+/** Descontos que a incorporadora dá a quem paga mais rápido, em % do preço de tabela; em branco, a condição não existe */
+export interface DescontosLancamento {
+  /** o preço inteiro à vista */
+  vista?: number;
+  /** o preço em poucas parcelas mensais */
+  parcelas?: number;
+  vezes?: number;
+  semCorrecao?: boolean;
+  /** uma parte do preço à vista e o resto na entrega */
+  fluxo?: number;
+  /** quanto do preço é pago à vista (%) */
+  parte?: number;
+}
+/** Uma condição com desconto, como fica guardada na reserva no dia em que foi escolhida */
+export interface DescontoReserva {
+  /** "À vista", "Em 12 parcelas", "Fluxo de 35% à vista": é também o nome da opção */
+  nome: string;
+  tipo: "vista" | "parcelas" | "fluxo";
+  /** % do preço de tabela */
+  pct: number;
+  vezes?: number;
+  semCorrecao?: boolean;
+  parte?: number;
+}
 /** Empreendimento em lançamento: tabela de vendas e de onde vem a situação das unidades */
 export interface Empreendimento {
   id: string;
@@ -717,8 +741,11 @@ export interface Empreendimento {
   incorporadora: string;
   /** endereço https que o site da incorporadora usa para mostrar a situação ao vivo */
   fonteSituacao?: string;
+  /** endereço https do tour da incorporadora (tour.json): de lá vêm a tabela nova, as vagas e as plantas */
+  fonteTour?: string;
   totalVagas?: number;
   tabela?: TabelaVendas;
+  descontos?: DescontosLancamento;
   /** quando a tabela foi montada no painel: o que a gera (sem planilha) */
   planta?: Planta;
   /** sem endereço da situação: o que o Igor marcou à mão; unidade fora daqui está livre */
@@ -766,6 +793,8 @@ export interface ReservaLancamento {
   vaga: string;
   /** a condição de pagamento escolhida, como "Opção 1" */
   opcao: string;
+  /** quando a opção escolhida tem desconto; os valores guardados continuam os de tabela */
+  desconto?: DescontoReserva;
   /** quem vendeu: recebe a parte do corretor na comissão */
   corretorId?: string;
   obs: string;
