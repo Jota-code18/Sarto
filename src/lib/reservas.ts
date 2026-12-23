@@ -105,6 +105,8 @@ export const DOCS_RESERVA = [
   { id: "estado_civil", nome: "Certidão de nascimento ou casamento atualizada" },
   { id: "residencia", nome: "Comprovante de residência de até 90 dias" },
 ] as const;
+/** O que mais a incorporadora pedir, como os documentos do cônjuge: aceita vários arquivos e nunca conta como falta */
+export const OUTROS_DOCS = { id: "outros", nome: "Outros documentos" } as const;
 
 /** O que ainda falta do cliente para a incorporadora fazer o contrato; o pagamento só depois de confirmada */
 export function faltaDoCliente(r: ReservaLancamento): string[] {

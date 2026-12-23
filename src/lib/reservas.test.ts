@@ -19,6 +19,7 @@ import {
   novaReserva,
   ocupa,
   opcoesDaTabela,
+  OUTROS_DOCS,
   pedidoAoCliente,
   promessaAte,
   pendenciasDasReservas,
@@ -419,6 +420,11 @@ describe("reservas dos lançamentos", () => {
       "Olá, Maria! Para seguir com a reserva da unidade 101 (Torre Teste), preciso de:\n• Conta ou Pix para devolução",
     );
     expect(anexosDas([completa, reserva()])).toEqual([completa.docs]);
+    // os avulsos e o contrato saem junto na exclusão, mas nunca são cobrados do cliente
+    const comTudo = { ...completa, docs: { ...completa.docs, [OUTROS_DOCS.id]: anexo, contrato: anexo } };
+    expect(faltaDoCliente(comTudo)).toEqual([]);
+    expect(anexosDas([comTudo])).toEqual([comTudo.docs]);
+    expect(faltaDoCliente(completa).join()).not.toContain(OUTROS_DOCS.nome);
   });
 
   it("avisa o prazo do registro 30 dias antes e depois que passa", () => {

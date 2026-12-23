@@ -15,6 +15,7 @@ import {
   manualAposReserva,
   MOTIVOS_FIM,
   ocupa,
+  OUTROS_DOCS,
   pedidoAoCliente,
   reabrir,
   SITUACAO_RESERVA,
@@ -160,27 +161,43 @@ export function Andamento({ e, r, instante }: { e: Empreendimento; r: ReservaLan
   );
 }
 
+/** Guarda ou tira um anexo da reserva na hora, separado do que estiver sendo digitado na ficha */
+export function anexarNaReserva(idReserva: string, id: string, a: Anexo | undefined) {
+  // o envio demora: parte do que está gravado agora, para dois envios juntos não apagarem um ao outro
+  const atual = acao().dados.reservas.find((x) => x.id === idReserva);
+  if (!atual) return;
+  const docs = { ...atual.docs, [id]: a };
+  if (!a) delete docs[id];
+  acao().salvar("reservas", { ...atual, docs });
+}
+
+/** Um documento da reserva: o nome, uma explicação curta e o anexo */
+export function LinhaAnexo({ r, id, nome, dica, travado }: { r: ReservaLancamento; id: string; nome: string; dica?: string; travado?: boolean }) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2 text-[14px]">
+      <span>
+        {nome}
+        {dica && <span className="block text-[12px] text-cinza">{dica}</span>}
+      </span>
+      <Anexar anexo={r.docs?.[id]} pasta="reserva" rotulo={nome} travado={travado} onMuda={(a) => anexarNaReserva(r.id, id, a)} />
+    </div>
+  );
+}
+
 /** Documentos que a incorporadora pede. O comprovante marca a reserva como paga */
 export function DocumentosDaReserva({ e, r }: { e: Empreendimento; r: ReservaLancamento }) {
   const falta = faltaDoCliente(r);
-  const anexar = (id: string, a: Anexo | undefined) => {
-    // o envio demora: parte do que está gravado agora, para dois envios juntos não apagarem um ao outro
-    const atual = acao().dados.reservas.find((x) => x.id === r.id);
-    if (!atual) return;
-    const docs = { ...atual.docs, [id]: a };
-    if (!a) delete docs[id];
-    acao().salvar("reservas", { ...atual, docs });
-  };
   return (
-    <section>
-      <h3 className="mb-1 text-[13px] font-semibold uppercase tracking-wide">Documentos</h3>
+    <>
       <ul className="divide-y divide-linha">
         {DOCS_RESERVA.map((d) => (
-          <li key={d.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2 text-[14px]">
-            <span>{d.nome}</span>
-            <Anexar anexo={r.docs?.[d.id]} pasta="reserva" rotulo={d.nome} onMuda={(a) => anexar(d.id, a)} />
+          <li key={d.id}>
+            <LinhaAnexo r={r} id={d.id} nome={d.nome} />
           </li>
         ))}
+        <li>
+          <LinhaAnexo r={r} id={OUTROS_DOCS.id} nome={OUTROS_DOCS.nome} dica="Do cônjuge, procuração ou o que mais a incorporadora pedir." />
+        </li>
       </ul>
       {falta.length > 0 ? (
         <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
@@ -192,6 +209,6 @@ export function DocumentosDaReserva({ e, r }: { e: Empreendimento; r: ReservaLan
       ) : (
         <p className="mt-2 text-[13px] text-cinza">Tudo o que a incorporadora pede está aqui.</p>
       )}
-    </section>
+    </>
   );
 }

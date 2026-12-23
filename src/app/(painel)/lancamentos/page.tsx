@@ -177,6 +177,7 @@ export default function Lancamentos() {
   const pedirExclusao = () => {
     if (dados.assinaturas.some((a) => suas.some((r) => r.id === a.reservaId)))
       return avisar("Este lançamento tem contrato de reserva no ClickSign e não pode ser excluído.", "erro");
+    if (suas.some((r) => r.docs?.contrato)) return avisar("Este lançamento tem reserva com contrato anexado e não pode ser excluído.", "erro");
     if (suas.some((r) => r.comissaoEm)) return avisar("Este lançamento tem comissão no financeiro e não pode ser excluído.", "erro");
     setApaga(true);
   };

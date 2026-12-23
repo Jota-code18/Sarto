@@ -4,7 +4,7 @@ import { comDesconto, pctTexto } from "./descontos";
 import { arred, brl, mascaraDoc, mascaraTel, num, soDigitos, valorExtenso } from "./formato";
 import { camposDe, preencher } from "./juridico";
 import { situacaoReserva, valorDeTabela, valorFinal, valoresDaTabela } from "./reservas";
-import type { Assinatura, DescontoReserva, Empreendimento, Minuta, Modelo, PapelAssinante, ReservaLancamento, Signatario } from "./tipos";
+import type { Anexo, Assinatura, DescontoReserva, Empreendimento, Minuta, Modelo, PapelAssinante, ReservaLancamento, Signatario } from "./tipos";
 
 /**
  * Contrato de reserva de um lançamento: os campos do modelo saem da ficha da reserva e da tabela, a Gabi
@@ -300,9 +300,10 @@ export function assinantesDaReserva(r: ReservaLancamento, e: Empreendimento): As
   ];
 }
 
-export type SituacaoContrato = "sem" | Minuta["status"] | Assinatura["status"];
+export type SituacaoContrato = "sem" | "anexado" | Minuta["status"] | Assinatura["status"];
 export const SITUACAO_CONTRATO: Record<SituacaoContrato, string> = {
   sem: "Sem contrato",
+  anexado: "Anexado",
   rascunho: "Rascunho",
   em_revisao: "Com a Gabi",
   ajustar: "Devolvido para ajuste",
@@ -311,9 +312,13 @@ export const SITUACAO_CONTRATO: Record<SituacaoContrato, string> = {
   assinado: "Assinado",
   cancelado: "Cancelado ou recusado",
 };
-/** O envio vale mais que a minuta. Cancelado, volta a valer a minuta que foi refeita depois do cancelamento */
-export function situacaoContrato(minuta: Minuta | undefined, envios: readonly Assinatura[]): SituacaoContrato {
+/**
+ * O envio vale mais que a minuta. Cancelado, volta a valer a minuta que foi refeita depois do cancelamento.
+ * O contrato anexado, assinado fora do painel, vale mais que a minuta e que o envio cancelado.
+ */
+export function situacaoContrato(minuta: Minuta | undefined, envios: readonly Assinatura[], anexado?: Anexo): SituacaoContrato {
   const [ultimo] = envios;
+  if (anexado && (!ultimo || ultimo.status === "cancelado")) return "anexado";
   if (!ultimo) return minuta?.status ?? "sem";
   const refeita = !!minuta && (minuta.status !== "liberada" || (minuta.revisao?.em ?? "") > (ultimo.concluido?.em ?? ""));
   return ultimo.status === "cancelado" && refeita ? minuta.status : ultimo.status;
@@ -333,6 +338,7 @@ export function impedeAssinatura(x: {
   if (s !== "confirmada" && s !== "paga") return "O contrato só vai para assinatura com a reserva confirmada pela incorporadora.";
   if (x.envios.some((a) => a.status === "assinado")) return "Este contrato já foi assinado.";
   if (x.envios.some((a) => a.status === "enviado")) return "Este contrato já está no ClickSign, à espera das assinaturas.";
+  if (x.reserva.docs?.contrato) return "Esta reserva já tem um contrato anexado. Tire o anexo para mandar outro para assinatura.";
   if (x.minuta?.status !== "liberada") return "O contrato vai para assinatura depois que a Gabi liberar.";
   if (mudouDepois(x.minuta, x.reserva, x.empreendimento, x.modelo, x.hoje).length) return "A ficha mudou depois do contrato. Atualize o contrato e mande para a Gabi de novo.";
   if (vencimentoPassou(x.minuta, x.modelo, x.hoje)) return "O vencimento da reserva escrito no contrato já passou. Atualize o contrato e mande para a Gabi de novo.";
@@ -360,7 +366,7 @@ export function pendenciasDosContratos(
       ? reservas.flatMap((r) => {
           if (r.empreendimento !== e.id || !["confirmada", "paga"].includes(situacaoReserva(r, agora))) return [];
           const base = { id: `ctr${r.id}`, reserva: r.id, detalhe: `${e.nome}: ${r.cliente}`, grave: false };
-          const s = situacaoContrato(minutaDaReserva(r, minutas), enviosDaReserva(r, envios));
+          const s = situacaoContrato(minutaDaReserva(r, minutas), enviosDaReserva(r, envios), r.docs?.contrato);
           if (s === "sem") return [{ ...base, texto: `Gerar o contrato da unidade ${r.unidade}` }];
           if (s === "ajustar") return [{ ...base, texto: `Ajustar o contrato da unidade ${r.unidade}, devolvido pela Gabi`, grave: true }];
           if (s === "liberada") return [{ ...base, texto: `Mandar o contrato da unidade ${r.unidade} para assinatura` }];

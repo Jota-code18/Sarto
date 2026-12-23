@@ -143,6 +143,27 @@ test("sem o modelo, diz o próximo passo; no cadastro escolhe o modelo e quem as
   await expect(contrato(page).getByRole("button", { name: "Gerar contrato" })).toBeEnabled();
 });
 
+test("contrato feito fora do painel entra como anexo e dispensa gerar outro", async ({ page }) => {
+  await comExemplos(page, "comercial", (d) => void comContrato(d));
+  await clicksign(page);
+  await page.goto("/lancamentos?r=res_1");
+  await expect(contrato(page).getByRole("button", { name: "Gerar contrato" })).toBeVisible();
+  const pdf = { name: "contrato.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF") };
+  await contrato(page).getByLabel("Anexar Contrato assinado").setInputFiles(pdf);
+  await expect(contrato(page).getByText("Anexado", { exact: true })).toBeVisible();
+  await expect(contrato(page).getByRole("button", { name: "contrato.pdf" })).toBeVisible();
+  await expect(contrato(page).getByRole("button", { name: "Gerar contrato" })).toHaveCount(0);
+  await daAna(page).getByRole("button", { name: "Excluir" }).click();
+  await expect(page.getByText("Esta reserva tem o contrato anexado.")).toBeVisible();
+  const largura = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(largura).toBeLessThanOrEqual(0);
+
+  // tirou o anexo: volta o caminho pelo painel
+  await contrato(page).getByRole("button", { name: "Tirar o anexo de Contrato assinado" }).click();
+  await expect(contrato(page).getByText("Sem contrato")).toBeVisible();
+  await expect(contrato(page).getByRole("button", { name: "Gerar contrato" })).toBeVisible();
+});
+
 test("contrato assinado fica na reserva, que não pode mais ser excluída", async ({ page }) => {
   await comExemplos(page, "comercial", (d) => {
     const { r } = liberada(d);
