@@ -252,6 +252,9 @@ describe("envio da notificação", () => {
     expect(erros({ em: "2026-12-24" })).toEqual(["Um envio da notificação está com data no futuro"]);
     expect(erros({ recebidaEm: "2026-12-24" })).toEqual(["Um envio da notificação está com data no futuro"]);
     expect(erros({ recebidaEm: "2026-12-09" })).toEqual(["Uma notificação consta como recebida antes de ser enviada"]);
+    // um envio errado entre os certos também aparece
+    expect(conferirDespejo(caso({ envios: [envio({ em: REF, recebidaEm: REF }), envio({ id: "e2", em: "2026-12-24" })] }), REF)).toHaveLength(1);
+    expect(conferirDespejo(caso({ envios: [envio({ em: REF, recebidaEm: REF }), envio({ id: "e2", recebidaEm: "2026-12-09" })] }), REF)).toHaveLength(1);
   });
   it("contrato em despejo é o que tem caso aberto", () => {
     expect(emDespejo("a", [caso()])).toBe(true);

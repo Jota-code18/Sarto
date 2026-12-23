@@ -134,8 +134,13 @@ describe("parcelas", () => {
       expect(montarParcelas({ ...plano, ...p }, novo())).toEqual([]);
     }
     expect(faltaNoPlano({ ...plano, vezes: 60 })).toBe("");
-    // sem entrada, a data dela não importa
+    expect(faltaNoPlano({ ...plano, vezes: 1 })).toBe("");
+    // sem entrada, a data dela não importa; no mesmo dia da entrada, pode
     expect(faltaNoPlano({ ...plano, primeiraEm: "2026-12-22" })).toBe("");
+    expect(faltaNoPlano({ ...plano, entradaEm: "" })).toBe("");
+    expect(faltaNoPlano({ ...plano, entrada: 10, primeiraEm: REF })).toBe("");
+    // a entrada paga tudo: não sobra parcela para conferir
+    expect(faltaNoPlano({ ...plano, entrada: 1000, vezes: 0, primeiraEm: "" })).toBe("");
   });
   it("mudou data, valor ou honorários, o ok do proprietário cai; baixa e observação não mexem nele", () => {
     const a = acordo();
@@ -168,6 +173,10 @@ describe("parcelas", () => {
     expect(parcelasAtrasadas({ ...d, fim: { em: REF, como: "acordo" } }, "2026-12-24")).toEqual([]);
     const pagas = acordo().parcelas.map((p) => ({ ...p, pago: { em: REF, por: "Igor" } }));
     expect(acordoPago(d)).toBe(false);
+    // uma paga não é o acordo pago
+    expect(acordoPago({ ...d, acordo: acordo({ parcelas: [pagas[0], ...acordo().parcelas.slice(1)] }) })).toBe(false);
+    expect(acordoPago({ acordoEm: REF })).toBe(false);
+    expect(parcelasAtrasadas({ acordoEm: REF }, "2027-12-24")).toEqual([]);
     expect(acordoPago({ ...d, acordo: acordo({ parcelas: pagas }) })).toBe(true);
     expect(parcelasAtrasadas({ ...d, acordo: acordo({ parcelas: pagas }) }, "2027-12-24")).toEqual([]);
     expect(acordoPago({ ...d, acordo: acordo({ parcelas: [] }) })).toBe(false);
@@ -276,6 +285,8 @@ describe("modelos dos textos", () => {
     const da = (id: string, em: string): Modelo => ({ id, nome: id, grupo: "", corpo: "{{prazo_pagamento}}", validado: { em, por: "Gabi" } });
     expect(modeloDoTexto("notificacao", [...MODELOS_PROVISORIOS, da("velho", "2026-01-01"), da("novo", "2026-12-01")])?.id).toBe("novo");
     expect(modeloDoTexto("acordo", [da("novo", "2026-12-01")])).toBeUndefined();
+    // a ordem da lista não muda a escolha
+    expect(modeloDoTexto("notificacao", [da("novo", "2026-12-01"), da("velho", "2026-01-01"), ...MODELOS_PROVISORIOS])?.id).toBe("novo");
   });
   it("todo campo dos dois modelos é preenchido pelo painel", () => {
     const x = fontes(caso({ acordo: acordo() }));
@@ -306,6 +317,8 @@ describe("mandar o acordo para assinatura", () => {
     expect(impede({ acordo: undefined })).toMatch(/Monte as parcelas/);
     expect(impede({ acordo: acordo({ parcelas: [{ id: "p", em: "", valor: 10 }] }) })).toMatch(/Monte as parcelas/);
     expect(impede({ acordo: acordo({ parcelas: [{ id: "p", em: REF, valor: 0 }] }) })).toMatch(/Monte as parcelas/);
+    // uma errada no meio das certas já trava
+    expect(impede({ acordo: acordo({ parcelas: [...acordo().parcelas, { id: "p3", em: "2027-03-23", valor: 0 }] }) })).toMatch(/Monte as parcelas/);
     expect(impede({ acordo: acordo({ dono: undefined }) })).toMatch(/ok do proprietário/);
     expect(impede({}, { minuta: undefined })).toMatch(/Gabi liberar/);
     expect(impede({}, { minuta: { ...liberada(fontes(d)), status: "em_revisao" } })).toMatch(/Gabi liberar/);
@@ -325,6 +338,49 @@ describe("mandar o acordo para assinatura", () => {
     expect(comAcordoAssinado({ ...d, acordoEm: REF }, [assinado]).acordoEm).toBe(REF);
     expect(comAcordoAssinado(d, [envio()])).toBe(d);
     expect(comAcordoAssinado(d, [{ ...assinado, despejoId: "d2" }])).toBe(d);
+    // um envelope cancelado, mesmo mais novo, não dá a data
+    const cancelado = {
+      ...assinado,
+      id: "e2",
+      status: "cancelado",
+      enviado: { em: "2026-12-30T12:00:00.000Z", por: "" },
+      concluido: { em: "2026-12-31T12:00:00.000Z" },
+    } as Assinatura;
+    expect(comAcordoAssinado(d, [cancelado]).acordoEm).toBeUndefined();
+    expect(comAcordoAssinado(d, [assinado, cancelado]).acordoEm).toBe("2026-12-28");
+  });
+});
+
+describe("texto atualizado e cadastro", () => {
+  it("o acordo atualizado continua acordo, com as parcelas novas e o nome do imóvel de agora", () => {
+    const m = escrever("acordo", fontes(caso({ acordo: acordo() })), { status: "liberada" });
+    const parcelas = [{ id: "p1", em: "2027-01-23", valor: 3000 }];
+    const n = atualizarTexto(m, fontes(caso({ acordo: acordo({ parcelas }) }), contrato({ imovel: "Casa nova" })), REF);
+    expect(n).toMatchObject({ titulo: "Acordo de pagamento: Casa nova", status: "rascunho", despejoDoc: "acordo" });
+    expect(limpo(n.campos.acordo_parcelas)).toBe("- 1ª parcela: R$ 3.000,00, até 23/01/2027.");
+  });
+  it("diz pelo nome o que falta no contrato; o documento só pesa no acordo", () => {
+    const vazio = contrato({
+      imovel: " ",
+      endereco: " ",
+      proprietario: { nome: " ", doc: "", tel: "", email: "", pix: "" },
+      inquilino: { nome: " ", doc: "", tel: "", email: "" },
+    });
+    const nomes = ["nome do proprietário", "nome do inquilino", "endereço do imóvel"];
+    expect(faltaNoTexto("notificacao", vazio)).toEqual(nomes);
+    expect(faltaNoTexto("acordo", vazio)).toEqual([...nomes, "CPF ou CNPJ do proprietário", "CPF ou CNPJ do inquilino"]);
+    expect(faltaNoTexto("notificacao", contrato({ endereco: "" }))).toEqual([]);
+  });
+  it("sem dívida nem parcelas, os valores ficam vazios e a Gabi vê o que falta", () => {
+    const campos = camposDoAcordo({ ...fontes(), cobrancas: [], contas: [] }, REF);
+    for (const c of ["divida_total", "divida_total_extenso", "acordo_total", "acordo_total_extenso", "acordo_diferenca", "acordo_parcelas"]) expect(campos[c], c).toBe("");
+  });
+  it("o endereço não repete o nome do imóvel, e empresa sai com CNPJ", () => {
+    const de = (p: Partial<Contrato>) => camposDaNotificacao(fontes(caso(), contrato(p)), REF);
+    expect(de({}).imovel_endereco).toBe("Casa de teste, Rua Um, 10, Centro, Anápolis/GO");
+    expect(de({ endereco: "" }).imovel_endereco).toBe("Casa de teste, Centro, Anápolis/GO");
+    expect(de({ imovel: "Rua Um, 10", endereco: "Rua Um, 10, casa 2" }).imovel_endereco).toBe("Rua Um, 10, casa 2, Centro, Anápolis/GO");
+    expect(de({ inquilino: { nome: "Loja Teste", doc: "11222333000181", tel: "", email: "" } }).inquilino_identificacao).toBe("Loja Teste, CNPJ 11.222.333/0001-81");
   });
 });
 
@@ -363,5 +419,8 @@ describe("o que o caso espera de alguém", () => {
     const p = { acordo: acordo(), acordoEm: REF };
     expect(ver(p, [], [], "2026-12-24")).toEqual([["Entrada do acordo de Lia Teste atrasada desde 23/12/2026: R$ 343,00", true]]);
     expect(ver({ ...p, fim: { em: REF, como: "acordo" } }, [], [], "2026-12-24")).toEqual([]);
+    expect(ver({ fim: { em: REF, como: "pagou" } }, [nota("ajustar")])).toEqual([]);
+    // caso de um contrato que não está mais aqui não vira aviso com o nome de outro inquilino
+    expect(ver({ ...p, contratoId: "outro" }, [], [], "2026-12-24")).toEqual([]);
   });
 });

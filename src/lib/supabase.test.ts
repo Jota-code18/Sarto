@@ -10,7 +10,7 @@ import { MODELOS_PROVISORIOS } from "./modelos";
 import { colecaoDaLinha, PERMISSOES, posso, possoMudar } from "./permissao";
 import { COLECOES_BANCO } from "./sincronia";
 import { podeVer } from "./telas";
-import type { Contrato, Documento, Dossie, Empreendimento, ReservaLancamento } from "./tipos";
+import type { Contrato, Documento, Dossie, Empreendimento, Perfil, ReservaLancamento } from "./tipos";
 
 /** A migração real num Postgres embutido: as políticas são testadas, não lidas */
 const db = new PGlite();
@@ -240,7 +240,7 @@ describe("políticas do banco", () => {
     expect(await ve(CORRETOR, "minutas")).toEqual([]);
 
     // a mesma regra no servidor
-    const quem = (perfil: "comercial" | "juridico" | "administrativo") => ({ perfil, acessos: [] });
+    const quem = (perfil: Perfil) => ({ perfil, acessos: [] });
     expect(colecaoDaLinha("minutas", caso)).toBe("despejos");
     expect(colecaoDaLinha("minutas", { corpo: "" })).toBe("minutas");
     expect(colecaoDaLinha("contratos", caso)).toBe("contratos");
@@ -249,6 +249,14 @@ describe("políticas do banco", () => {
     expect(possoMudar(quem("administrativo"), { colecao: "minutas", dados: caso })).toBe(true);
     expect(possoMudar(quem("administrativo"), { colecao: "minutas", dados: {} })).toBe(false);
     expect(possoMudar(quem("juridico"), { colecao: "assinaturas", dados: caso })).toBe(false);
+    // apagar vem sem os dados: passa quem grava um dos dois lados, e a rota olha a linha guardada
+    for (const [p, pode] of [
+      ["comercial", true],
+      ["administrativo", true],
+      ["marketing", false],
+      ["corretor", false],
+    ] as const)
+      expect(possoMudar(quem(p), { colecao: "minutas" })).toBe(pode);
     await db.exec("delete from public.registros where id in ('mi-caso', 'mi-venda', 'as-caso', 'as-venda')");
   });
   it("quem abre o caso lê os modelos, com o texto igual ao do painel, e só o jurídico muda", async () => {
