@@ -1055,6 +1055,47 @@ export interface Dossie {
   criadoEm: Dia;
 }
 
+export type MotivoDespejo = "falta_pagamento" | "fim_prazo" | "garantia" | "infracao" | "outro";
+export type DesfechoDespejo = "pagou" | "quitou_juizo" | "acordo" | "desocupou" | "desistiu";
+/** Um caso de despejo de um contrato. A etapa e os prazos da lei saem das datas (src/lib/despejo.ts). */
+export interface Despejo {
+  id: string;
+  contratoId: string;
+  motivo: MotivoDespejo;
+  abertoEm: Dia;
+  advogado: string;
+  notificadoEm?: Dia;
+  /** até quando a notificação deu para responder ou pagar */
+  respostaAte?: Dia;
+  acordoEm?: Dia;
+  /** número do processo no padrão do CNJ */
+  processo?: string;
+  vara?: string;
+  ajuizadaEm?: Dia;
+  citadoEm?: Dia;
+  /** o depósito veio a menos e o inquilino foi chamado a completar */
+  complementoEm?: Dia;
+  sentencaEm?: Dia;
+  /** o inquilino recebeu a ordem de saída; vazio em diasSaida, vale o prazo da lei */
+  intimadoSaidaEm?: Dia;
+  diasSaida?: "" | "15" | "30";
+  desocupadoEm?: Dia;
+  /** o fiador avisou que não quer mais responder pelo contrato */
+  fiadorSaiuEm?: Dia;
+  /** soma as contas do imóvel em atraso (água, energia, condomínio, IPTU) ao débito */
+  comContas?: boolean;
+  custas: number;
+  custasDe: "" | "sarto" | "proprietario";
+  /** honorários sobre a dívida: 10% se o contrato não disser outro */
+  honorariosPct: number;
+  prazos: { id: string; nome: string; em: Dia }[];
+  /** prazos cumpridos, da lei e os anotados, pelo id */
+  cumpridos?: Record<string, Feito>;
+  andamentos: { id: string; em: Dia; texto: string; por: string }[];
+  fim?: { em: Dia; como: DesfechoDespejo };
+  obs: string;
+}
+
 export interface Modelo {
   id: string;
   nome: string;
@@ -1337,6 +1378,8 @@ export interface Regras {
   prazoTitularidadeDias: number;
   /** conta do imóvel em atraso há quantos dias pede o acionamento da garantia */
   garantiaAvisoDias: number;
+  /** aluguel vencido há quantos dias pede a notificação do inquilino */
+  notificarDias: number;
   videoPorDia: number;
   videoDeslocamentoMin: number;
   videoEntregaDias: number;
@@ -1423,6 +1466,7 @@ export interface Dados {
   dossies: Dossie[];
   modelos: Modelo[];
   minutas: Minuta[];
+  despejos: Despejo[];
   contasPagar: ContaPagar[];
   lancamentos: Lancamento[];
   centrosCusto: CentroCusto[];

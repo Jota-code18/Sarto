@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { dadosVazios } from "./base";
+import { novoDespejo } from "./despejo";
 import { pendenciasDe } from "./hoje";
 import { REGRAS } from "./regras";
-import type { Boleto, Cobranca, Contrato, Dados, EmailEnviado, Repasse } from "./tipos";
+import type { Boleto, Cobranca, Contrato, Dados, Despejo, EmailEnviado, Perfil, Repasse } from "./tipos";
 
 beforeEach(() => void vi.useFakeTimers({ now: new Date("2026-05-31T10:00:00-03:00"), toFake: ["Date"] }));
 afterEach(() => void vi.useRealTimers());
@@ -68,5 +69,28 @@ describe("alertas da locação", () => {
     expect(ver({ emails: [email({})] }, auto)[0]).toMatchObject({ texto: "E-mail devolvido: Lia Teste", href: "/locacao?c=k" });
     expect(ver({ emails: [email({}), email({ id: "e2", situacao: "entregue", em: "2026-05-31T09:00:00.000Z" })] }, auto)).toEqual([]);
     expect(ver({ emails: [email({ em: "2026-05-10T10:00:00.000Z" })] }, auto)).toEqual([]);
+  });
+});
+
+describe("alertas do despejo", () => {
+  const caso = (p: Partial<Despejo>) => ({ ...novoDespejo("d1", "k", "2026-05-01"), ...p });
+  const fatura = (vencimento: string) => ({ id: "c", contratoId: "k", comp: "2026-05", vencimento, aluguel: 2000, encargos: 0, extra: 0, extraMotivo: "", avisos: [] }) as Cobranca;
+  const doDespejo = (d: Partial<Dados>, perfil: Perfil = "juridico") =>
+    pendenciasDe(perfil, { ...dadosVazios(), contratos: [{ ...contrato, multaPct: 10, jurosMes: 1 }], ...d } as Dados, REGRAS).filter((x) => /^(notificar|dsp)/.test(x.id));
+  it("aos 15 dias de atraso pede a notificação ao jurídico, à locação e aos sócios", () => {
+    expect(doDespejo({ cobrancas: [fatura("2026-05-17")] })).toEqual([]);
+    const [p] = doDespejo({ cobrancas: [fatura("2026-05-16")] });
+    expect(p).toMatchObject({ texto: "Notificar Lia Teste: aluguel atrasado", detalhe: "Ap 1, 15 dias de atraso", href: "/despejos", grave: true });
+    for (const q of ["locacao", "socios"] as const) expect(doDespejo({ cobrancas: [fatura("2026-05-16")] }, q)).toHaveLength(1);
+    expect(doDespejo({ cobrancas: [fatura("2026-05-16")] }, "comercial")).toEqual([]);
+    expect(doDespejo({ cobrancas: [fatura("2026-05-16")], despejos: [caso({ notificadoEm: "2026-05-20" })] })).toEqual([]);
+  });
+  it("prazo do caso avisa cinco dias antes, fica grave na véspera e some ao cumprir", () => {
+    const com = (em: string, p: Partial<Despejo> = {}) => doDespejo({ despejos: [caso({ notificadoEm: "2026-05-02", prazos: [{ id: "a", nome: "Audiência", em }], ...p })] });
+    expect(com("2026-06-06")).toEqual([]);
+    expect(com("2026-06-05")[0]).toMatchObject({ detalhe: "Ap 1, Lia Teste", href: "/despejos?caso=d1", grave: false });
+    expect(com("2026-06-01")[0]).toMatchObject({ texto: "Audiência: amanhã", grave: true });
+    expect(com("2026-05-30")[0]).toMatchObject({ texto: "Audiência: venceu há 1 dia", grave: true });
+    expect(com("2026-05-30", { cumpridos: { a: { em: "", por: "Gabi" } } })).toEqual([]);
   });
 });

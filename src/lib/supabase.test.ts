@@ -6,7 +6,7 @@ import { certidoesSoltas, dossieDe, dossieQueRecebe, levarAoDossie } from "./dos
 import { areasVisiveis } from "./fin/acesso";
 import { titulosDaComissao } from "./fin/comissao";
 import { PLANO } from "./fin/plano";
-import { PERMISSOES } from "./permissao";
+import { PERMISSOES, posso } from "./permissao";
 import { COLECOES_BANCO } from "./sincronia";
 import { podeVer } from "./telas";
 import type { Contrato, Documento, Dossie, Empreendimento, ReservaLancamento } from "./tipos";
@@ -81,6 +81,7 @@ beforeAll(async () => {
     "0024_ritmo_lancamentos.sql",
     "0025_faturas_boletos_emails.sql",
     "0026_certidoes_no_dossie.sql",
+    "0027_despejos.sql",
   ])
     await db.exec(readFileSync(`supabase/migrations/${m}`, "utf8"));
   for (const id of [SOCIO, LOCACAO, CORRETOR, INATIVO, SEM_CONVITE]) await db.exec(`insert into auth.users values ('${id}')`);
@@ -173,6 +174,29 @@ describe("políticas do banco", () => {
     expect(await como(IGOR, "update public.registros set dados = '{\"corpo\":\"x\"}' where id = 'mo1' returning id")).toEqual([]);
     expect(await como(CORRETOR, "select id from public.registros where colecao = 'modelos'")).toEqual([]);
     await db.exec("delete from storage.objects where name = 'modelos/abc123.docx'; delete from public.registros where id = 'mo1'");
+  });
+  it("jurídico conduz o despejo e lê o contrato e as faturas dele, sem mudar", async () => {
+    const GABI = "00000000-0000-0000-0000-000000000010";
+    await db.exec(`insert into auth.users values ('${GABI}')`);
+    await db.exec(`insert into public.usuarios (id, nome, email, perfil) values ('${GABI}', 'Jurídico', 'ju@x', 'juridico')`);
+    const LE = ["contratos", "cobrancas", "contasInquilino"];
+    for (const c of LE) {
+      await db.exec(`insert into public.registros (colecao, id, dados) values ('${c}', 'dj1', '{}')`);
+      expect(await como(GABI, `select id from public.registros where colecao = '${c}' and id = 'dj1'`)).toEqual([{ id: "dj1" }]);
+      await expect(grava(GABI, c, "dj2")).rejects.toThrow(/row-level security/);
+      expect(await como(GABI, `update public.registros set dados = '{"x":1}' where colecao = '${c}' and id = 'dj1' returning id`)).toEqual([]);
+      expect(await como(GABI, `delete from public.registros where colecao = '${c}' and id = 'dj1' returning id`)).toEqual([]);
+      expect(posso({ perfil: "juridico", acessos: [] }, c, false)).toBe(true);
+      expect(posso({ perfil: "juridico", acessos: [] }, c, true)).toBe(false);
+    }
+    // o dinheiro do proprietário continua fora
+    await db.exec("insert into public.registros (colecao, id, dados) values ('repasses', 'dj1', '{}')");
+    expect(await como(GABI, "select id from public.registros where colecao = 'repasses'")).toEqual([]);
+    for (const q of [GABI, LOCACAO]) await grava(q, "despejos", `dp${q.at(-1)}`);
+    expect(await como(GABI, "select id from public.registros where colecao = 'despejos' order by id")).toEqual([{ id: "dp0" }, { id: "dp2" }]);
+    expect(await como(CORRETOR, "select id from public.registros where colecao = 'despejos'")).toEqual([]);
+    await expect(grava(CORRETOR, "despejos", "dp9")).rejects.toThrow(/row-level security/);
+    await db.exec("delete from public.registros where id = 'dj1' or colecao = 'despejos'");
   });
   it("administrativo lê o dossiê de certidões e não muda", async () => {
     const ADM = "00000000-0000-0000-0000-000000000009";

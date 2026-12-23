@@ -1,3 +1,4 @@
+import { ETAPAS_DESPEJO, etapaDe } from "./despejo";
 import { semAcento, soDigitos } from "./formato";
 import { emContrato } from "./juridico";
 import type { Coproprietario, Dados, Ocupante, Pessoa } from "./tipos";
@@ -174,6 +175,22 @@ const FONTES = [
     campos: (x) => [x.titulo, ...x.partes.flatMap((p) => [p.nome, p.doc, p.matricula])],
     titulo: (x) => x.titulo,
     detalhe: (x) => x.partes.map((p) => p.nome).join(", ") || undefined,
+  }),
+  fonte({
+    nome: "Ações de despejo",
+    href: "/despejos",
+    itens: (d) => d.despejos,
+    campos: (x, d) => [
+      x.processo,
+      x.vara,
+      x.advogado,
+      x.obs,
+      ...x.andamentos.map((a) => a.texto),
+      imovelDoContrato(d, x.contratoId),
+      ...daPessoa(d.contratos.find((k) => k.id === x.contratoId)?.inquilino),
+    ],
+    titulo: (x, d) => imovelDoContrato(d, x.contratoId) || "Caso de despejo",
+    detalhe: (x) => juntar(ETAPAS_DESPEJO[etapaDe(x)], x.processo),
   }),
   fonte({
     nome: "Minutas",

@@ -2,6 +2,7 @@ import { dadosVazios } from "./base";
 import { certidoesPadrao } from "./certidoes";
 import { TOTAL_CHECK_CORRETOR, CHECK_CORRETOR } from "./comercial";
 import { competencia, diaNoMes, hoje, maisComp, maisDias, maisMeses, segundaDe } from "./datas";
+import { novoDespejo } from "./despejo";
 import { calcularRepasse, CHECK_CONTRATO } from "./locacao";
 import { novaCondicao, plantaVazia, tabelaDaPlanta } from "./planta";
 import { REGRAS } from "./regras";
@@ -472,6 +473,20 @@ export function dadosDemo(): Dados {
       checklist: { proposta: feito(1, "Verônica") },
       captacaoId: "fun_3",
     }),
+  ];
+  d.despejos = [
+    {
+      ...novoDespejo("des_1", "ctr_4", maisDias(h, -40)),
+      notificadoEm: maisDias(h, -38),
+      ajuizadaEm: maisDias(h, -25),
+      processo: "0000001-33.2026.8.09.0006",
+      vara: "1ª Vara Cível",
+      citadoEm: maisDias(h, -12),
+      custas: 480,
+      custasDe: "proprietario",
+      andamentos: [{ id: "an_1", em: maisDias(h, -12), texto: "Mandado cumprido, inquilino citado.", por: "Gabi" }],
+    },
+    { ...novoDespejo("des_2", "ctr_7", maisDias(h, -200)), notificadoEm: maisDias(h, -198), fim: { em: maisDias(h, -180), como: "pagou" } },
   ];
   d.chamados = [
     {
