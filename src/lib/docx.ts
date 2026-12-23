@@ -54,7 +54,11 @@ export async function docxDeTexto(texto: string, aviso?: string) {
   const corpo = texto
     .split("\n")
     .map((l, i) => {
-      const titulo = i === 0 || /^(CLÁUSULA|PARTES|CONDIÇÕES|LOCADOR|LOCATÁRIO|PROMITENTE|INTERMEDIADORA|PROPRIETÁRIO|ADMINISTRADORA|CONTRATANTE|CORRETOR)/.test(l);
+      const titulo =
+        i === 0 ||
+        /^(CLÁUSULA|PARTES|CONDIÇÕES|LOCADOR|LOCATÁRIO|PROMITENTE|INTERMEDIADORA|PROPRIETÁRIO|ADMINISTRADORA|CONTRATANTE|CORRETOR|NOTIFICA|IMÓVEL|VALORES EM ATRASO|TOTAL|PRAZO PARA|SEM PAGAMENTO|PARA PAGAR)/.test(
+          l,
+        );
       return `${par(i === 0 ? '<w:jc w:val="center"/>' : '<w:jc w:val="both"/>')}<w:r><w:rPr>${titulo ? "<w:b/>" : ""}<w:sz w:val="22"/></w:rPr><w:t xml:space="preserve">${esc(l)}</w:t></w:r></w:p>`;
     })
     .join("");

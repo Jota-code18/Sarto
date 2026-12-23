@@ -85,6 +85,34 @@ describe("alertas do despejo", () => {
     expect(doDespejo({ cobrancas: [fatura("2026-05-16")] }, "comercial")).toEqual([]);
     expect(doDespejo({ cobrancas: [fatura("2026-05-16")], despejos: [caso({ notificadoEm: "2026-05-20" })] })).toEqual([]);
   });
+  it("notificação mandada sai da lista de notificar e espera a prova do recebimento; passou de 7 dias, fica grave", () => {
+    const com = (em: string, recebidaEm?: string) =>
+      doDespejo({ cobrancas: [fatura("2026-05-16")], despejos: [caso({ envios: [{ id: "e", meio: "ar", em, recebidaEm, obs: "" }], notificadoEm: recebidaEm })] });
+    expect(com("2026-05-24")).toEqual([
+      expect.objectContaining({
+        id: "dspd1receb",
+        texto: "Notificação de Lia Teste sem confirmação de recebimento",
+        detalhe: "Ap 1, enviada em 24/05/2026",
+        href: "/despejos?caso=d1",
+        grave: false,
+      }),
+    ]);
+    expect(com("2026-05-23")[0].grave).toBe(true);
+    expect(com("2026-05-23", "2026-05-25")).toEqual([]);
+  });
+  it("parcela de acordo atrasada aparece para quem conduz o caso", () => {
+    const acordo = {
+      calculadoEm: "2026-05-01",
+      extras: 0,
+      plano: { valor: 500, entrada: 0, entradaEm: "", vezes: 1, primeiraEm: "2026-05-30" },
+      parcelas: [{ id: "p1", em: "2026-05-30", valor: 500 }],
+    };
+    const d = { despejos: [caso({ notificadoEm: "2026-05-02", acordoEm: "2026-05-05", acordo })] };
+    expect(doDespejo(d)[0]).toMatchObject({ id: "dspd1parcela", detalhe: "Ap 1", href: "/despejos?caso=d1", grave: true });
+    expect(doDespejo(d)[0].texto).toMatch(/^1ª parcela do acordo de Lia Teste atrasada desde 30\/05\/2026: R\$\s500,00$/);
+    expect(doDespejo(d, "locacao")).toHaveLength(1);
+    expect(doDespejo(d, "comercial")).toEqual([]);
+  });
   it("prazo do caso avisa cinco dias antes, fica grave na véspera e some ao cumprir", () => {
     const com = (em: string, p: Partial<Despejo> = {}) => doDespejo({ despejos: [caso({ notificadoEm: "2026-05-02", prazos: [{ id: "a", nome: "Audiência", em }], ...p })] });
     expect(com("2026-06-06")).toEqual([]);

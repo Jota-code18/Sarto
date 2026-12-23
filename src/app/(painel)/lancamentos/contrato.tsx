@@ -3,8 +3,8 @@ import { FilePlus2, FileText, RefreshCw, Send } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { comChave, conferirNoClicksign, EnvioFeito, ListaAssinantes, mandarAoClicksign, useClicksign } from "@/componentes/assinatura";
-import { Botao, Confirmar, estiloBotao, Nota, Selo, type Tom } from "@/componentes/ui";
+import { comChave, conferirNoClicksign, EnvioFeito, ListaAssinantes, mandarAoClicksign, TOM_CONTRATO, useClicksign } from "@/componentes/assinatura";
+import { Botao, Confirmar, estiloBotao, Nota, Selo } from "@/componentes/ui";
 import { abrir } from "@/lib/arquivos";
 import { faltaNoAssinante } from "@/lib/assinaturas";
 import {
@@ -17,32 +17,18 @@ import {
   mudouDepois,
   novaMinutaDaReserva,
   SITUACAO_CONTRATO,
-  type SituacaoContrato,
   situacaoContrato,
   vencimentoPassou,
 } from "@/lib/contratoReserva";
 import { agora, brHora, hoje } from "@/lib/datas";
 import { novoId } from "@/lib/formato";
-import { nomeCampo, preencher } from "@/lib/juridico";
+import { nomeCampo, nomesEmLista as lista, preencher } from "@/lib/juridico";
 import { situacaoReserva } from "@/lib/reservas";
 import { acao, enviar, useSarto } from "@/lib/store";
 import type { Empreendimento, Minuta, PapelAssinante, ReservaLancamento } from "@/lib/tipos";
 import { LinhaAnexo } from "./andamento";
 
-const TOM: Record<SituacaoContrato, Tom> = {
-  sem: "neutro",
-  anexado: "ok",
-  rascunho: "neutro",
-  em_revisao: "alerta",
-  ajustar: "erro",
-  liberada: "ok",
-  enviado: "alerta",
-  assinado: "ok",
-  cancelado: "erro",
-};
 const PAPEIS: PapelAssinante[] = ["proponente", "incorporadora", "sarto", "testemunha", "outro"];
-/** "Estado civil" vira "estado civil" no meio da frase; siglas como RG ficam como estão */
-const lista = (l: string[]) => l.map((x) => (/^.[\p{Ll}-]/u.test(x) ? x[0].toLowerCase() + x.slice(1) : x)).join(", ");
 
 /**
  * O contrato de reserva, do modelo à assinatura: gera com a ficha salva, a Gabi revisa em Minutas e o
@@ -109,7 +95,7 @@ export function ContratoDaReserva({ e, r, instante, naoSalva }: { e: Empreendime
     <section aria-label="Contrato de reserva" className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="text-[13px] font-semibold uppercase tracking-wide">Contrato</h3>
-        <Selo tom={TOM[s]}>{SITUACAO_CONTRATO[s]}</Selo>
+        <Selo tom={TOM_CONTRATO[s]}>{SITUACAO_CONTRATO[s]}</Selo>
       </div>
 
       {vazio && !ativa && daReserva !== "promessa" && <p className="text-[13px] text-cinza">O contrato é gerado depois que a incorporadora confirmar a unidade.</p>}

@@ -6,7 +6,7 @@ import { avisosDoDia } from "@/lib/emails";
 import { situacaoEmissao } from "@/lib/fatura";
 import { gerarCobrancas } from "@/lib/locacao";
 import { ambienteSicoob, sicoobLigado } from "@/lib/sicoob";
-import type { Boleto, Cobranca, ContaInquilino, Contrato, EmailEnviado, Regras } from "@/lib/tipos";
+import type { Boleto, Cobranca, ContaInquilino, Contrato, Despejo, EmailEnviado, Regras } from "@/lib/tipos";
 import { conferir } from "../boletos/servico";
 import { mandarAviso } from "../emails/servico";
 
@@ -70,10 +70,10 @@ export async function GET(req: Request) {
     }
     if (r.emailAuto && correioLigado()) {
       // relê: a conferência acima pode ter dado baixa
-      const [cobrancas, emails] = await Promise.all([lerColecao<Cobranca>("cobrancas"), lerColecao<EmailEnviado>("emails")]);
+      const [cobrancas, emails, despejos] = await Promise.all([lerColecao<Cobranca>("cobrancas"), lerColecao<EmailEnviado>("emails"), lerColecao<Despejo>("despejos")]);
       // o que ficou sem sair hoje mais cedo pode ser tentado de novo; o que já saiu, não
       const mandados = emails.filter((e) => e.situacao !== "falhou" && e.situacao !== "na_fila");
-      for (const a of avisosDoDia(contratos, cobrancas, mandados, r, ref)) {
+      for (const a of avisosDoDia(contratos, cobrancas, mandados, r, ref, despejos)) {
         if (semResposta.has(a.cobranca.id)) continue;
         try {
           const s = await mandarAviso(a.cobranca, a.contrato, QUEM, a.passo, ref);

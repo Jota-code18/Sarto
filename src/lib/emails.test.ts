@@ -57,6 +57,12 @@ describe("régua de e-mails", () => {
     expect(sai(k({ modalidade: "intermediacao" }), c())).toBe(0);
     expect(sai(k({ inquilino: { nome: "Lia", doc: "", tel: "", email: "" } }), c())).toBe(0);
   });
+  it("com caso de despejo aberto, a cobrança automática para; encerrado, volta", () => {
+    const sai = (despejos: { contratoId: string; fim?: { em: string; como: "pagou" } }[]) => avisosDoDia([k()], [c()], [], r, "2026-05-09", despejos).length;
+    expect(sai([{ contratoId: "k" }])).toBe(0);
+    expect(sai([{ contratoId: "outro" }])).toBe(1);
+    expect(sai([{ contratoId: "k", fim: { em: "2026-05-01", como: "pagou" } }])).toBe(1);
+  });
   it("o contrato pode ter a régua dele, ou nenhuma", () => {
     expect(reguaDe(k(), r)).toEqual(PASSOS);
     expect(reguaDe(k({ regua: [] }), r)).toEqual([]);

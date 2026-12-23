@@ -3,7 +3,7 @@ import { emAtraso, nomeConta } from "./encargos";
 import { emAberto } from "./fatura";
 import { arred, semAcento, soDigitos } from "./formato";
 import { acrescimos, intermediacao, tipoGarantia, totalCobranca } from "./locacao";
-import type { Cobranca, ContaInquilino, Contrato, Dados, DesfechoDespejo, Despejo, Feito, MotivoDespejo, Regras } from "./tipos";
+import type { Cobranca, ContaInquilino, Contrato, Dados, DesfechoDespejo, Despejo, EnvioNotificacao, Feito, MeioNotificacao, MotivoDespejo, Regras } from "./tipos";
 
 /**
  * Ação de despejo, da notificação à saída. Prazos da Lei 8.245/1991, conferidos no Planalto em 23/12/2026, contados
@@ -67,6 +67,43 @@ export const novoDespejo = (id: string, contratoId = "", dia: Dia = hoje()): Des
   andamentos: [],
   obs: "",
 });
+
+/** Contrato com caso aberto: os e-mails automáticos de cobrança param, para não falar outra coisa que a advogada */
+export const emDespejo = (contratoId: string, despejos: readonly Pick<Despejo, "contratoId" | "fim">[]) => despejos.some((d) => d.contratoId === contratoId && !d.fim);
+
+// ---- notificação ----
+
+export const MEIOS: Record<MeioNotificacao, string> = {
+  ar: "Carta com AR",
+  cartorio: "Cartório",
+  email: "E-mail",
+  whatsapp: "WhatsApp",
+  maos: "Em mãos",
+};
+/** Dias para pagar que a notificação dá, se o caso não disser outro (padrão da Sarto em 23/12/2026) */
+const PRAZO_NOTIFICACAO = 10;
+export const prazoDias = (d: Pick<Despejo, "prazoDias">) => d.prazoDias || PRAZO_NOTIFICACAO;
+
+const chegou = (e: EnvioNotificacao) => (e.meio === "maos" ? e.em : e.recebidaEm) || undefined;
+/** O primeiro recebimento provado */
+const recebidaEm = (d: Pick<Despejo, "envios">) => (d.envios ?? []).flatMap((e) => chegou(e) ?? []).sort()[0];
+const respostaDe = (d: Pick<Despejo, "notificadoEm" | "prazoDias">) => (d.notificadoEm ? maisDias(d.notificadoEm, prazoDias(d)) : undefined);
+/** O inquilino está notificado quando recebe: a data e o prazo do caso seguem os envios. O que foi digitado em Dados vale mais. */
+export function seguirEnvios(antes: Despejo, n: Despejo): Despejo {
+  const segueData = (antes.notificadoEm || undefined) === recebidaEm(antes);
+  const seguePrazo = !antes.respostaAte || antes.respostaAte === respostaDe(antes);
+  const m = segueData ? { ...n, notificadoEm: recebidaEm(n) } : n;
+  return seguePrazo ? { ...m, respostaAte: respostaDe(m) } : m;
+}
+/** Mandada e ainda sem prova de que chegou: o último envio */
+export const aguardaRecebimento = (d: Pick<Despejo, "envios" | "notificadoEm">): Dia | undefined =>
+  d.notificadoEm
+    ? undefined
+    : (d.envios ?? [])
+        .map((e) => e.em)
+        .filter(Boolean)
+        .sort()
+        .at(-1);
 
 // ---- débito ----
 
@@ -160,7 +197,8 @@ export function prazosDoCaso(d: Despejo): PrazoCaso[] {
   // a resposta à notificação deixa de importar quando há acordo ou ação
   if (d.notificadoEm && !d.acordoEm && !d.ajuizadaEm) {
     const daLei = d.motivo === "garantia" ? "art. 40, parágrafo único" : d.motivo === "fim_prazo" ? "arts. 46, § 2º, e 57" : "";
-    if (d.respostaAte) add("resposta", "Resposta à notificação", d.respostaAte, "Data escrita na notificação");
+    if (d.respostaAte)
+      add("resposta", "Resposta à notificação", d.respostaAte, d.respostaAte === respostaDe(d) ? `${prazoDias(d)} dias do recebimento` : "Data escrita na notificação");
     else if (daLei) add("resposta", d.motivo === "garantia" ? "Nova garantia do inquilino" : "Saída pedida na notificação", maisDias(d.notificadoEm, 30), `30 dias, ${daLei}`);
   }
   if (d.motivo === "falta_pagamento" && d.citadoEm && !d.sentencaEm) {
@@ -231,6 +269,8 @@ export function conferirDespejo(d: Despejo, ref: Dia = hoje()): string[] {
     const antes = datas[i - 1];
     if (antes && x.em < antes.em) f.push(`A data de ${x.nome} é anterior à de ${antes.nome}`);
   }
+  if (d.envios?.some((e) => e.em > ref || (chegou(e) ?? "") > ref)) f.push("Um envio da notificação está com data no futuro");
+  if (d.envios?.some((e) => (chegou(e) ?? e.em) < e.em)) f.push("Uma notificação consta como recebida antes de ser enviada");
   if (d.citadoEm && !d.ajuizadaEm) f.push("Falta a data em que a ação foi proposta");
   if (d.ajuizadaEm && !d.processo?.trim()) f.push("Falta o número do processo");
   if (d.processo?.trim() && !processoValido(d.processo)) f.push("O número do processo não confere: revise os 20 dígitos");
@@ -267,6 +307,8 @@ export interface ParaNotificar {
   total: number;
   /** o caso já aberto que ainda não tem a data da notificação */
   caso?: Despejo;
+  /** mandada neste dia, falta a prova de que chegou */
+  enviada?: Dia;
 }
 /** Contratos com aluguel vencido há tantos dias (Configurações) e ainda sem notificação, do atraso maior ao menor */
 export function paraNotificar(d: Pick<Dados, "contratos" | "cobrancas" | "despejos">, r: Pick<Regras, "notificarDias">, ref: Dia = hoje()): ParaNotificar[] {
@@ -278,7 +320,8 @@ export function paraNotificar(d: Pick<Dados, "contratos" | "cobrancas" | "despej
     .flatMap((k): ParaNotificar[] => {
       const { linhas, total } = debitoDoContrato(k, d.cobrancas, [], false, ref);
       const dias = linhas.length ? diasEntre(linhas[0].vencimento, ref) : 0;
-      return linhas.length && dias >= r.notificarDias ? [{ k, dias, desde: linhas[0].vencimento, total, caso: casos.find((x) => x.contratoId === k.id) }] : [];
+      const caso = casos.find((x) => x.contratoId === k.id);
+      return linhas.length && dias >= r.notificarDias ? [{ k, dias, desde: linhas[0].vencimento, total, caso, enviada: caso && aguardaRecebimento(caso) }] : [];
     })
     .sort((a, b) => b.dias - a.dias);
 }

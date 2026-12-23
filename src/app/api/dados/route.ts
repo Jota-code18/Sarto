@@ -4,6 +4,7 @@ import { COOKIE_CONFIRMA, seloVale } from "@/lib/confirmacao";
 import { agora } from "@/lib/datas";
 import { mudouDestino } from "@/lib/donos";
 import { liberaSemRevisao } from "@/lib/juridico";
+import { colecaoDaLinha, possoMudar } from "@/lib/permissao";
 import { mesmaOrigem } from "@/lib/protecao";
 import { pode as podeAgir } from "@/lib/regras";
 import { lerDesde, type Op, separarPermitidas, validarPacote } from "@/lib/sincronia";
@@ -29,12 +30,14 @@ export async function GET(req: Request) {
   if (!p) return naoEntrou();
   const marca = new Date(Date.now() - MARGEM).toISOString();
   const desde = lerDesde(new URL(req.url).searchParams.get("desde"));
-  // cada pessoa recebe só as coleções que o perfil e os acessos dela leem
-  const ve = <T extends { colecao: string }>(l: T[]) => l.filter((r) => pode(p, r.colecao, false));
+  // cada pessoa recebe só as coleções que o perfil e os acessos dela leem; o texto de um caso de despejo segue o caso
+  const ve = <T extends { colecao: string; dados?: unknown }>(l: T[]) => l.filter((r) => pode(p, colecaoDaLinha(r.colecao, r.dados), false));
+  // do que foi apagado só vêm coleção e id: quem lê o caso precisa saber que o texto dele saiu
+  const saiu = <T extends { colecao: string }>(l: T[]) => l.filter((r) => pode(p, r.colecao, false) || (r.colecao === "minutas" && pode(p, "despejos", false)));
   try {
     if (desde) {
       const m = await lerMudancas(desde);
-      return Response.json({ ligado: true, parcial: true, ...m, registros: ve(m.registros), removidos: ve(m.removidos), marca });
+      return Response.json({ ligado: true, parcial: true, ...m, registros: ve(m.registros), removidos: saiu(m.removidos), marca });
     }
     const [registros, atividades] = await Promise.all([lerRegistros(), lerAtividades()]);
     return Response.json({ ligado: true, registros: ve(registros), atividades, marca });
@@ -54,6 +57,18 @@ async function liberacoesIndevidas(p: Pedido, ops: Op[]): Promise<Set<string>> {
   const ids = encodeURIComponent(`(${liberadas.map((m) => `"${m.id}"`).join(",")})`);
   const guardadas = new Map((await lerRegistros(`&colecao=eq.minutas&id=in.${ids}`)).map((r) => [r.id, r.dados as Minuta]));
   return new Set(liberadas.filter((m) => liberaSemRevisao(m, guardadas.get(m.id))).map((m) => m.id));
+}
+
+/**
+ * Quem grava minutas mas não vê despejos (ou o contrário) não troca nem apaga a linha do outro lado, mesmo que o pedido
+ * diga que ela é sua: vale o que está guardado.
+ */
+async function mudaLinhaAlheia(p: Pedido, ops: Op[]): Promise<Set<string>> {
+  if (pode(p, "minutas", true) === pode(p, "despejos", true)) return new Set();
+  const ids = ops.flatMap((o) => (o.colecao === "minutas" ? [`"${o.id}"`] : []));
+  if (!ids.length) return new Set();
+  const guardadas = await lerRegistros(`&colecao=eq.minutas&id=in.${encodeURIComponent(`(${ids.join(",")})`)}`);
+  return new Set(guardadas.filter((r) => !pode(p, colecaoDaLinha("minutas", r.dados), true)).map((r) => r.id));
 }
 
 /**
@@ -99,13 +114,13 @@ export async function POST(req: Request) {
   // primeiro acesso sem trocar a senha: nada passa
   if (quem.login && quem.eu.trocarSenha) return semPermissao();
   // grava o que o perfil pode e recusa o resto: um item sem permissão não trava as outras mudanças
-  const { vao, recusadas } = separarPermitidas(p.ops, (c) => pode(quem, c, true));
+  const { vao, recusadas } = separarPermitidas(p.ops, (o) => possoMudar(quem.quem, o));
   // com login, o nome vem da sessão; o que o navegador mandar não conta
   const nome = quem.login ? quem.eu.nome : p.quem;
   let indevidas = new Set<string>();
   let confirmar = new Set<string>();
   try {
-    indevidas = await liberacoesIndevidas(quem, vao);
+    indevidas = new Set([...(await liberacoesIndevidas(quem, vao)), ...(await mudaLinhaAlheia(quem, vao))]);
     confirmar = await semConfirmacao(quem, vao, nome);
     const entram = vao.filter((o) => !(o.colecao === "minutas" && indevidas.has(o.id)) && !(o.colecao === "contratos" && confirmar.has(o.id)));
     if (entram.length) await gravar(entram, nome);

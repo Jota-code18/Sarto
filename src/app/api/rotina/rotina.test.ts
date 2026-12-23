@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { novoDespejo } from "@/lib/despejo";
 import { REGRAS } from "@/lib/regras";
 import type { Op } from "@/lib/sincronia";
-import type { Boleto, Cobranca, Contrato, Regras } from "@/lib/tipos";
+import type { Boleto, Cobranca, Contrato, Despejo, Regras } from "@/lib/tipos";
 
 // banco, Sicoob e provedor de e-mail de mentira; nada sai daqui
 const { banco, regras, cartas, sicoob } = vi.hoisted(() => ({
@@ -126,6 +127,15 @@ describe("rotina diária", () => {
     expect(cartas).toEqual([{ para: ["lia@exemplo.com"], assunto: "Aluguel de maio de 2026: Ap 1, vence em 10/05/2026" }]);
     const [id, e] = [...banco].find(([x]) => x.startsWith("emails/")) ?? [];
     banco.set(String(id), { ...e, situacao: "falhou" });
+    expect((await (await rodar()).json()).emails).toBe(1);
+  });
+  it("com ação de despejo aberta, o contrato não recebe cobrança automática; encerrado o caso, volta", async () => {
+    regras.valor = { emailAuto: true };
+    guarda("cobrancas", fatura());
+    guarda("despejos", novoDespejo("d1", "k", "2026-05-01"));
+    expect((await (await rodar()).json()).emails).toBe(0);
+    expect(cartas).toEqual([]);
+    guarda("despejos", { ...novoDespejo("d1", "k", "2026-05-01"), fim: { em: "2026-05-08", como: "pagou" } } as Despejo);
     expect((await (await rodar()).json()).emails).toBe(1);
   });
   it("confere o boleto antes de cobrar: pago não recebe aviso, e sem resposta do banco também não", async () => {
