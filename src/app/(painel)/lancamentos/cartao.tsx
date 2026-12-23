@@ -1,11 +1,12 @@
 "use client";
-import { Ban, ChartNoAxesColumn, ChevronDown, CircleCheck, Clock, LayoutGrid, Pencil, Plus, RefreshCw, Upload, UserRound } from "lucide-react";
-import { type ChangeEvent, type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
+import { Ban, ChartNoAxesColumn, ChevronDown, CircleCheck, Clock, LayoutGrid, Pencil, Plus, RefreshCw, TrendingUp, Upload, UserRound } from "lucide-react";
+import { type ChangeEvent, type ReactNode, useEffect, useId, useState } from "react";
 import { Dinheiro } from "@/componentes/formulario";
 import { Botao, Confirmar, cx, Escolha, estiloBotao, Gaveta, ListaInfo, Nota, Selo, type Tom, Vazio } from "@/componentes/ui";
 import { useAgora } from "@/componentes/uso";
 import { bate } from "@/lib/busca";
 import { agora, br, brHora, hoje, prazo } from "@/lib/datas";
+import { comDesconto, condicoesComDesconto, pctTexto } from "@/lib/descontos";
 import {
   andares,
   FILTRO_VAZIO,
@@ -26,12 +27,18 @@ import { brl, brlInteiro, mascaraDoc, num } from "@/lib/formato";
 import { lerAbasXlsx } from "@/lib/planilha";
 import { comPrecoDaUnidade, tabelaDaPlanta } from "@/lib/planta";
 import { avisoDoRegistro, bloqueadaAte, filaDa, novaReserva, ocupa, resumoDasReservas, SITUACAO_RESERVA, situacaoReserva, valorFinal, vezDaFila } from "@/lib/reservas";
+import { comOSite, lugarDaUnidade, type SiteDoLancamento } from "@/lib/siteLancamento";
 import { acao } from "@/lib/store";
 import type { Empreendimento, ReservaLancamento, SituacaoUnidade, TabelaVendas, UnidadeVenda } from "@/lib/tipos";
 import { TOM_RESERVA } from "./andamento";
 import { FiltrosDoEspelho } from "./filtros";
+import { type Leitura, useLeitura } from "./leitura";
+import { MensagemAoCliente } from "./mensagem";
+import { PlantaMarcada } from "./planta";
 import { GavetaReserva } from "./reserva";
 import { GavetaResultado } from "./resultado";
+import { GavetaRitmo } from "./ritmo";
+import { NovidadesDoLancamento } from "./site";
 
 type ReservaNumerada = ReservaLancamento & { numero: number };
 
@@ -45,51 +52,10 @@ const COR: Record<SituacaoNoEspelho, string> = {
 const ICONE = { reservada: Clock, vendida: CircleCheck, indisponivel: Ban } as const;
 const TOM: Record<SituacaoNoEspelho, Tom> = { livre: "ok", reservada: "alerta", vendida: "erro", indisponivel: "neutro", "sem-leitura": "neutro" };
 const LEITURA = 2 * 60_000;
-/** logo depois do cadastro, o registro ainda está subindo para o banco: tenta de novo em poucos segundos */
-const DE_NOVO = 5_000;
+/** a tabela e as plantas mudam pouco: basta conferir de vez em quando */
+const LEITURA_DO_SITE = 30 * 60_000;
+const FOLGA_DO_SITE = 10 * 60_000;
 const MAX_ARQUIVO = 10 * 1024 * 1024;
-
-/** Lê a situação no servidor ao abrir, a cada 2 minutos com a tela à vista e ao voltar para ela */
-function useSituacao(e: Empreendimento) {
-  const id = e.fonteSituacao ? e.id : "";
-  const fonte = e.fonteSituacao ?? "";
-  const [estado, setEstado] = useState<{ dados: SituacaoAoVivo | null; erro: string; lendo: boolean }>({ dados: null, erro: "", lendo: false });
-  const espera = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const ler = useCallback(
-    async (tentativa = 0) => {
-      if (!id) return;
-      setEstado((s) => ({ ...s, lendo: true }));
-      try {
-        const r = await fetch(`/api/dados/situacao?id=${encodeURIComponent(id)}`, { cache: "no-store" });
-        if (r.status === 404 && tentativa < 3) {
-          espera.current = setTimeout(() => ler(tentativa + 1), DE_NOVO);
-          return;
-        }
-        const j = await r.json().catch(() => ({}));
-        if (!r.ok) throw new Error(j.erro || "Não consegui ler a situação no site.");
-        setEstado({ dados: j as SituacaoAoVivo, erro: "", lendo: false });
-      } catch (x) {
-        setEstado((s) => ({ dados: s.dados, erro: (x as Error).message, lendo: false }));
-      }
-    },
-    [id],
-  );
-  // biome-ignore lint/correctness/useExhaustiveDependencies: o endereço novo pede leitura nova
-  useEffect(() => {
-    setEstado({ dados: null, erro: "", lendo: false });
-    if (!id) return;
-    ler();
-    const t = setInterval(() => !document.hidden && ler(), LEITURA);
-    const voltou = () => !document.hidden && ler();
-    document.addEventListener("visibilitychange", voltou);
-    return () => {
-      clearInterval(t);
-      if (espera.current) clearTimeout(espera.current);
-      document.removeEventListener("visibilitychange", voltou);
-    };
-  }, [id, fonte, ler]);
-  return { ...estado, ler: () => ler() };
-}
 
 const dinheiro = (v: number) => brl(v, !Number.isInteger(v));
 const m2 = (v: number) => (v ? `${num(v, 2)} m²` : "");
@@ -122,7 +88,8 @@ export function CartaoLancamento({
   reservaInicial?: string;
 }) {
   const { salvar, avisar } = acao();
-  const viva = useSituacao(e);
+  const viva = useLeitura<SituacaoAoVivo>("/api/dados/situacao", e.id, e.fonteSituacao, LEITURA);
+  const doSite = useLeitura<SiteDoLancamento>("/api/dados/site", e.id, e.fonteTour, LEITURA_DO_SITE, FOLGA_DO_SITE);
   const instante = useAgora();
   const corpo = useId();
   const [filtro, setFiltro] = useState<FiltroEspelho>(FILTRO_VAZIO);
@@ -131,6 +98,7 @@ export function CartaoLancamento({
   const [trocar, setTrocar] = useState<{ tabela: TabelaVendas; avisos: string[] } | null>(null);
   const [lendoArquivo, setLendoArquivo] = useState(false);
   const [resultado, setResultado] = useState(false);
+  const [ritmo, setRitmo] = useState(false);
   const [reservaEd, setReservaEd] = useState<ReservaLancamento | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: só na chegada pela busca geral
   useEffect(() => {
@@ -154,6 +122,9 @@ export function CartaoLancamento({
       )
     : 0;
   const unidade = e.tabela?.unidades.find((u) => u.n === aberta) ?? null;
+  const site = e.fonteTour ? doSite.dados : null;
+  const lugar = unidade && site ? lugarDaUnidade(site.plantas, unidade) : null;
+  const descontos = condicoesComDesconto(e.descontos);
   const daSarto = new Map(reservas.filter((r) => ocupa(r) !== null).map((r) => [r.unidade, r]));
   const somaReservas = resumoDasReservas(reservas);
   const reservar = (n = "") => {
@@ -173,6 +144,8 @@ export function CartaoLancamento({
   };
   const gravarTabela = (tabela: TabelaVendas, avisos: string[]) =>
     gravar({ ...e, tabela, planta: undefined }, [`Tabela ${tabela.versao || "nova"} com ${tabela.unidades.length} unidades.`, ...avisos].join(" "), avisos.length ? "dica" : "ok");
+
+  const aplicarSite = (s: SiteDoLancamento) => gravar(comOSite(e, s), s.tabela ? `Tabela ${s.tabela.versao || "nova"} do site no painel.` : "Condições com desconto atualizadas.");
 
   const lerTabela = async (ev: ChangeEvent<HTMLInputElement>) => {
     const f = ev.target.files?.[0];
@@ -207,7 +180,12 @@ export function CartaoLancamento({
       <input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" className="sr-only" disabled={lendoArquivo} onChange={lerTabela} />
     </label>
   );
-  const acoes = grava && (
+  const verRitmo = e.fonteSituacao && (
+    <Botao icone={TrendingUp} onClick={() => setRitmo(true)}>
+      Ritmo de vendas
+    </Botao>
+  );
+  const acoes = grava ? (
     <div className="flex flex-wrap gap-2">
       <Botao tom={e.tabela ? "linha" : "cheio"} icone={LayoutGrid} onClick={onMontar}>
         {e.planta ? "Ajustar a tabela" : "Montar a tabela"}
@@ -216,7 +194,10 @@ export function CartaoLancamento({
       <Botao icone={Pencil} onClick={onEditar}>
         Editar cadastro
       </Botao>
+      {e.tabela && verRitmo}
     </div>
+  ) : (
+    e.tabela && verRitmo
   );
 
   return (
@@ -256,6 +237,7 @@ export function CartaoLancamento({
         )}
         <LinhaSituacao e={e} viva={viva} />
         <LinhaRegistro e={e} />
+        {grava && <NovidadesDoLancamento e={e} leitura={doSite} onAplica={aplicarSite} />}
       </div>
 
       {!e.tabela ? (
@@ -388,9 +370,25 @@ export function CartaoLancamento({
             {e.tabela.blocos.map((b, i) => (
               <section key={b.nome + String(i)}>
                 <h3 className="mb-2 text-[13px] font-semibold uppercase tracking-wide">{b.nome}</h3>
-                <ListaInfo itens={b.colunas.map((c, k): [string, string] => [c || `Coluna ${k + 1}`, dinheiro(unidade.precos[i]?.[k] ?? 0)])} />
+                <ListaInfo
+                  itens={[
+                    ...b.colunas.map((c, k): [string, string] => [c || `Coluna ${k + 1}`, dinheiro(unidade.precos[i]?.[k] ?? 0)]),
+                    ...descontos.map((d): [string, string] => [`${d.nome} (${pctTexto(d.pct)} de desconto)`, dinheiro(comDesconto(unidade.precos[i]?.[0] ?? 0, d.pct))]),
+                  ]}
+                />
               </section>
             ))}
+            {lugar && (
+              <section aria-label="Lugar na planta">
+                <h3 className="mb-2 text-[13px] font-semibold uppercase tracking-wide">Lugar na planta</h3>
+                <PlantaMarcada key={unidade.n} id={e.id} planta={lugar.planta} x={lugar.x} y={lugar.y} rotulo={`a unidade ${unidade.n}`} />
+                {site?.tour && (
+                  <a className={cx(estiloBotao(), "mt-2")} href={site.tour} target="_blank" rel="noopener noreferrer">
+                    Abrir o tour 360°
+                  </a>
+                )}
+              </section>
+            )}
             {gravaReservas && (
               <ReservaDaUnidade
                 unidade={unidade.n}
@@ -401,6 +399,7 @@ export function CartaoLancamento({
                 onReserva={() => reservar(unidade.n)}
               />
             )}
+            <MensagemAoCliente key={unidade.n} e={e} unidade={unidade.n} site={site} />
             {e.planta && grava && (
               <PrecoDaUnidade
                 key={`${unidade.n}-${e.planta.precos[unidade.n] ?? ""}`}
@@ -430,7 +429,8 @@ export function CartaoLancamento({
       </Gaveta>
 
       {resultado && <GavetaResultado e={e} reservas={reservas} instante={instante} onFecha={() => setResultado(false)} onAbre={abrirReserva} />}
-      <GavetaReserva e={e} aoVivo={aoVivo} reserva={reservaEd} instante={instante} onFecha={() => setReservaEd(null)} />
+      {ritmo && <GavetaRitmo e={e} aoVivo={aoVivo} onFecha={() => setRitmo(false)} />}
+      <GavetaReserva e={e} aoVivo={aoVivo} site={site} reserva={reservaEd} instante={instante} onFecha={() => setReservaEd(null)} />
 
       <Confirmar
         aberta={!!trocar}
@@ -491,7 +491,7 @@ function PrecoDaUnidade({ unidade, manual, onMuda }: { unidade: UnidadeVenda; ma
   );
 }
 
-function LinhaSituacao({ e, viva }: { e: Empreendimento; viva: ReturnType<typeof useSituacao> }) {
+function LinhaSituacao({ e, viva }: { e: Empreendimento; viva: Leitura<SituacaoAoVivo> }) {
   if (!e.fonteSituacao) return <p>Situação marcada à mão: toque na unidade para mudar.</p>;
   return (
     <div className="flex flex-wrap items-center gap-2" role="status">

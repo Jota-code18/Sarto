@@ -155,6 +155,25 @@ describe("condições de pagamento do contrato", () => {
     expect(limpo(de(9000, 100012))).toBe("10 parcelas mensais, sendo as 9 primeiras de R$ 9.001,00 e a última de R$ 9.003,00");
     expect(de(9000, 100013)).toBe("");
   });
+  it("com desconto, o texto é o do preço inteiro, e a entrada fica para quem gera o contrato", () => {
+    const e = emp({ descontos: { vista: 10, parcelas: 6, vezes: 7, semCorrecao: true, fluxo: 3, parte: 40 } });
+    const com = (opcao: string) => reserva({ opcao }, e);
+    const texto = (opcao: string) => limpo(condicoesDaReserva(com(opcao)));
+    const abatido = (pct: string) => `, já com o desconto de ${pct} sobre o preço de tabela de R$ 220.000,00`;
+    expect(texto("À vista")).toBe(`pagamento integral, à vista, de R$ 198.000,00${abatido("10%")}`);
+    expect(texto("Em 7 parcelas")).toBe(`7 parcelas mensais, sendo as 6 primeiras de R$ 29.542,85 e a última de R$ 29.542,90, sem correção do INCC${abatido("6%")}`);
+    expect(texto("Fluxo de 40% à vista")).toBe(`R$ 85.360,00 à vista (40% do preço); e saldo de R$ 128.040,00 na entrega das chaves${abatido("3%")}`);
+    const c = camposDaReserva(com("À vista"), e, HOJE);
+    expect(limpo(c.preco)).toBe("R$ 198.000,00");
+    expect(limpo(c.preco_tabela)).toBe("R$ 220.000,00");
+    expect(c.desconto).toContain("10%");
+    expect([c.entrada, c.entrada_saldo, c.entrada_parcelas]).toEqual(["", "", ""]);
+    // as partes do preço somam o que o cliente paga
+    expect(limpo(c.preco_composicao)).toContain("R$ 180.000,00");
+    expect(limpo(c.preco_composicao)).toContain("R$ 18.000,00");
+    // campo vazio trava a liberação: sem desconto, diz isso
+    expect(camposDaReserva(reserva(), emp(), HOJE).desconto).toBe("sem desconto");
+  });
   it("duas faixas de mensais: a sobra vai só para a última parcela da última faixa", () => {
     const r = { opcao: "Opção 1", colunas: ["Valor final", "Entrada", "Opção 1 · 1 a 2", "Opção 1 · 3 a 4"], valores: [1003, 100, 200, 250] };
     expect(limpo(condicoesDaReserva(r))).toBe(

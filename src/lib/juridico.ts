@@ -292,6 +292,8 @@ const NOME_CAMPO: Record<string, string> = {
   vaga: "Vaga",
   tabela_versao: "Versão da tabela",
   preco_composicao: "Composição do preço",
+  preco_tabela: "Preço de tabela",
+  desconto: "Desconto",
   reserva_valor: "Valor da reserva",
   reserva_extenso: "Valor da reserva por extenso",
   reserva_vencimento: "Vencimento da reserva",

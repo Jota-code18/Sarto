@@ -4,6 +4,7 @@ import * as linha from "./fin/linhas";
 import type { Livro } from "./fin/painel";
 import type { Compromisso, Conta, Evento, Titulo } from "./fin/tipos";
 import { REGRAS } from "./regras";
+import type { LeituraDoDia } from "./ritmo";
 import type { DadosSenha, DonoSenha, SenhaItem, TipoSenha } from "./senhas";
 import type { Regras } from "./tipos";
 
@@ -120,6 +121,20 @@ export const emailEvento = (id: string, situacao: string, em: string, provedor: 
 export async function registrarAtividades(itens: AtividadeNova[], quem: string, origem = "painel") {
   if (!itens.length) return;
   await pedir("/rest/v1/atividades", { method: "POST", headers: { ...json, Prefer: "return=minimal" }, body: JSON.stringify(itens.map((a) => ({ ...a, quem, origem }))) });
+}
+
+/** Uma leitura por dia da situação de um lançamento (migração 0024), da mais antiga à mais nova */
+export async function lerLeituras(empreendimento: string, desde: string): Promise<LeituraDoDia[]> {
+  const filtro = `&empreendimento=eq.${encodeURIComponent(empreendimento)}&dia=gte.${encodeURIComponent(desde)}`;
+  return (await pedir(`/rest/v1/lancamento_leituras?select=dia,ocupadas,vagas${filtro}&order=dia&limit=400`)).json() as Promise<LeituraDoDia[]>;
+}
+/** A leitura do dia não muda: a segunda do mesmo dia é ignorada pelo banco */
+export async function guardarLeitura(empreendimento: string, l: LeituraDoDia) {
+  await pedir("/rest/v1/lancamento_leituras?on_conflict=empreendimento,dia", {
+    method: "POST",
+    headers: { ...json, Prefer: "resolution=ignore-duplicates,return=minimal" },
+    body: JSON.stringify({ empreendimento, ...l }),
+  });
 }
 
 /** Arquivos no bucket privado "documentos". O caminho já vem conferido pela rota. */

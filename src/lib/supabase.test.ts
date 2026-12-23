@@ -78,6 +78,7 @@ beforeAll(async () => {
     "0021_reservas_lancamentos.sql",
     "0022_modelos_comercial.sql",
     "0023_comissao_lancamento.sql",
+    "0024_ritmo_lancamentos.sql",
     "0025_faturas_boletos_emails.sql",
     "0026_certidoes_no_dossie.sql",
   ])
@@ -646,6 +647,21 @@ describe("livro do financeiro (0018)", () => {
     // só o servidor chama
     await expect(como(SOCIO, "select public.fin_cancelar_comissao(array['com:rc1:1:1'])")).rejects.toThrow(/permission denied/);
     await expect(como(SOCIO, "select public.fin_gravar_titulos('[]'::jsonb)")).rejects.toThrow(/permission denied/);
+  });
+  it("a leitura do ritmo é do servidor, uma por dia, e não muda depois (0024)", async () => {
+    const inserir = (dia: string, vagas = 1) => `insert into public.lancamento_leituras (empreendimento, dia, ocupadas, vagas) values ('e1', '${dia}', array['101'], ${vagas})`;
+    await servidor(inserir("2026-12-20"));
+    await servidor(inserir("2026-12-21"));
+    await expect(servidor(inserir("2026-12-21"))).rejects.toThrow(/duplicate key/);
+    await expect(servidor(inserir("2026-12-22", -1))).rejects.toThrow(/check constraint/);
+    expect(await servidor("select ocupadas, vagas from public.lancamento_leituras where empreendimento = 'e1' order by dia")).toEqual([
+      { ocupadas: ["101"], vagas: 1 },
+      { ocupadas: ["101"], vagas: 1 },
+    ]);
+    for (const sql of ["update public.lancamento_leituras set vagas = 9", "delete from public.lancamento_leituras"])
+      await expect(servidor(sql)).rejects.toThrow(/permission denied/);
+    // nem sócio lê ou grava pelo navegador: a tela recebe pela rota
+    for (const sql of ["select * from public.lancamento_leituras", inserir("2026-12-23")]) await expect(como(SOCIO, sql)).rejects.toThrow(/permission denied/);
   });
 });
 

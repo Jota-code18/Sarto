@@ -6,14 +6,32 @@ import { useRascunho } from "@/componentes/rascunho";
 import { Botao, Confirmar, cx, Gaveta, ListaInfo, Nota } from "@/componentes/ui";
 import { apagarAnexos } from "@/lib/arquivos";
 import { agora, br } from "@/lib/datas";
+import { condicoesDaReserva } from "@/lib/contratoReserva";
+import { condicoesComDesconto, pctTexto } from "@/lib/descontos";
 import { type SituacaoAoVivo, situacaoDa } from "@/lib/espelho";
 import { brl, num } from "@/lib/formato";
-import { avisosDaReserva, colunaDaOpcao, comValores, donaDa, faltaNaReserva, filaDa, novaReserva, opcoesDaTabela, valoresDaTabela } from "@/lib/reservas";
+import {
+  avisosDaReserva,
+  colunaDaOpcao,
+  comValores,
+  donaDa,
+  faltaNaReserva,
+  filaDa,
+  mesmaVaga,
+  novaReserva,
+  ocupa,
+  opcoesDaReserva,
+  valorDeTabela,
+  valoresDaTabela,
+  valorFinal,
+} from "@/lib/reservas";
+import { type SiteDoLancamento, vagasLivres } from "@/lib/siteLancamento";
 import { acao, useSarto } from "@/lib/store";
 import type { Empreendimento, ReservaLancamento } from "@/lib/tipos";
 import { Andamento, DocumentosDaReserva, gravarReserva } from "./andamento";
 import { ComissaoDaReserva } from "./comissao";
 import { ContratoDaReserva } from "./contrato";
+import { PlantaMarcada } from "./planta";
 
 const dinheiro = (v: number) => brl(v, !Number.isInteger(v));
 
@@ -71,12 +89,15 @@ const fichaDe = (r: ReservaLancamento): Ficha => ({
 export function GavetaReserva({
   e,
   aoVivo,
+  site,
   reserva,
   instante,
   onFecha,
 }: {
   e: Empreendimento;
   aoVivo: SituacaoAoVivo | null;
+  /** o que a incorporadora publica no tour: as vagas viram lista, com o lugar de cada uma na planta */
+  site: SiteDoLancamento | null;
   reserva: ReservaLancamento | null;
   /** a hora de agora, para o bloqueio vencer com a tela aberta */
   instante: string;
@@ -93,7 +114,11 @@ export function GavetaReserva({
   const avisoRascunho = useRascunho(`reserva-${e.id}`, ed, setEd, fichas);
 
   const antes = ed ? todas.find((x) => x.id === ed.id) : undefined;
-  const opcoes = opcoesDaTabela(e.tabela);
+  const opcoes = opcoesDaReserva(e, antes && ed?.opcao === antes.opcao ? antes : undefined);
+  const deOutras = todas.filter((x) => x.empreendimento === e.id && x.id !== ed?.id && ocupa(x) && x.vaga).map((x) => x.vaga);
+  const livres = ed && site?.vagas.length ? vagasLivres(site.vagas, [...(aoVivo?.vagasOcupadas ?? []), ...deOutras], ed.vaga) : [];
+  const vagaNaPlanta = ed?.vaga ? site?.vagas.find((v) => mesmaVaga(v.n, ed.vaga)) : undefined;
+  const plantaDaVaga = vagaNaPlanta && site?.plantas.find((p) => p.i === vagaNaPlanta.planta);
   const unidades = useMemo(() => e.tabela?.unidades.map((u) => u.n) ?? [], [e.tabela]);
   const grupos: GrupoDef[] = [
     {
@@ -116,7 +141,17 @@ export function GavetaReserva({
       descricao: "Pavimento, tipologia e valores vêm da tabela. Com nº de vaga, os valores são os com vaga.",
       campos: [
         { k: "unidade", nome: "Unidade", obrigatorio: true, col: 2, sugestoes: unidades },
-        { k: "vaga", nome: "Vaga nº", col: 2, dica: "Em branco, a reserva é sem vaga." },
+        livres.length
+          ? {
+              k: "vaga",
+              nome: "Vaga nº",
+              tipo: "opcoes",
+              col: 2,
+              // a vaga da própria reserva fica como foi escrita, mesmo que o site use "048" e ela "48"
+              opcoes: [{ id: "", nome: "Sem vaga" }, ...livres.map((v) => ({ id: mesmaVaga(v.n, ed?.vaga ?? "") ? (ed?.vaga ?? v.n) : v.n, nome: `${v.n} · ${v.lugar}` }))],
+              dica: aoVivo ? "Só as livres no site e nas reservas da Sarto." : "A situação das vagas ainda não foi lida: confirme com a incorporadora.",
+            }
+          : { k: "vaga", nome: "Vaga nº", col: 2, dica: "Em branco, a reserva é sem vaga." },
         ...(opcoes.length
           ? [
               {
@@ -128,7 +163,10 @@ export function GavetaReserva({
               },
             ]
           : []),
-        { k: "entradaVezes", nome: "Entrada em quantas vezes", tipo: "numero", col: 2, dica: "Em branco, o saldo da entrada é pago de uma vez." },
+        // na condição com desconto não há entrada da tabela para parcelar
+        ...(condicoesComDesconto(e.descontos).some((c) => c.nome === ed?.opcao)
+          ? []
+          : [{ k: "entradaVezes", nome: "Entrada em quantas vezes", tipo: "numero" as const, col: 2 as const, dica: "Em branco, o saldo da entrada é pago de uma vez." }]),
         {
           k: "corretorId",
           nome: "Corretor da venda",
@@ -245,6 +283,12 @@ export function GavetaReserva({
                   : "Ao salvar, a unidade fica bloqueada por 24 h até a incorporadora confirmar. Os documentos do cliente entram depois, nesta mesma tela."}
               </p>
             )}
+            {vagaNaPlanta && plantaDaVaga && (
+              <section aria-label="Lugar da vaga">
+                <h3 className="mb-2 text-[13px] font-semibold uppercase tracking-wide">Vaga {vagaNaPlanta.n}</h3>
+                <PlantaMarcada key={vagaNaPlanta.n} id={e.id} planta={plantaDaVaga} x={vagaNaPlanta.x} y={vagaNaPlanta.y} rotulo={`a vaga ${vagaNaPlanta.n}`} />
+              </section>
+            )}
             {u && (
               <section>
                 <h3 className="mb-2 text-[13px] font-semibold uppercase tracking-wide">Unidade {u.n}</h3>
@@ -270,11 +314,24 @@ export function GavetaReserva({
                       : dona
                         ? ", de hoje."
                         : ", guardados ao salvar."}
-                  {pronta.opcao ? ` Em destaque, o que vale para a ${pronta.opcao}.` : ""}
+                  {pronta.opcao && !pronta.desconto ? ` Em destaque, o que vale para a ${pronta.opcao}.` : ""}
                 </p>
+                {pronta.desconto && (
+                  <div className="mb-3 rounded-[var(--radius-campo)] bg-linho px-3 py-3 text-[14px]">
+                    <p className="flex flex-wrap items-baseline justify-between gap-x-3">
+                      <span>
+                        {pronta.desconto.nome}, com {pctTexto(pronta.desconto.pct)} de desconto
+                      </span>
+                      <span className="tabular-nums">
+                        <s className="text-[13px] text-cinza">{dinheiro(valorDeTabela(pronta))}</s> <b className="font-semibold">{dinheiro(valorFinal(pronta))}</b>
+                      </span>
+                    </p>
+                    <p className="mt-1 text-[13px] text-cinza">Como o cliente paga: {condicoesDaReserva(pronta)}.</p>
+                  </div>
+                )}
                 <dl className="divide-y divide-linha rounded-[var(--radius-campo)] border border-linha">
                   {pronta.colunas.map((c, i) => {
-                    const destaque = colunaDaOpcao(c, pronta.opcao);
+                    const destaque = !pronta.desconto && colunaDaOpcao(c, pronta.opcao);
                     return (
                       <div key={c + String(i)} className={cx("flex items-baseline justify-between gap-3 px-3 py-2 text-[14px]", destaque && "bg-linho font-semibold")}>
                         <dt>{c}</dt>

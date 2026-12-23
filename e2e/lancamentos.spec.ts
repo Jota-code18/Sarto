@@ -66,7 +66,7 @@ test.describe("lançamentos", () => {
 
     await exemplo.getByRole("button", { name: /^Unidade 102,/ }).click();
     const gaveta = page.getByRole("dialog");
-    await expect(gaveta.getByText("Unidade 102")).toBeVisible();
+    await expect(gaveta.getByRole("heading", { name: "Unidade 102" })).toBeVisible();
     await expect(gaveta.getByText("Com vaga (+ R$ 20.000)")).toBeVisible();
     await expect(gaveta.getByText(/R\$\s225\.000/).first()).toBeVisible();
     // tabela vinda de planilha: o preço não muda por aqui
