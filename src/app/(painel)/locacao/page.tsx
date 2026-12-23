@@ -46,7 +46,7 @@ import { montarDossie, parteDoNegocio } from "@/lib/certidoes";
 import { br, brComp, competencia, hoje, lerData, maisComp, maisMeses, prazo } from "@/lib/datas";
 import { lerCsv } from "@/lib/extrato";
 import { baixarArquivo, brl, csv, lerValor, mascaraDoc, mascaraTel, novoId, num, semAcento } from "@/lib/formato";
-import { resumoDocumentos, situacaoDocumentos } from "@/lib/documentos";
+import { faltaEscolher, resumoDocumentos, situacaoDocumentos } from "@/lib/documentos";
 import { dossieDe, tituloDoDossie } from "@/lib/dossieLocacao";
 import { emAberto, valorDaFatura } from "@/lib/fatura";
 import { aPedir, CONTAS, comPedido, encargosDoMes, modoEncargos, textoPedido } from "@/lib/encargos";
@@ -419,6 +419,8 @@ export default function Locacao() {
     jurosMes: regras.jurosPadrao,
     status: "ativo",
     checklist: {},
+    // contrato novo espera a escolha dos documentos
+    docsSelecao: {},
     saida: {},
     obs: "",
   });
@@ -740,7 +742,7 @@ export default function Locacao() {
                 </td>
                 <td>
                   <button type="button" className="min-h-11 text-left text-[13px] hover:underline" title={docs.nomes.join("\n")} onClick={() => abrir(k, "documentos")}>
-                    {docs.faltam === 0 ? <Selo tom="ok">Completos</Selo> : `Faltam ${docs.faltam}`}
+                    {faltaEscolher(k) ? <Selo tom="alerta">A escolher</Selo> : docs.faltam === 0 ? <Selo tom="ok">Completos</Selo> : `Faltam ${docs.faltam}`}
                   </button>
                 </td>
               </tr>
@@ -795,7 +797,7 @@ export default function Locacao() {
                 </td>
                 <td>
                   <button type="button" className="min-h-11 text-left text-[13px] hover:underline" title={docs.nomes.join("\n")} onClick={() => abrir(k, "documentos")}>
-                    {docs.faltam === 0 ? <Selo tom="ok">Completos</Selo> : `Faltam ${docs.faltam}`}
+                    {faltaEscolher(k) ? <Selo tom="alerta">A escolher</Selo> : docs.faltam === 0 ? <Selo tom="ok">Completos</Selo> : `Faltam ${docs.faltam}`}
                     <span className="block text-[12px] text-cinza">
                       {docs.ok} de {docs.total} ok
                     </span>
@@ -845,8 +847,15 @@ export default function Locacao() {
                 title={faltam.length ? `Falta: ${faltam.join(", ")}` : undefined}
                 onClick={() =>
                   guardar(atual, () => {
-                    avisar("Contrato salvo");
-                    fechar();
+                    if (existe) {
+                      avisar("Contrato salvo");
+                      return fechar();
+                    }
+                    // contrato novo segue para a escolha dos documentos
+                    registrar("Locação", `cadastrou o contrato de ${atual.imovel}`);
+                    avisar("Contrato salvo. Agora escolha os documentos.");
+                    setAberto(atual.id);
+                    setAba("documentos");
                   })
                 }
               >
@@ -1084,8 +1093,8 @@ export default function Locacao() {
               (existe ? (
                 <ChecklistDocumentos
                   partes={{ ...atual, contratoId: atual.id }}
-                  onDispensar={(docsDispensados) => {
-                    const n = { ...atual, docsDispensados };
+                  onEscolha={(e) => {
+                    const n = { ...atual, ...e };
                     setEd(n);
                     guardar(n);
                   }}

@@ -9,6 +9,22 @@ export interface Feito {
   por: string;
 }
 export type Checklist = Record<string, Feito | undefined>;
+/** A escolha do que este contrato ou dossiê precisa. Vazia: é novo e ninguém concluiu. Ausente: é de antes da escolha existir. */
+interface Selecao {
+  feita?: Feito;
+}
+/** Um documento só deste contrato, fora da lista padrão */
+export interface DocExtra {
+  id: string;
+  nome: string;
+  dono: "proprietario" | "imovel" | "inquilino" | "fiador" | "contrato";
+}
+/** O que sai da lista fica em docsDispensados; aqui fica o que entra além da regra */
+export interface SelecaoDocs extends Selecao {
+  /** itens "se aplicável" que este contrato pede */
+  pedidos?: string[];
+  extras?: DocExtra[];
+}
 /** Um arquivo guardado. A chave aponta para o bucket (ou o navegador, sem banco). */
 export interface Arquivo extends Feito {
   chave: string;
@@ -339,6 +355,7 @@ export interface Contrato {
   renovacoes?: Renovacao[];
   /** documentos do checklist que não se aplicam a este contrato */
   docsDispensados?: Checklist;
+  docsSelecao?: SelecaoDocs;
   status: "ativo" | "encerrando" | "encerrado";
   /** ausente: administração. Intermediação: a Sarto fez a locação e o proprietário cuida do resto (sem cobrança nem repasse) */
   modalidade?: "administracao" | "intermediacao";
@@ -613,6 +630,7 @@ export interface ContratacaoLocacao {
   ficha?: FichaLocacao;
   /** documentos que não se aplicam a este card */
   docsDispensados?: Checklist;
+  docsSelecao?: SelecaoDocs;
   obs: string;
   criadoEm: Dia;
 }
@@ -1051,6 +1069,7 @@ export interface Dossie {
   origemId?: string;
   partes: Parte[];
   certidoes: Certidao[];
+  selecao?: Selecao;
   parecer: string;
   risco: "a_analisar" | "liberado" | "com_ressalva" | "travado";
   revisao?: Feito;

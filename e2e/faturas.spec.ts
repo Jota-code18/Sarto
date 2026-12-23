@@ -268,7 +268,7 @@ test("contrato novo em etapas: volta para a etapa em que parou", async ({ page }
   await page.goto("/locacao");
   await page.getByRole("button", { name: "Novo contrato" }).first().click();
   const g = page.getByRole("dialog");
-  await expect(g.getByText("Etapa 1 de 6")).toBeVisible();
+  await expect(g.getByText("Etapa 1 de 7")).toBeVisible();
   await g.getByLabel("CEP").fill("75000-000");
   await expect(g.getByLabel("Bairro")).toHaveValue("Centro");
   await expect(g.getByLabel("Endereço completo")).toHaveValue(/^Rua de Teste/);
@@ -281,6 +281,6 @@ test("contrato novo em etapas: volta para a etapa em que parou", async ({ page }
   await page.reload();
   await page.getByRole("button", { name: "Novo contrato" }).first().click();
   await page.getByRole("button", { name: "Recuperar" }).click();
-  await expect(g.getByText("Etapa 2 de 6")).toBeVisible();
+  await expect(g.getByText("Etapa 2 de 7")).toBeVisible();
   await expect(g.getByLabel(/^Nome/).first()).toHaveValue("Lia Teste");
 });

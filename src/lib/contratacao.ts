@@ -350,13 +350,27 @@ const GARANTIA: Record<string, string> = {
 };
 
 export type PapelPedido = "inquilino" | "proprietario" | "vendedor" | "comprador";
+/** O que se pergunta ao proprietário e não é documento: vai no pedido mesmo com a lista escolhida */
+const PERGUNTAS = {
+  proprietario: ["Profissão"],
+  imovel: [
+    "Endereço completo",
+    "Informações completas sobre a mobília (se houver)",
+    "Regras específicas do proprietário",
+    "Valor do aluguel, do IPTU e do condomínio (se aplicável)",
+  ],
+};
 
-/** Texto do pedido de documentos de uma parte, no jeito do processo da Sarto */
-export function pedidoDeDocumentos(papel: PapelPedido, nome: string, imovel: string, garantia = ""): string {
+/**
+ * Texto do pedido de documentos de uma parte, no jeito do processo da Sarto. Com a escolha feita no
+ * contrato (`escolhidos`), pede só o que ela diz e ainda falta.
+ */
+export function pedidoDeDocumentos(papel: PapelPedido, nome: string, imovel: string, garantia = "", escolhidos?: { itens: string[]; imovel: string[] }): string {
   const primeiro = nome.trim().split(/\s+/)[0];
-  const itens = [...DOCUMENTOS[papel]];
-  if (papel === "inquilino" && GARANTIA[garantia]) itens.push(GARANTIA[garantia]);
-  const doImovel = papel === "proprietario" ? DOCUMENTOS.imovel : papel === "vendedor" ? DOCUMENTOS.imovelVenda : [];
+  const doDono = papel === "proprietario";
+  const itens = escolhidos ? [...escolhidos.itens, ...(doDono ? PERGUNTAS.proprietario : [])] : [...DOCUMENTOS[papel]];
+  if (!escolhidos && papel === "inquilino" && GARANTIA[garantia]) itens.push(GARANTIA[garantia]);
+  const doImovel = doDono ? (escolhidos ? [...escolhidos.imovel, ...PERGUNTAS.imovel] : DOCUMENTOS.imovel) : papel === "vendedor" ? DOCUMENTOS.imovelVenda : [];
   const motivo = papel === "inquilino" ? "a análise cadastral e a validação financeira" : "a formalização com precisão e segurança jurídica";
   const linhas = [`Olá${primeiro ? `, ${primeiro}` : ""}. Para ${motivo} do imóvel ${imovel}, precisamos de:`, "", ...itens.map((i) => `- ${i}`)];
   if (doImovel.length) linhas.push("", "Do imóvel:", ...doImovel.map((i) => `- ${i}`));

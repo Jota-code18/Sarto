@@ -231,6 +231,13 @@ describe("funil de contrato de locação", () => {
     expect(prop).toContain("- Dados bancários completos, com chave Pix");
     expect(prop).toContain("Do imóvel:\n- Endereço completo");
     expect(pedidoDeDocumentos("vendedor", "Caio", "Lote 2")).toContain("Do imóvel:\n- Matrícula atualizada");
+    // com a escolha feita no card, o pedido sai só com ela
+    const so = pedidoDeDocumentos("inquilino", "Ana", "Ap. 1", "Fiador", { itens: ["Pacto antenupcial"], imovel: [] });
+    expect(so.split("\n").filter((l) => l.startsWith("- "))).toEqual(["- Pacto antenupcial"]);
+    const doDono = pedidoDeDocumentos("proprietario", "Bia", "Ap. 1", "", { itens: ["Certidão de estado civil"], imovel: ["IPTU"] });
+    expect(doDono).toContain("- Certidão de estado civil\n- Profissão");
+    expect(doDono).toContain("Do imóvel:\n- IPTU\n- Endereço completo");
+    expect(doDono).not.toContain("Matrícula atualizada");
     expect(pedidoDeDocumentos("comprador", "Duda", "Lote 2")).not.toContain("Do imóvel:");
   });
 });

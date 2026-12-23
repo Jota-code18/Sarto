@@ -4,14 +4,15 @@ import { procuradorDe } from "./contatos";
 import { coproprietariosDe, ocupantesDe } from "./donos";
 import { temMoveis, tipoGarantia } from "./locacao";
 import { chavePessoa } from "./pessoas";
-import type { Anexos, Checklist, Contrato, Coproprietario, Documento, Mobilia, Ocupante, Pessoa, Proprietario, TipoGarantia } from "./tipos";
+import type { Anexos, Checklist, Contrato, Coproprietario, DocExtra, Documento, Feito, Mobilia, Ocupante, Pessoa, Proprietario, SelecaoDocs, TipoGarantia } from "./tipos";
 
 /**
  * Documentos da locação guardados no painel, no lugar da pasta do Drive. A lista do que cada
  * contrato pede segue o processo de locação da Sarto (locador, imóvel e locatário) e muda com o
  * caso: pessoa jurídica, tipo de garantia, imóvel com móveis, imóvel vindo de outra administradora,
  * proprietário que assina por procurador.
- * Item que não se aplica pode ser dispensado no contrato: o mercado tem exceção para tudo.
+ * Nem todo contrato precisa dos mesmos documentos: no contrato novo a equipe escolhe quais serão
+ * pedidos, e a regra só sugere. Item que não se aplica pode sair a qualquer momento.
  */
 export type Dono = "proprietario" | "coproprietario" | "inquilino" | "ocupante" | "fiador" | "imovel" | "contrato" | "saida";
 
@@ -63,6 +64,7 @@ export interface Partes {
   renovacoes?: unknown[];
   status?: Contrato["status"];
   docsDispensados?: Checklist;
+  docsSelecao?: SelecaoDocs;
   /** anexos antigos do checklist do contrato, que também valem */
   anexos?: Anexos;
   anexosSaida?: Anexos;
@@ -170,6 +172,7 @@ export function documentosExigidos(p: Partes): ItemDoc[] {
     it("contrato", "termo_chaves", "Termo de entrega de chaves assinado"),
     it("contrato", "seguro_incendio", "Apólice do seguro incêndio"),
     ...(p.renovacoes?.length ? [it("contrato", "renovacao", "Termo de renovação assinado")] : []),
+    ...(p.docsSelecao?.extras ?? []).map((x) => it(x.dono, `extra:${x.id}`, x.nome)),
   ];
   if (p.status === "encerrando" || p.status === "encerrado")
     lista.push(
@@ -242,9 +245,59 @@ export function situacaoDocumentos(p: Partes, docs: Documento[], ref = hoje()): 
     else if (item.dado?.(p)) estado = "ok";
     else if (p.docsDispensados?.[item.id]) estado = "dispensado";
     else if (doc) estado = "vencido";
-    else estado = item.opcional ? "opcional" : "falta";
+    else estado = item.opcional && !p.docsSelecao?.pedidos?.includes(item.id) ? "opcional" : "falta";
     return { item, estado, doc, anexo };
   });
+}
+
+/** O que muda no contrato ou no card quando alguém escolhe os documentos */
+export type EscolhaDocs = Pick<Partes, "docsDispensados" | "docsSelecao">;
+
+/** Contrato ou card novo em que ninguém concluiu a escolha dos documentos */
+export const faltaEscolher = (p: EscolhaDocs) => !!p.docsSelecao && !p.docsSelecao.feita;
+
+/** Põe ou tira itens da lista deste contrato. O "se aplicável" só conta como pendência quando alguém o pede. */
+export function escolherDocs(p: EscolhaDocs, itens: Pick<ItemDoc, "id" | "opcional">[], pedir: boolean, quem: Feito): EscolhaDocs {
+  const docsDispensados = { ...p.docsDispensados };
+  const pedidos = new Set(p.docsSelecao?.pedidos);
+  for (const i of itens) {
+    if (pedir) {
+      delete docsDispensados[i.id];
+      if (i.opcional) pedidos.add(i.id);
+    } else {
+      docsDispensados[i.id] = quem;
+      pedidos.delete(i.id);
+    }
+  }
+  // dispensar um item do contrato antigo não o transforma em contrato novo à espera da escolha
+  return { docsDispensados, docsSelecao: p.docsSelecao || pedidos.size ? { ...p.docsSelecao, pedidos: [...pedidos] } : undefined };
+}
+
+/** Inclui um documento que só este contrato pede */
+export const incluirExtra = (p: EscolhaDocs, x: DocExtra): EscolhaDocs => ({
+  docsDispensados: p.docsDispensados,
+  docsSelecao: { ...p.docsSelecao, extras: [...(p.docsSelecao?.extras ?? []), x] },
+});
+/** Tira o documento incluído. O arquivo que ele já tinha continua em Outros documentos. */
+export const tirarExtra = (p: EscolhaDocs, id: string): EscolhaDocs => ({
+  docsDispensados: p.docsDispensados,
+  docsSelecao: { ...p.docsSelecao, extras: (p.docsSelecao?.extras ?? []).filter((x) => x.id !== id) },
+});
+export const concluirEscolha = (p: EscolhaDocs, quem: Feito): EscolhaDocs => ({ docsDispensados: p.docsDispensados, docsSelecao: { ...p.docsSelecao, feita: quem } });
+
+/** Feitos pela Sarto ou pela seguradora: não entram no pedido ao cliente */
+const NAO_PEDE_AO_CLIENTE = new Set(["contrato_adm", "aditivo_adm", "procuracao", "apolice_fianca", "certificado_fianca"]);
+
+/** O que ainda falta pedir ao inquilino ou ao proprietário, pela escolha feita neste contrato */
+export function paraPedir(papel: "inquilino" | "proprietario", p: Partes, docs: Documento[], ref = hoje()): { itens: string[]; imovel: string[] } {
+  const donos = papel === "inquilino" ? ["inquilino", "ocupante", "fiador"] : ["proprietario", "coproprietario"];
+  const comFiador = (p.garantiaTipo ?? tipoGarantia({ garantia: p.garantia ?? "" })) === "fiador";
+  const falta = situacaoDocumentos(p, docs, ref).filter((x) => (x.estado === "falta" || x.estado === "vencido") && !NAO_PEDE_AO_CLIENTE.has(x.item.tipo));
+  const nome = (x: SituacaoDoc) => (x.item.dono === "fiador" && comFiador ? `Do fiador: ${x.item.nome}` : x.item.nome.replace(", enviado pelo proprietário", ""));
+  return {
+    itens: falta.filter((x) => donos.includes(x.item.dono)).map(nome),
+    imovel: papel === "proprietario" ? falta.filter((x) => x.item.dono === "imovel").map(nome) : [],
+  };
 }
 
 /** Contagem para a lista de contratos: quantos faltam (vencido conta como falta) */
