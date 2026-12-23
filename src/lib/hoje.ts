@@ -3,6 +3,7 @@ import { jaAssinado, ondeFicaODossie, resumoDossie } from "./certidoes";
 import { CHECK_CORRETOR } from "./comercial";
 import { atraso, ETAPAS_CONTRATO } from "./contratacao";
 import { agora, br, competencia, diasEntre, hoje, maisComp, maisDias, prazo } from "./datas";
+import { paraNotificar, prazosAbertos } from "./despejo";
 import { mudouDepoisDeAprovar } from "./donos";
 import { situacaoEmissao } from "./fatura";
 import { aDescontar, DESCONTAR_DE, nomeConta } from "./financeiro";
@@ -241,6 +242,33 @@ function pendencias(d: Dados, r: Regras): Pend[] {
     });
 
   /* Jurídico */
+  const notificar = paraNotificar(d, r, h);
+  if (notificar.length)
+    add({
+      id: "notificar",
+      area: "Jurídico",
+      texto: notificar.length === 1 ? `Notificar ${notificar[0].k.inquilino.nome || "o inquilino"}: aluguel atrasado` : `${notificar.length} inquilinos para notificar`,
+      detalhe: `${notificar.length === 1 ? notificar[0].k.imovel : "o mais antigo"}, ${notificar[0].dias} dias de atraso`,
+      href: "/despejos",
+      grave: true,
+      qtd: notificar.length,
+      perfis: ["juridico", "locacao", "socios"],
+    });
+  for (const x of d.despejos ?? [])
+    for (const p of prazosAbertos(x)) {
+      const n = diasEntre(h, p.em);
+      if (n > 5) continue;
+      const k = contrato(x.contratoId);
+      add({
+        id: `dsp${x.id}${p.id}`,
+        area: "Jurídico",
+        texto: `${p.nome}: ${n < 0 ? `venceu há ${-n} ${n === -1 ? "dia" : "dias"}` : prazo(p.em, h)}`,
+        detalhe: [k?.imovel, k?.inquilino.nome].filter(Boolean).join(", "),
+        href: `/despejos?caso=${encodeURIComponent(x.id)}`,
+        grave: n <= 1,
+        perfis: ["juridico", "locacao", "socios"],
+      });
+    }
   const colunasPos = colunasDe(d.quadros, "vendas");
   const colunasCon = colunasDe(d.quadros, "contratoVenda");
   for (const v of d.vendas.filter((v) => !v.finalizada)) {

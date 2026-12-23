@@ -41,6 +41,8 @@ export const REGRAS: Regras = {
   prazoAnaliseHoras: 24,
   prazoTitularidadeDias: 30,
   garantiaAvisoDias: 30,
+  // decisão da Sarto em 23/12/2026; a data da ação é escolhida em cada caso
+  notificarDias: 15,
   videoPorDia: 3,
   videoDeslocamentoMin: 30,
   videoEntregaDias: 3,

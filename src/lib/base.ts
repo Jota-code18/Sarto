@@ -34,6 +34,7 @@ export function dadosVazios(): Dados {
     dossies: [],
     modelos: structuredClone(MODELOS_PROVISORIOS),
     minutas: [],
+    despejos: [],
     contasPagar: [],
     lancamentos: [],
     centrosCusto: [],

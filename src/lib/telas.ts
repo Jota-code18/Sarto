@@ -50,6 +50,7 @@ export const MENU: { grupo: string; itens: Item[] }[] = [
       { href: "/pos-venda/contrato", nome: "Contrato de venda", perfis: ["socios", "comercial", "juridico", "locacao", "corretor"] },
       { href: "/vendidos", nome: "Imóveis vendidos", perfis: ["socios", "comercial", "juridico", "locacao", "corretor"] },
       { href: "/certidoes", nome: "Certidões", perfis: ["socios", "comercial", "juridico", "locacao"] },
+      { href: "/despejos", nome: "Ações de despejo", perfis: ["socios", "juridico", "locacao", "administrativo"] },
       { href: "/minutas", nome: "Minutas e modelos", perfis: ["socios", "comercial", "juridico", "locacao"] },
       { href: "/consulta", nome: "Consulta de publicações", perfis: ["socios", "juridico", "locacao", "comercial"] },
     ],

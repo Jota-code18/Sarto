@@ -32,6 +32,7 @@ export default {
     "src/lib/fatura.ts",
     "src/lib/donos.ts",
     "src/lib/irrf.ts",
+    "src/lib/despejo.ts",
     "src/lib/boletos.ts",
   ],
   ignorePatterns: [".next", "public", "skill", ".playwright-mcp", ".claude", "test-results"],

@@ -16,9 +16,12 @@ export const PERMISSOES: Record<string, Perfil[]> = {
   pessoas: ["comercial", "locacao", "juridico", "marketing", "administrativo"],
   // dados bancários e documentos: administrativo e quem tem o acesso de financeiro e RH
   fichas: ["administrativo"],
-  contratos: ["locacao", "administrativo"],
-  cobrancas: ["locacao", "administrativo"],
-  contasInquilino: ["locacao", "administrativo"],
+  // o jurídico lê o contrato e o que está em aberto para cuidar do despejo, sem mudar nada (ver SO_LE)
+  contratos: ["locacao", "administrativo", "juridico"],
+  cobrancas: ["locacao", "administrativo", "juridico"],
+  contasInquilino: ["locacao", "administrativo", "juridico"],
+  // ações de despejo: a locação abre o caso e o jurídico conduz
+  despejos: ["locacao", "juridico", "administrativo"],
   repasses: ["locacao", "administrativo"],
   chamados: ["locacao", "administrativo"],
   multas: ["locacao", "administrativo"],
@@ -67,7 +70,13 @@ const FINANCEIRO = new Set(["contasPagar", "lancamentos", "centrosCusto", "custo
 /** O navegador só lê: quem grava é a rota do servidor (ClickSign, Sefin, Sicoob e o envio de e-mail) */
 const SO_SERVIDOR = new Set(["assinaturas", "notasFiscais", "boletos", "emails"]);
 /** Perfis que leem a coleção, mas não gravam */
-const SO_LE: Record<string, Perfil[]> = { modelos: ["comercial"], dossies: ["administrativo"] };
+const SO_LE: Record<string, Perfil[]> = {
+  modelos: ["comercial"],
+  dossies: ["administrativo"],
+  contratos: ["juridico"],
+  cobrancas: ["juridico"],
+  contasInquilino: ["juridico"],
+};
 /** Regras do painel: todos leem, só sócios mudam */
 const SO_LEITURA = new Set(["config"]);
 

@@ -5,13 +5,15 @@ import { Costura } from "@/componentes/ui";
 import { useFotos } from "@/componentes/uso";
 import { NOME_RESULTADO, nomeCertidao, resumoDossie, situacaoCert, tipoCert } from "@/lib/certidoes";
 import { faltando, TIPOS_IMOVEL } from "@/lib/comercial";
-import { br, brCompLongo, brHora, hoje, MESES, porExtenso } from "@/lib/datas";
+import { br, brComp, brCompLongo, brHora, hoje, MESES, porExtenso } from "@/lib/datas";
+import { debitoDoContrato } from "@/lib/despejo";
 import { encargosDoMes, modoEncargos, nomeConta } from "@/lib/encargos";
 import { arred, brl, mascaraDoc, num } from "@/lib/formato";
 import { rendimentosDoAno } from "@/lib/dimob";
 import { partesDoRepasse } from "@/lib/donos";
 import { linhasDoExtrato } from "@/lib/fatura";
 import { dividirComissao, MARCA, preencher, resumoNegociacao } from "@/lib/juridico";
+import { NOMES_GARANTIA, tipoGarantia } from "@/lib/locacao";
 import { useSarto } from "@/lib/store";
 import type { Captacao } from "@/lib/tipos";
 
@@ -440,6 +442,86 @@ function Conteudo({ p }: { p: URLSearchParams }) {
                 : "Parecer pendente com a Gabi"}
             </p>
           </section>
+          <Pe />
+        </Folha>
+      );
+    }
+    case "debito": {
+      const d = dados.despejos.find((x) => x.id === id);
+      const k = d && dados.contratos.find((x) => x.id === d.contratoId);
+      if (!d || !k) return nada;
+      const v = debitoDoContrato(k, dados.cobrancas, dados.contasInquilino, d.comContas);
+      const garantia = tipoGarantia(k);
+      const partes: [string, string][] = [
+        ["Locador", [k.proprietario.nome, mascaraDoc(k.proprietario.doc)].filter(Boolean).join(", ")],
+        ["Locatário", [k.inquilino.nome, mascaraDoc(k.inquilino.doc)].filter(Boolean).join(", ")],
+        ["Imóvel", k.endereco.startsWith(k.imovel) ? k.endereco : [k.imovel, k.endereco].filter(Boolean).join(", ")],
+        ["Contrato", `${br(k.inicio)} a ${br(k.fim)}`],
+        ["Garantia", garantia ? NOMES_GARANTIA[garantia] : "não informada"],
+        ...(d.processo ? ([["Processo", d.processo]] as [string, string][]) : []),
+      ];
+      return (
+        <Folha>
+          <Topo tag="JURÍDICO" titulo="Cálculo discriminado do débito" sub={`Valores atualizados até ${br(hoje())}`} />
+          <dl className="mb-6 grid grid-cols-2 gap-x-6 gap-y-2 text-[13px]">
+            {partes.map(([n, x]) => (
+              <div key={n}>
+                <dt className="text-cinza">{n}</dt>
+                <dd className="font-medium">{x || "—"}</dd>
+              </div>
+            ))}
+          </dl>
+          <table className="tabela text-[12px]">
+            <thead>
+              <tr>
+                <th>Referência</th>
+                <th>Vencimento</th>
+                <th className="n">Dias</th>
+                <th className="n">Valor</th>
+                <th className="n">Multa</th>
+                <th className="n">Juros</th>
+                <th className="n">Total</th>
+              </tr>
+            </thead>
+            <tbody>
+              {v.linhas.map((l) => (
+                <tr key={l.id}>
+                  <td>Aluguel e encargos, {brComp(l.comp)}</td>
+                  <td>{br(l.vencimento)}</td>
+                  <td className="n">{l.dias}</td>
+                  <td className="n">{brl(l.valor)}</td>
+                  <td className="n">{brl(l.multa)}</td>
+                  <td className="n">{brl(l.juros)}</td>
+                  <td className="n">{brl(l.total)}</td>
+                </tr>
+              ))}
+              {d.comContas &&
+                v.contas
+                  .filter((c) => c.valor)
+                  .map((c) => (
+                    <tr key={c.id}>
+                      <td>
+                        {c.nome}, {brComp(c.comp)}
+                      </td>
+                      <td>{br(c.vencimento)}</td>
+                      <td className="n">—</td>
+                      <td className="n">{brl(c.valor)}</td>
+                      <td className="n">—</td>
+                      <td className="n">—</td>
+                      <td className="n">{brl(c.valor)}</td>
+                    </tr>
+                  ))}
+              <tr>
+                <td className="font-semibold" colSpan={6}>
+                  Total do débito
+                </td>
+                <td className="n text-[16px] font-semibold">{brl(v.total)}</td>
+              </tr>
+            </tbody>
+          </table>
+          <p className="mt-4 text-[12px] text-cinza">
+            Multa de {num(k.multaPct)}% e juros simples de {num(k.jurosMes)}% ao mês por dia de atraso, conforme o contrato. Sem correção monetária, custas e honorários.
+          </p>
           <Pe />
         </Folha>
       );
