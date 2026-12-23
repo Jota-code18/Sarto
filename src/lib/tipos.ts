@@ -966,7 +966,7 @@ export interface ReservaLancamento {
   filaEm?: string;
   /** a reserva caiu: fica no histórico e solta a unidade */
   encerrada?: Feito & { motivo: string };
-  /** documentos do cliente e o comprovante do pagamento, por item de DOCS_RESERVA */
+  /** documentos do cliente e o comprovante, por item de DOCS_RESERVA; em `outros`, os avulsos; em `contrato`, o que foi assinado fora do painel */
   docs?: Anexos;
 }
 

@@ -27,9 +27,11 @@ import { nomeCampo, preencher } from "@/lib/juridico";
 import { situacaoReserva } from "@/lib/reservas";
 import { acao, enviar, useSarto } from "@/lib/store";
 import type { Empreendimento, Minuta, PapelAssinante, ReservaLancamento } from "@/lib/tipos";
+import { LinhaAnexo } from "./andamento";
 
 const TOM: Record<SituacaoContrato, Tom> = {
   sem: "neutro",
+  anexado: "ok",
   rascunho: "neutro",
   em_revisao: "alerta",
   ajustar: "erro",
@@ -44,7 +46,8 @@ const lista = (l: string[]) => l.map((x) => (/^.[\p{Ll}-]/u.test(x) ? x[0].toLow
 
 /**
  * O contrato de reserva, do modelo à assinatura: gera com a ficha salva, a Gabi revisa em Minutas e o
- * liberado vai para o ClickSign. O servidor confere tudo de novo antes de mandar.
+ * liberado vai para o ClickSign. O servidor confere tudo de novo antes de mandar. O contrato assinado fora
+ * do painel entra como anexo e dispensa esse caminho.
  */
 export function ContratoDaReserva({ e, r, instante, naoSalva }: { e: Empreendimento; r: ReservaLancamento; instante: string; naoSalva: boolean }) {
   const { dados, regras } = useSarto();
@@ -57,14 +60,17 @@ export function ContratoDaReserva({ e, r, instante, naoSalva }: { e: Empreendime
   const minuta = minutaDaReserva(r, dados.minutas);
   const envios = enviosDaReserva(r, dados.assinaturas);
   const modelo = dados.modelos.find((m) => m.id === (minuta?.modeloId ?? e.contrato?.modeloId));
-  const s = situacaoContrato(minuta, envios);
+  const s = situacaoContrato(minuta, envios, r.docs?.contrato);
   const daReserva = situacaoReserva(r, instante);
   const ativa = daReserva === "confirmada" || daReserva === "paga";
-  if (!minuta && !envios.length && (daReserva === "encerrada" || daReserva === "promessa")) return null;
+  const vazio = !minuta && !envios.length && s !== "anexado";
+  if (vazio && daReserva === "encerrada") return null;
 
   const falta = faltaNoContrato(r, e);
   const mudou = minuta ? mudouDepois(minuta, r, e, modelo, hoje()).map(nomeCampo) : [];
   const noClicksign = s === "enviado" || s === "assinado";
+  // na fila ainda não há unidade para contratar, e o que está no ClickSign volta assinado sozinho
+  const anexa = !!r.docs?.contrato || (!noClicksign && daReserva !== "fila" && daReserva !== "encerrada");
   const venceu = !!minuta && s === "liberada" && vencimentoPassou(minuta, modelo, hoje());
   const impede = impedeAssinatura({ reserva: r, empreendimento: e, minuta, modelo, envios, agora: instante, hoje: hoje() });
 
@@ -106,8 +112,8 @@ export function ContratoDaReserva({ e, r, instante, naoSalva }: { e: Empreendime
         <Selo tom={TOM[s]}>{SITUACAO_CONTRATO[s]}</Selo>
       </div>
 
-      {!minuta && !envios.length && !ativa && <p className="text-[13px] text-cinza">O contrato é gerado depois que a incorporadora confirmar a unidade.</p>}
-      {!minuta && !envios.length && ativa && !modelo && (
+      {vazio && !ativa && daReserva !== "promessa" && <p className="text-[13px] text-cinza">O contrato é gerado depois que a incorporadora confirmar a unidade.</p>}
+      {vazio && ativa && !modelo && (
         <Nota>
           Falta o modelo do contrato da incorporadora. A Gabi sobe o Word em{" "}
           <Link className="underline underline-offset-4" href="/minutas">
@@ -116,7 +122,7 @@ export function ContratoDaReserva({ e, r, instante, naoSalva }: { e: Empreendime
           , e você escolhe o modelo em Editar cadastro, no card do lançamento.
         </Nota>
       )}
-      {!minuta && !envios.length && ativa && modelo && (
+      {vazio && ativa && modelo && (
         <>
           {falta.cliente.length > 0 && <p className="text-[13px]">Na ficha do cliente falta: {lista(falta.cliente)}.</p>}
           {falta.lancamento.length > 0 && <p className="text-[13px]">No cadastro do lançamento falta: {lista(falta.lancamento)}.</p>}
@@ -140,7 +146,7 @@ export function ContratoDaReserva({ e, r, instante, naoSalva }: { e: Empreendime
               Liberado por {minuta.revisao.por} em {brHora(minuta.revisao.em)}.
             </p>
           )}
-          {mudou.length > 0 && (
+          {mudou.length > 0 && s !== "anexado" && (
             <Nota tom="alerta">
               {noClicksign
                 ? `A ficha mudou depois do envio: ${lista(mudou)}. ${s === "assinado" ? "O contrato assinado tem os dados antigos." : "Para refazer, cancele o envelope no ClickSign e confira aqui."}`
@@ -154,7 +160,7 @@ export function ContratoDaReserva({ e, r, instante, naoSalva }: { e: Empreendime
             <Link className={estiloBotao()} href={`/minutas?m=${minuta.id}`}>
               <FileText size={16} aria-hidden /> Abrir o contrato
             </Link>
-            {(mudou.length > 0 || venceu) && !noClicksign && (
+            {(mudou.length > 0 || venceu) && !noClicksign && s !== "anexado" && (
               <Botao tom="cheio" icone={RefreshCw} onClick={() => (editadaAMao(minuta) ? setRefaz(true) : atualizar())}>
                 Atualizar o contrato
               </Botao>
@@ -201,6 +207,8 @@ export function ContratoDaReserva({ e, r, instante, naoSalva }: { e: Empreendime
           Conferir agora
         </Botao>
       )}
+
+      {anexa && <LinhaAnexo r={r} id="contrato" nome="Contrato assinado" dica="PDF ou fotos, quando ele foi feito fora do painel." travado={daReserva === "encerrada"} />}
 
       <Confirmar
         aberta={refaz}
