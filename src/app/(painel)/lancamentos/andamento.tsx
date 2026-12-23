@@ -162,7 +162,7 @@ export function Andamento({ e, r, instante }: { e: Empreendimento; r: ReservaLan
 }
 
 /** Guarda ou tira um anexo da reserva na hora, separado do que estiver sendo digitado na ficha */
-export function anexarNaReserva(idReserva: string, id: string, a: Anexo | undefined) {
+function anexarNaReserva(idReserva: string, id: string, a: Anexo | undefined) {
   // o envio demora: parte do que está gravado agora, para dois envios juntos não apagarem um ao outro
   const atual = acao().dados.reservas.find((x) => x.id === idReserva);
   if (!atual) return;
