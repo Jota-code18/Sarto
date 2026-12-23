@@ -233,9 +233,9 @@ describe("emissão e cancelamento", () => {
       proprietario: { nome: "D", doc: "52998224725", tel: "", email: "", pix: "" },
     });
     const [c] = gerarCobrancas([k], [], "2026-05", [], REGRAS);
-    // 6.000 − 600 da taxa = 5.400: 27,5% − 908,73
-    expect(c.irrf).toBe(576.27);
-    expect(valorDaFatura(c)).toBe(5423.73);
+    // 6.000 − 607,20 (mais que os 600 da taxa) = 5.392,80: 27,5% − 908,73 = 574,29, menos 179,75 da redução
+    expect(c.irrf).toBe(394.54);
+    expect(valorDaFatura(c)).toBe(5605.46);
     expect(gerarCobrancas([{ ...k, reteIr: false }], [], "2026-05", [], REGRAS)[0].irrf).toBeUndefined();
   });
   it("id montado cabe no banco e não confunde dois parecidos", () => {
