@@ -10,7 +10,7 @@ import {
   registrarAtividades,
   vencerRepasses,
 } from "@/lib/banco";
-import { competencia, hoje } from "@/lib/datas";
+import { competencia, hojeNoBrasil } from "@/lib/datas";
 import { ehComissao, esperamComissao, repassesDa } from "@/lib/fin/comissao";
 import { partesDaVez } from "@/lib/fin/compromissos";
 import { baixar, classificacoes, classificar, estornar, LancamentoInvalido, transferir } from "@/lib/fin/lancamentos";
@@ -49,7 +49,7 @@ export async function GET(req: Request) {
   const q = quemE(await quemPede());
   if (q instanceof Response) return q;
   const pedido = new URL(req.url).searchParams.get("mes");
-  const dia = hoje();
+  const dia = hojeNoBrasil();
   const mes = pedido ?? competencia(dia);
   if (!MES.test(mes)) return recusa(400, "Mês inválido");
   try {
@@ -168,7 +168,7 @@ export async function POST(req: Request) {
         // o que já foi classificado (outra pessoa, ou parte de um envio que caiu no meio) fica de fora
         const movimentos = l.eventos.filter((e) => p.eventos.includes(e.id) && situacao.get(e.id) === null);
         if (!movimentos.length) return recusa(409, "Esses movimentos já foram classificados");
-        const dia = hoje();
+        const dia = hojeNoBrasil();
         // confere todos antes de gravar o primeiro
         const novos = movimentos.map((e) =>
           classificar(e, { contaId: p.contaId, area: p.area, descricao: p.descricao }, { data: dia, por: q.nome, pedido: p.pedido }, l.contas, l.fechadoAte),
@@ -186,7 +186,7 @@ export async function POST(req: Request) {
         if (classificacoes(l.eventos).get(e.id)) return recusa(409, "Desfaça a classificação deste movimento antes de estornar");
         if (e.tipo === "baixa" && e.tituloId && repassesDa(e.tituloId, l.titulos).some((t) => t.situacao === "quitado"))
           return recusa(409, "O repasse desta comissão já foi pago. Estorne o repasse antes");
-        const id = await lancar(estornar(e, { data: hoje(), por: q.nome, chave: `estorno:${e.id}` }, l.contas, l.fechadoAte));
+        const id = await lancar(estornar(e, { data: hojeNoBrasil(), por: q.nome, chave: `estorno:${e.id}` }, l.contas, l.fechadoAte));
         await registrar(q, `estornou ${e.descricao || "um lançamento"}`);
         return ok({ id });
       }
