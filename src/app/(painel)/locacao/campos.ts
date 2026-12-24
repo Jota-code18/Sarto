@@ -1,4 +1,4 @@
-import { CAMPO_TEM_PROCURADOR, CAMPOS_PESSOA, campoPix, camposMobilia, GRUPO_PROCURADOR, type GrupoDef, PRAZOS_ADM } from "@/componentes/formulario";
+import { CAMPO_TEM_PROCURADOR, CAMPOS_PESSOA, camposMobilia, GRUPO_PROCURADOR, type GrupoDef, PRAZOS_ADM } from "@/componentes/formulario";
 import { CODIGO } from "@/lib/encargos";
 import { soDigitos } from "@/lib/formato";
 import { admIndeterminada, NOMES_GARANTIA } from "@/lib/locacao";
@@ -39,15 +39,15 @@ const TODOS_GRUPOS: GrupoDef[] = [
       { k: "cep", nome: "CEP", col: 2 },
       { k: "cidade", nome: "Cidade", col: 3 },
       { k: "uf", nome: "UF", col: 1 },
+      { k: "codigos.iptu", nome: CODIGO.iptu.nome, col: 3, dica: `O cadastro do imóvel na Prefeitura: fica ${CODIGO.iptu.onde}` },
       ...camposMobilia(),
     ],
   },
   {
     grupo: "Proprietário",
-    descricao: "Quem recebe o aluguel. O Pix do repasse é a primeira chave. Se mora fora ou outra pessoa assina por ele, marque o procurador.",
+    descricao: "Quem recebe o aluguel, e em qual conta ou chave Pix. Se mora fora ou outra pessoa assina por ele, marque o procurador.",
     campos: [
       ...CAMPOS_PESSOA("proprietario", "Nome", true),
-      campoPix((v) => v.modalidade !== "intermediacao"),
       { k: "imoveisDoDono", nome: "Imóveis na Sarto", tipo: "numero", col: 2, dica: "3 ou mais usa a taxa reduzida", se: (v) => v.modalidade !== "intermediacao" },
       CAMPO_TEM_PROCURADOR,
     ],
@@ -117,11 +117,10 @@ const TODOS_GRUPOS: GrupoDef[] = [
   },
   {
     grupo: "Códigos das contas",
-    descricao: "Com o que se acha a 2ª via no site de cada empresa. Aparecem em Encargos dos imóveis, com botão de copiar.",
+    descricao: "Com o que se acha a 2ª via no site de cada empresa. Aparecem em Encargos dos imóveis, com botão de copiar. A inscrição municipal, do IPTU, fica em Imóvel.",
     campos: [
       { k: "codigos.agua", nome: CODIGO.agua.nome, col: 3, dica: `Fica ${CODIGO.agua.onde}` },
       { k: "codigos.energia", nome: CODIGO.energia.nome, col: 3, dica: `Fica ${CODIGO.energia.onde}` },
-      { k: "codigos.iptu", nome: CODIGO.iptu.nome, col: 3, dica: `Fica ${CODIGO.iptu.onde}` },
       { k: "codigos.administradora", nome: "Administradora do condomínio", col: 3 },
       { k: "codigos.administradoraContato", nome: "Telefone ou e-mail da administradora", col: 3 },
       { k: "codigos.administradoraSite", nome: "Site da 2ª via do condomínio", col: 3, dica: "Endereço completo, com https://" },

@@ -64,6 +64,24 @@ describe("mudar o Pix do repasse pede a senha de novo", () => {
     selo.valor = fazerSelo("u2");
     expect(await mandar(contrato("golpe@pix"))).toMatchObject({ confirmar: 1 });
   });
+  it("a conta no banco segue a mesma regra: trocar, inativar ou pôr outra na frente pede a senha", async () => {
+    const conta = (n: string, mais: object = {}) => ({ id: `b${n}`, tipo: "corrente", banco: "756", agencia: "1234", conta: n, pixTipo: "", pix: "", ...mais });
+    const com = (...contas: object[]) => contrato("", { proprietario: { nome: "Ana Teste", doc: "", tel: "", email: "", contas } });
+    banco.set("contratos/k1", com(conta("111")) as unknown as Record<string, unknown>);
+    for (const golpe of [
+      com(conta("999")),
+      com(conta("999"), conta("111")),
+      com(conta("111", { inativa: true }), conta("999")),
+      com(conta("111", { pixTipo: "email", pix: "golpe@exemplo.com" })),
+    ])
+      expect(await mandar(golpe)).toMatchObject({ confirmar: 1 });
+    expect(guardado().proprietario.contas).toMatchObject([{ conta: "111" }]);
+    // uma conta a mais, guardada atrás da que recebe, não muda o destino
+    expect(await mandar(com(conta("111"), conta("222")))).toEqual({ ok: true, recusadas: 0 });
+    selo.valor = fazerSelo("u1");
+    expect(await mandar(com(conta("222"), conta("111")))).toEqual({ ok: true, recusadas: 0 });
+    expect(guardado().pixMudou).toMatchObject({ por: "Verônica Teste" });
+  });
   it("tirar o proprietário e pôr de volta com outra chave não contorna", async () => {
     const { proprietario: _, ...sem } = contrato("");
     expect(await mandar(sem)).toMatchObject({ confirmar: 1 });

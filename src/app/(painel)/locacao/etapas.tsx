@@ -3,6 +3,7 @@ import { ArrowLeft, ArrowRight, Check } from "lucide-react";
 import { type ReactNode, useEffect, useRef } from "react";
 import { BuscarCep } from "@/componentes/cep";
 import { AluguelEscalonado } from "@/componentes/condicoes";
+import { ContasPagamento } from "@/componentes/contasPagamento";
 import { EscolherDocumentos } from "@/componentes/escolherDocumentos";
 import { ReguaDoContrato } from "@/componentes/emails";
 import { Formulario, type GrupoDef, obrigatoriosVazios } from "@/componentes/formulario";
@@ -10,6 +11,7 @@ import { type LigacaoEmail, useLigacao } from "@/componentes/ligacoes";
 import { Coproprietarios, Ocupantes } from "@/componentes/partesDoContrato";
 import { Botao, cx, Fita, ListaInfo, Nota } from "@/componentes/ui";
 import { faltaNasFaixas } from "@/lib/condicoes";
+import { comContas, contasDe, faltaNasContas } from "@/lib/contasPagamento";
 import { br } from "@/lib/datas";
 import { concluirEscolha, faltaEscolher, resumoDocumentos, situacaoDocumentos } from "@/lib/documentos";
 import { coproprietariosDe, donosDe, faltaNosDonos, faltaNosOcupantes, ocupantesDe } from "@/lib/donos";
@@ -46,7 +48,7 @@ const ETAPAS: Etapa[] = [
   {
     id: "imovel",
     nome: "Imóvel",
-    grupos: [secao("Imóvel", ["modalidade", "honorarios", "cep", "endereco", "bairro", "cidade", "uf", "imovel", "codigo", "mobilia", "moveis"])],
+    grupos: [secao("Imóvel", ["modalidade", "honorarios", "cep", "endereco", "bairro", "cidade", "uf", "codigos.iptu", "imovel", "codigo", "mobilia", "moveis"])],
   },
   { id: "inquilino", nome: "Inquilino", grupos: [secao("Inquilino"), secao("Garantia e seguro")], falta: (k) => faltaNosOcupantes(k.ocupantes) },
   {
@@ -60,7 +62,7 @@ const ETAPAS: Etapa[] = [
     id: "repasse",
     nome: "Repasse",
     grupos: [secao("Proprietário"), secao("Procurador do proprietário"), secao("Taxas e repasse"), secao("Contrato de administração")],
-    falta: (k) => faltaNosDonos(k.coproprietarios),
+    falta: (k) => [...faltaNosDonos(k.coproprietarios), ...(intermediacao(k) ? [] : faltaNasContas(k))],
   },
   // depois das partes e da garantia: são elas que dizem o que a lista sugere
   { id: "documentos", nome: "Documentos", grupos: [], falta: (k) => (faltaEscolher(k) ? ["escolher os documentos"] : []) },
@@ -146,7 +148,7 @@ function Conferir({ k, etapas, onIr }: { k: Contrato; etapas: Etapa[]; onIr: (i:
       ...(adm
         ? ([
             ["Taxa da Sarto", `${num(taxaAdm(k, regras))}%`],
-            ["Repasse", donos.map((d) => `${d.nome}: ${num(d.parte)}%, ${d.pix ? `Pix ${d.pix}` : "sem Pix"}`).join("; ")],
+            ["Repasse", donos.map((d) => `${d.nome}: ${num(d.parte)}%, ${[d.pix && `Pix ${d.pix}`, d.conta].filter(Boolean).join(", ") || "sem conta nem Pix"}`).join("; ")],
           ] as [string, string][])
         : []),
     ],
@@ -278,6 +280,13 @@ export function CadastroEmEtapas({
             cep: <BuscarCep sozinho cep={k.cep ?? ""} onAchou={(x) => onMuda({ ...k, ...x })} />,
             iptuMensal: <AluguelEscalonado k={k} onMuda={(m) => onMuda({ ...k, ...m })} />,
             "inquilino.email": <Ocupantes lista={k.ocupantes} onMuda={(ocupantes) => onMuda({ ...k, ocupantes })} />,
+            ...(intermediacao(k)
+              ? {}
+              : {
+                  "proprietario.email": (
+                    <ContasPagamento contas={contasDe(k.proprietario)} onMuda={(contas) => onMuda({ ...k, proprietario: comContas(k.proprietario, contas) })} />
+                  ),
+                }),
             "proprietario.temProcurador": (
               <Coproprietarios
                 lista={k.coproprietarios}

@@ -1,7 +1,7 @@
 import { competencia, type Dia, diaNoMes, diasEntre, hoje, maisDias, maisDiasUteis, maisMeses } from "./datas";
 import { aluguelDaComp, aluguelVigente, alugueisRestantes, comNovoAluguel, primeiraComp, primeiraCompPaga, proximaFaixa } from "./condicoes";
 import { avisoDaGarantia, descontoDoDono, encargosDoMes, encargosInclusosDoMes, encargosNoBoletoDoMes, nomeNaFrase } from "./encargos";
-import { dividir, donosDe } from "./donos";
+import { dividir, donosDe, parteDoDono } from "./donos";
 import { baseDaTaxa, emAberto, lancamentosDoMes, type LinhaFatura, linhasDaFatura, saldoDo, valorDaFatura } from "./fatura";
 import { arred, brl, idFixo } from "./formato";
 import { irrfSugerido } from "./irrf";
@@ -207,7 +207,7 @@ export function calcularRepasse(c: Cobranca, k: Contrato, r: Regras, descontos: 
     ...(lancamentosDimob ? { lancamentosDimob } : {}),
     ...(irrf ? { irrf } : {}),
     ...(taxaBancaria ? { taxaBancaria } : {}),
-    ...(donos.length > 1 && liquido > 0 ? { partes: donos.map((d, i) => ({ id: d.id, nome: d.nome, pix: d.pix, valor: valores[i] })) } : {}),
+    ...(donos.length > 1 && liquido > 0 ? { partes: donos.map((d, i) => parteDoDono(d, valores[i])) } : {}),
   };
 }
 

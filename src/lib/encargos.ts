@@ -300,7 +300,7 @@ export function segundaVia(k: Contrato, tipo: ContaTipo): { nome: string; url?: 
 export const CODIGO: Record<Exclude<ContaTipo, "condominio">, { nome: string; onde: string }> = {
   agua: { nome: "Nº da conta na Saneago", onde: "no alto da fatura de água" },
   energia: { nome: "Unidade consumidora na Equatorial", onde: "no alto da fatura de energia" },
-  iptu: { nome: "Inscrição do imóvel na Prefeitura", onde: "no carnê do IPTU" },
+  iptu: { nome: "Inscrição municipal", onde: "no carnê do IPTU" },
 };
 
 /** Planilha do que a Sarto tem para pagar, com a linha digitável de cada conta */

@@ -14,7 +14,7 @@ import {
 } from "./donos";
 import { arred } from "./formato";
 import { donosFiscais, irDaTabela, irDoMes, irrfSugerido, podeReter, reducaoDoMes } from "./irrf";
-import type { Cobranca, Contrato, Coproprietario, Repasse } from "./tipos";
+import type { Cobranca, ContaPagamento, Contrato, Coproprietario, Repasse } from "./tipos";
 
 const CPF = "52998224725";
 const CNPJ = "11222333000181";
@@ -65,6 +65,50 @@ describe("quem recebe o repasse", () => {
     expect(mudouDestino(antes, k())).toBe(true);
     expect(mudouDestino({ proprietario: { ...ana, pix: "" } }, k())).toBe(false);
     expect(mudouDestino(undefined, k())).toBe(false);
+  });
+  it("a conta no banco conta no destino tanto quanto a chave", () => {
+    const conta = (p: Partial<ContaPagamento> = {}): ContaPagamento => ({
+      id: "b1",
+      tipo: "corrente",
+      banco: "756",
+      agencia: "1234",
+      agenciaDv: "5",
+      conta: "98765",
+      contaDv: "4",
+      pixTipo: "",
+      pix: "",
+      ...p,
+    });
+    const com = (...contas: ContaPagamento[]) => ({ proprietario: { ...ana, pix: undefined, contas } });
+    const antes = com(conta());
+    expect(donosDe(antes)).toMatchObject([{ pix: "", conta: "756 - Sicoob, agência 1234-5, conta corrente 98765-4" }]);
+    // observação, conta reserva e a mesma conta escrita de outro jeito não mudam nada
+    expect(mudouDestino(antes, com(conta({ obs: "conta nova" }), conta({ id: "b2", conta: "1" })))).toBe(false);
+    expect(mudouDestino(antes, com(conta({ conta: "98765-4", contaDv: "" })))).toBe(false);
+    // tudo o que leva o dinheiro para outro lugar, sim
+    for (const p of [
+      { banco: "001" },
+      { agencia: "4321" },
+      { conta: "98766" },
+      { contaDv: "0" },
+      { tipo: "poupanca" as const },
+      { inativa: true },
+      { pixTipo: "email" as const, pix: "x@exemplo.com" },
+    ])
+      expect(mudouDestino(antes, com(conta(p))), JSON.stringify(p)).toBe(true);
+    expect(mudouDestino(antes, com(conta({ id: "b2", conta: "1" }), conta()))).toBe(true);
+    expect(mudouDestino(antes, com())).toBe(true);
+    // a primeira conta de quem não tinha nenhuma não pede senha
+    expect(mudouDestino(com(), antes)).toBe(false);
+    // passar a chave antiga para o cadastro novo não é mudança
+    expect(mudouDestino(k(), com({ ...conta(), banco: "", agencia: "", conta: "", pixTipo: "email", pix: "ana@pix" }))).toBe(false);
+    // coproprietário com conta própria recebe nela; sem conta, na do principal
+    const [, beto, caio] = donosDe({ ...antes, coproprietarios: [co({ parte: 20, contas: [conta({ conta: "555", contaDv: "" })] }), co({ id: "c2", nome: "Caio", parte: 20 })] });
+    expect(beto.conta).toContain("555");
+    expect(caio.conta).toContain("98765-4");
+    expect(partesDoRepasse({ status: "aprovado", liquido: 1000 } as Repasse, antes)).toEqual([
+      { id: "principal", nome: "Ana Teste", pix: "", conta: "756 - Sicoob, agência 1234-5, conta corrente 98765-4", valor: 1000 },
+    ]);
   });
   it("destino mudado depois da aprovação pede aprovação de novo", () => {
     const r = { status: "aprovado", aprovado: { em: "2026-12-10T10:00:00.000Z", por: "V" } } as Repasse;

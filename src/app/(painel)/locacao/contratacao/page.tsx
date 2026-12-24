@@ -9,8 +9,9 @@ import { AluguelEscalonado, CondicoesEspeciais } from "@/componentes/condicoes";
 import { FimDoContrato, Pareceres, PastaDrive } from "@/componentes/contrato";
 import { CertidoesSoltas } from "@/componentes/certidoesSoltas";
 import { ChecklistDocumentos } from "@/componentes/documentos";
+import { ContasPagamento } from "@/componentes/contasPagamento";
 import { Coproprietarios, Ocupantes } from "@/componentes/partesDoContrato";
-import { CAMPO_TEM_PROCURADOR, CAMPOS_PESSOA, campoPix, camposMobilia, Formulario, GRUPO_PROCURADOR, type GrupoDef, PRAZOS_ADM } from "@/componentes/formulario";
+import { CAMPO_TEM_PROCURADOR, CAMPOS_PESSOA, camposMobilia, Formulario, GRUPO_PROCURADOR, type GrupoDef, PRAZOS_ADM } from "@/componentes/formulario";
 import { Kanban, SeletorColuna, useColunas } from "@/componentes/quadro";
 import { useBusca } from "@/componentes/busca";
 import { Abas, autoCertidoes, Botao, Busca, Cabecalho, Confirmar, Copiar, Fita, Gaveta, type ItemAuto, Itens, Nota, Selo, Vazio } from "@/componentes/ui";
@@ -18,6 +19,7 @@ import { useParam } from "@/componentes/uso";
 import { aluguelNoFim, aluguelVigente, type Condicoes, condicoesDe } from "@/lib/condicoes";
 import { comAssinaturas } from "@/lib/assinaturas";
 import { cobrarCertidoes, comCertidoes, montarDossie, parteDoNegocio } from "@/lib/certidoes";
+import { CODIGO } from "@/lib/encargos";
 import {
   atraso,
   COLUNA_ASSINATURA,
@@ -50,6 +52,7 @@ import { acao, useSarto } from "@/lib/store";
 import type { ContratacaoLocacao, Feito, Operacao } from "@/lib/tipos";
 import { completarComJetimob, type ImovelJetimob, imovelPorCodigo } from "@/lib/jetimob";
 import { bate, daPessoa, dosOutros } from "@/lib/busca";
+import { comContas, contasDe } from "@/lib/contasPagamento";
 import { faltaNosDonos } from "@/lib/donos";
 
 const GARANTIAS = Object.entries(NOMES_GARANTIA).map(([id, nome]) => ({ id, nome }));
@@ -62,6 +65,7 @@ const GRUPOS: GrupoDef[] = [
       { k: "imovel", nome: "Imóvel", col: 4, obrigatorio: true },
       { k: "codigo", nome: "Código no JetImob", col: 2 },
       { k: "bairro", nome: "Bairro", col: 2 },
+      { k: "ficha.inscricaoMunicipal", nome: CODIGO.iptu.nome, col: 2, se: nova, dica: `Fica ${CODIGO.iptu.onde}` },
       { k: "aluguel", nome: "Aluguel", tipo: "dinheiro", col: 2, obrigatorio: true },
     ],
   },
@@ -69,7 +73,7 @@ const GRUPOS: GrupoDef[] = [
   {
     grupo: "Proprietário",
     descricao: "Dono do imóvel, que recebe o aluguel. Se mora fora ou outra pessoa assina por ele, marque o procurador.",
-    campos: [...CAMPOS_PESSOA("proprietario"), campoPix((v) => v.operacao !== "intermediacao"), CAMPO_TEM_PROCURADOR],
+    campos: [...CAMPOS_PESSOA("proprietario"), CAMPO_TEM_PROCURADOR],
   },
   GRUPO_PROCURADOR,
 ];
@@ -256,7 +260,9 @@ export default function FunilContrato() {
   };
   const [apaga, setApaga] = useState(false);
   const [q, setQ] = useBusca("/locacao/contratacao");
-  const vistos = cards.filter((c) => bate(q, c.imovel, c.codigo, c.bairro, c.garantia, c.obs, ...daPessoa(c.proprietario), ...daPessoa(c.inquilino), ...dosOutros(c)));
+  const vistos = cards.filter((c) =>
+    bate(q, c.imovel, c.codigo, c.bairro, c.garantia, c.obs, c.ficha?.inscricaoMunicipal, ...daPessoa(c.proprietario), ...daPessoa(c.inquilino), ...dosOutros(c)),
+  );
   const existe = !!ed && dados.contratacoes.some((c) => c.id === ed.id);
   const nomeColuna = (id: string) => colunas.find((c) => c.id === colunaDoCard(colunas, id))?.nome ?? "";
 
@@ -407,7 +413,7 @@ export default function FunilContrato() {
       imovel: ed.imovel,
       endereco: ed.imovel,
       bairro: ed.bairro,
-      proprietario: { ...ed.proprietario, pix: ed.proprietario.pix ?? "" },
+      proprietario: ed.proprietario,
       ...(ed.coproprietarios?.length ? { coproprietarios: ed.coproprietarios } : {}),
       inquilino: ed.inquilino,
       ...(ed.ocupantes?.length ? { ocupantes: ed.ocupantes } : {}),
@@ -447,6 +453,7 @@ export default function FunilContrato() {
       // DIMOB: entra a locação que a Sarto administra, salvo se a ficha disse que não
       dimob: op !== "intermediacao" && !fx.semDimob,
       ...(fx.cep ? { cep: fx.cep } : {}),
+      ...(fx.inscricaoMunicipal?.trim() ? { codigos: { iptu: fx.inscricaoMunicipal.trim() } } : {}),
       docsDispensados: ed.docsDispensados,
       ...(ed.docsSelecao ? { docsSelecao: ed.docsSelecao } : {}),
       status: "ativo",
@@ -739,8 +746,15 @@ export default function FunilContrato() {
               valor={ed}
               onMuda={setEd}
               dicas
-              depois={
-                abreContrato(op)
+              depois={{
+                ...(op === "intermediacao"
+                  ? {}
+                  : {
+                      "proprietario.email": (
+                        <ContasPagamento contas={contasDe(ed.proprietario)} onMuda={(contas) => setEd({ ...ed, proprietario: comContas(ed.proprietario, contas) })} />
+                      ),
+                    }),
+                ...(abreContrato(op)
                   ? {
                       aluguel: <AluguelEscalonado key={ed.id} k={condicoesDoCard(ed)} onMuda={mudarCondicoes} />,
                       "inquilino.email": <Ocupantes lista={ed.ocupantes} onMuda={(ocupantes) => setEd({ ...ed, ocupantes })} />,
@@ -753,8 +767,8 @@ export default function FunilContrato() {
                         />
                       ),
                     }
-                  : undefined
-              }
+                  : {}),
+              }}
             />
             <section className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">

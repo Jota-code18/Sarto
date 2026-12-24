@@ -1,5 +1,6 @@
 import { hoje } from "./datas";
 import { semAcento, soDigitos } from "./formato";
+import { contasAtivas } from "./contasPagamento";
 import { procuradorDe } from "./contatos";
 import { coproprietariosDe, ocupantesDe } from "./donos";
 import { temMoveis, tipoGarantia } from "./locacao";
@@ -88,7 +89,7 @@ function daPessoa(dono: "proprietario" | "inquilino" | "fiador", p?: Proprietari
     return [
       ...base,
       contatoItem,
-      ...(semPix ? [] : [it("pix", "Dados bancários com chave Pix", { dado: (x) => !!x.proprietario.pix?.trim() || !!x.proprietario.outrosPix?.some((k) => k.trim()) })]),
+      ...(semPix ? [] : [it("pix", "Dados para pagamento (conta bancária ou Pix)", { dado: (x) => contasAtivas(x.proprietario).length > 0 })]),
       // quem mora fora assina por procurador: a procuração e o documento dele entram na lista
       ...(procuradorDe(p)
         ? [

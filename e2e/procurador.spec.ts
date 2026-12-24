@@ -2,8 +2,7 @@ import { expect, test } from "@playwright/test";
 import { comExemplos } from "./apoio";
 
 /**
- * Proprietário que mora fora: o procurador assina por ele. Mais de um e-mail e mais de uma chave
- * Pix, e a mobília escolhida entre sem mobília, semimobiliado e 100% mobiliado.
+ * Proprietário que mora fora: o procurador assina por ele. Mais de um e-mail, e a mobília escolhida entre sem mobília, semimobiliado e 100% mobiliado.
  */
 test("procurador do proprietário, contatos a mais e mobília no funil de contrato", async ({ page }) => {
   const f = { por: "Verônica", em: new Date().toISOString() };
@@ -46,15 +45,10 @@ test("procurador do proprietário, contatos a mais e mobília no funil de contra
   await dono.getByLabel("Telefone", { exact: true }).fill("+1 407 555 0100");
   await expect(dono.getByLabel("Telefone", { exact: true })).toHaveValue("+14075550100");
 
-  // outro e-mail e outra chave Pix: o campo novo já vem com o foco
+  // outro e-mail: o campo novo já vem com o foco
   await dono.getByRole("button", { name: "Outro e-mail" }).click();
   await expect(dono.getByRole("textbox", { name: "Outro e-mail 1", exact: true })).toBeFocused();
   await page.keyboard.type("dono2@exemplo.com");
-  await dono.getByLabel("Chave Pix do repasse").fill("chave-1");
-  await dono.getByRole("button", { name: "Outra chave Pix" }).click();
-  await dono.getByRole("textbox", { name: "Outra chave Pix 1", exact: true }).fill("chave-2");
-  await dono.getByRole("button", { name: "Tirar outra chave pix 1" }).click();
-  await expect(dono.getByRole("textbox", { name: "Outra chave Pix 1", exact: true })).toHaveCount(0);
 
   // mobília: com móveis, pede a relação
   await expect(g.getByRole("textbox", { name: "Relação de móveis", exact: true })).toHaveCount(0);

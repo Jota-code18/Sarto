@@ -1,3 +1,4 @@
+import { destinoDe } from "./contasPagamento";
 import { type Dono, donosDe, PRINCIPAL } from "./donos";
 import { arred, soDigitos } from "./formato";
 import type { Contrato } from "./tipos";
@@ -55,7 +56,7 @@ export function donosFiscais(k: Pick<Contrato, "proprietario" | "coproprietarios
   if (!extra) return donos;
   const principal = donos.find((d) => d.id === PRINCIPAL);
   if (principal) return donos.map((d) => (d === principal ? { ...d, parte: arred(d.parte + extra) } : d));
-  return [{ id: PRINCIPAL, nome: k.proprietario.nome, doc: k.proprietario.doc, pix: k.proprietario.pix ?? "", parte: extra }, ...donos];
+  return [{ id: PRINCIPAL, nome: k.proprietario.nome, doc: k.proprietario.doc, ...destinoDe(k.proprietario), parte: extra }, ...donos];
 }
 
 /** IR retido no mês: o aluguel e as deduções divididos pelos donos, e a conta de cada dono pessoa física */

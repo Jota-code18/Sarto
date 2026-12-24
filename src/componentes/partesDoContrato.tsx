@@ -1,8 +1,10 @@
 "use client";
 import { Plus, X } from "lucide-react";
 import type { ReactNode } from "react";
+import { ContasPagamento } from "@/componentes/contasPagamento";
 import { type CampoDef, CAMPOS_PESSOA, Formulario } from "@/componentes/formulario";
 import { Botao } from "@/componentes/ui";
+import { comContas, contasDe } from "@/lib/contasPagamento";
 import { faltaNosDonos, parteDoPrincipal } from "@/lib/donos";
 import { novoId, num } from "@/lib/formato";
 import type { Coproprietario, Ocupante } from "@/lib/tipos";
@@ -15,7 +17,6 @@ const CAMPOS_COPROPRIETARIO = (comRepasse: boolean): CampoDef[] => [
   ...(comRepasse
     ? ([
         { k: "parte", nome: "Parte no repasse (%)", tipo: "numero", col: 2, dica: "Vazio: só assina" },
-        { k: "pix", nome: "Chave Pix da parte", col: 4, dica: "Vazia: recebe pelo Pix do proprietário" },
         { k: "soRecebe", nome: "Só recebe: não é dono, não assina e não entra na DIMOB", tipo: "sim", col: 6 },
       ] satisfies CampoDef[])
     : []),
@@ -36,6 +37,7 @@ function Lista<T extends { id: string; nome: string }>({
   campos,
   nova,
   onMuda,
+  extra,
   children,
 }: {
   titulo: string;
@@ -45,6 +47,8 @@ function Lista<T extends { id: string; nome: string }>({
   campos: CampoDef[];
   nova: () => T;
   onMuda: (l: T[] | undefined) => void;
+  /** o que vai abaixo dos campos de cada um */
+  extra?: (x: T, onMuda: (x: T) => void) => ReactNode;
   children?: ReactNode;
 }) {
   const mudar = (l: T[]) => onMuda(l.length ? l : undefined);
@@ -54,17 +58,21 @@ function Lista<T extends { id: string; nome: string }>({
       <p className="mt-0.5 text-[12px] text-cinza">{explica}</p>
       {lista.length > 0 && (
         <ul className="mt-3 divide-y divide-linha">
-          {lista.map((x, i) => (
-            <li key={x.id} className="py-3 first:pt-0" aria-label={x.nome || `${um} ${i + 1}`}>
-              <div className="mb-1 flex items-center justify-between gap-2">
-                <span className="text-[13px] font-medium">{x.nome || `${um} ${i + 1}`}</span>
-                <Botao tom="texto" pequeno icone={X} aria-label={`Tirar ${x.nome || `${um.toLowerCase()} ${i + 1}`}`} onClick={() => mudar(lista.filter((y) => y.id !== x.id))}>
-                  Tirar
-                </Botao>
-              </div>
-              <Formulario grupos={[{ grupo: "", campos }]} valor={x} onMuda={(n) => mudar(lista.map((y) => (y.id === x.id ? n : y)))} />
-            </li>
-          ))}
+          {lista.map((x, i) => {
+            const muda = (n: T) => mudar(lista.map((y) => (y.id === x.id ? n : y)));
+            return (
+              <li key={x.id} className="py-3 first:pt-0" aria-label={x.nome || `${um} ${i + 1}`}>
+                <div className="mb-1 flex items-center justify-between gap-2">
+                  <span className="text-[13px] font-medium">{x.nome || `${um} ${i + 1}`}</span>
+                  <Botao tom="texto" pequeno icone={X} aria-label={`Tirar ${x.nome || `${um.toLowerCase()} ${i + 1}`}`} onClick={() => mudar(lista.filter((y) => y.id !== x.id))}>
+                    Tirar
+                  </Botao>
+                </div>
+                <Formulario grupos={[{ grupo: "", campos }]} valor={x} onMuda={muda} />
+                {extra?.(x, muda)}
+              </li>
+            );
+          })}
         </ul>
       )}
       <div className="mt-2">
@@ -87,14 +95,14 @@ export function Coproprietarios({
   lista?: Coproprietario[];
   /** nome do proprietário principal, para dizer quanto fica com ele */
   principal: string;
-  /** intermediação: sem repasse, some a parte e o Pix */
+  /** intermediação: sem repasse, some a parte e a conta */
   comRepasse?: boolean;
   onMuda: (l: Coproprietario[] | undefined) => void;
 }) {
   const passou = faltaNosDonos(lista).find((x) => x.includes("100%"));
   const comParte = comRepasse && lista.some((c) => c.nome.trim() && (c.parte ?? 0) > 0);
   return (
-    <Lista
+    <Lista<Coproprietario>
       titulo={comRepasse ? "Coproprietários e divisão do repasse" : "Coproprietários"}
       explica={
         comRepasse
@@ -106,6 +114,14 @@ export function Coproprietarios({
       campos={CAMPOS_COPROPRIETARIO(comRepasse)}
       nova={() => ({ id: novoId(), nome: "", doc: "", tel: "", email: "" })}
       onMuda={onMuda}
+      // só quem recebe uma parte precisa de conta
+      extra={(c, muda) =>
+        comRepasse && (c.parte ?? 0) > 0 ? (
+          <div className="mt-4">
+            <ContasPagamento contas={contasDe(c)} semConta="Sem conta aqui, recebe pela conta do proprietário." onMuda={(contas) => muda(comContas(c, contas))} />
+          </div>
+        ) : null
+      }
     >
       {passou ? (
         <p className="mt-1 text-[13px] text-erro">As partes somam mais de 100%. Corrija para salvar.</p>

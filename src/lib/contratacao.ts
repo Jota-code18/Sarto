@@ -1,7 +1,8 @@
 import { faltaNasFaixas, textoCondicoes } from "./condicoes";
 import { br } from "./datas";
 import { brl, mascaraDoc, mascaraTel, semAcento } from "./formato";
-import { emailsDe, pixDe, procuradorDe, telsDe } from "./contatos";
+import { faltaNasContas, textoPagamento } from "./contasPagamento";
+import { emailsDe, procuradorDe, telsDe } from "./contatos";
 import { coproprietariosDe, faltaNosDonos, faltaNosOcupantes, textoOcupantes } from "./donos";
 import { mobiliaDe, NOMES_GARANTIA, NOMES_MOBILIA, temMoveis, tipoGarantia } from "./locacao";
 import type { Checklist, ColunaQuadro, ContratacaoLocacao, Feito, Operacao, Parecer, Pessoa } from "./tipos";
@@ -185,7 +186,8 @@ export function faltaParaContrato(c: ContratacaoLocacao, check: Checklist = chec
     if (!c.inquilino.nome.trim()) f.push("Nome do inquilino");
     if (!c.proprietario.nome.trim()) f.push("Nome do proprietário");
     if (!(c.aluguel > 0)) f.push("Valor do aluguel");
-    for (const x of [...faltaNosDonos(c.coproprietarios), ...faltaNosOcupantes(c.ocupantes)]) f.push(x.charAt(0).toUpperCase() + x.slice(1));
+    for (const x of [...faltaNosDonos(c.coproprietarios), ...(op === "intermediacao" ? [] : faltaNasContas(c)), ...faltaNosOcupantes(c.ocupantes)])
+      f.push(x.charAt(0).toUpperCase() + x.slice(1));
     // escalonado: o contrato só nasce com todos os valores
     for (const x of faltaNasFaixas(c.ficha?.faixas)) f.push(x.charAt(0).toUpperCase() + x.slice(1));
   }
@@ -217,12 +219,14 @@ export function textoFicha(c: ContratacaoLocacao): string {
     `FICHA-RESUMO DA LOCAÇÃO: ${NOMES_OPERACAO[op].toUpperCase()}`,
     "",
     `Imóvel: ${c.imovel}${c.bairro ? `, ${c.bairro}` : ""}${c.codigo ? ` (código ${c.codigo})` : ""}`,
+    // renovação, aditivo e distrato: o contrato que já existe tem a dele
+    ...(abreContrato(op) ? [`Inscrição municipal: ${f.inscricaoMunicipal?.trim() || "a informar"}`] : []),
     `Finalidade: ${v(f.finalidade)}`,
     linhaPessoa("Proprietário", c.proprietario),
     // quem mora fora assina por procurador: o contrato diz "representado por"
     ...(procuradorDe(c.proprietario) ? [linhaPessoa("Procurador do proprietário (assina por ele)", procuradorDe(c.proprietario))] : []),
     ...coproprietariosDe(c).map((x) => `${linhaPessoa("Coproprietário (assina junto)", x)}${x.parte ? `, ${x.parte}% do repasse` : ""}`),
-    ...(pixDe(c.proprietario).length ? [`Pix do proprietário: ${pixDe(c.proprietario).join(", ")}`] : []),
+    ...(textoPagamento(c.proprietario) ? [`Dados para pagamento do proprietário: ${textoPagamento(c.proprietario)}`] : []),
     linhaPessoa("Inquilino", c.inquilino),
   ];
   if (op === "renovacao") linhas.push(`Novo fim: ${v(f.novoFim, br)}`, `Novo aluguel: ${v(f.novoAluguel || c.aluguel, brl)}`);
