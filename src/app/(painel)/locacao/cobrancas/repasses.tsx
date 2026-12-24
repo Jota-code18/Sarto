@@ -6,8 +6,8 @@ import { type LigacaoEmail, mandarEmails, useLigacao } from "@/componentes/ligac
 import { OutrosDoRepasse } from "@/componentes/outrosDoRepasse";
 import { Botao, Confirmar, Copiar, estiloBotao, Nota, Selo, Tabela, type Tom, Vazio } from "@/componentes/ui";
 import { br, brHora, hoje, maisDias } from "@/lib/datas";
-import { mudouDepoisDeAprovar, partesDoRepasse } from "@/lib/donos";
-import { brl, num } from "@/lib/formato";
+import { donosDe, mudouDepoisDeAprovar, partesDoRepasse } from "@/lib/donos";
+import { brl, mascaraDoc, num } from "@/lib/formato";
 import { pode, quemPode } from "@/lib/regras";
 import { acao, useSarto } from "@/lib/store";
 import type { Repasse } from "@/lib/tipos";
@@ -78,7 +78,8 @@ export function Repasses({ lista, vazio }: { lista: Repasse[]; vazio: string }) 
             const ct = k(r);
             const c = dados.cobrancas.find((x) => x.contratoId === r.contratoId && x.comp === r.comp);
             const partes = ct && r.liquido > 0 ? partesDoRepasse(r, ct) : [];
-            const semChave = r.status === "aprovado" && partes.some((p) => !p.pix);
+            const semChave = r.status === "aprovado" && partes.some((p) => !p.pix && !p.conta);
+            const docDe = (id: string) => (ct ? donosDe(ct).find((d) => d.id === id)?.doc : "");
             const email = dados.emails.filter((e) => e.repasseId === r.id).sort((a, b) => b.em.localeCompare(a.em))[0];
             const e = estado(r);
             return (
@@ -141,13 +142,14 @@ export function Repasses({ lista, vazio }: { lista: Repasse[]; vazio: string }) 
                     {r.status === "aprovado" && !suspenso(r) && (
                       <>
                         {partes
-                          .filter((p) => p.pix)
+                          .filter((p) => p.pix || p.conta)
                           .map((p) => (
-                            <Copiar key={p.id} texto={p.pix}>
-                              {partes.length > 1 ? `Copiar Pix de ${p.nome.split(" ")[0]}` : "Copiar Pix"}
+                            // sem Pix, a transferência pede também o nome e o documento
+                            <Copiar key={p.id} texto={p.pix || [p.nome, mascaraDoc(docDe(p.id) ?? ""), p.conta].filter(Boolean).join("\n")}>
+                              {`Copiar ${p.pix ? "Pix" : "conta"}${partes.length > 1 ? ` de ${p.nome.split(" ")[0]}` : ""}`}
                             </Copiar>
                           ))}
-                        {semChave && <span className="self-center text-[13px] text-cinza">Falta o Pix no contrato</span>}
+                        {semChave && <span className="self-center text-[13px] text-cinza">Falta a conta ou o Pix no contrato</span>}
                         <Botao pequeno onClick={() => setPrograma({ ids: [r.id], para: r.programado?.para ?? (r.previsto > hoje() ? r.previsto : maisDias(hoje(), 1)) })}>
                           {r.programado ? "Mudar o dia" : "Programar"}
                         </Botao>

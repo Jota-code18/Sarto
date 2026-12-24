@@ -2,6 +2,7 @@
 import { useRascunho } from "@/componentes/rascunho";
 import { CertidoesSoltas } from "@/componentes/certidoesSoltas";
 import { ChecklistDocumentos } from "@/componentes/documentos";
+import { ContasPagamento } from "@/componentes/contasPagamento";
 import { Coproprietarios, Ocupantes } from "@/componentes/partesDoContrato";
 import { AbaDossie } from "@/componentes/dossie";
 import { type AlvoConta, CelulaConta, GavetaConta } from "@/componentes/encargos";
@@ -19,7 +20,8 @@ import { FaturasDoContrato, GavetaFatura, SITUACAO_FATURA } from "@/componentes/
 import { FiltrosSalvos } from "@/componentes/filtrosSalvos";
 import { LancamentosContrato } from "@/componentes/lancamentosContrato";
 import { ConfirmarSenha } from "@/componentes/senha";
-import { pixDe, procuradorDe, telsDe } from "@/lib/contatos";
+import { procuradorDe, telsDe } from "@/lib/contatos";
+import { comContas, contasDe, faltaNasContas, textoPagamento } from "@/lib/contasPagamento";
 import {
   Abas,
   Botao,
@@ -46,7 +48,7 @@ import { montarDossie, parteDoNegocio } from "@/lib/certidoes";
 import { br, brComp, competencia, hoje, lerData, maisComp, maisMeses, prazo } from "@/lib/datas";
 import { lerCsv } from "@/lib/extrato";
 import { baixarArquivo, brl, csv, lerValor, mascaraDoc, mascaraTel, novoId, num, semAcento } from "@/lib/formato";
-import { resumoDocumentos, situacaoDocumentos } from "@/lib/documentos";
+import { faltaEscolher, resumoDocumentos, situacaoDocumentos } from "@/lib/documentos";
 import { dossieDe, tituloDoDossie } from "@/lib/dossieLocacao";
 import { emAberto, valorDaFatura } from "@/lib/fatura";
 import { aPedir, CONTAS, comPedido, encargosDoMes, modoEncargos, textoPedido } from "@/lib/encargos";
@@ -419,6 +421,8 @@ export default function Locacao() {
     jurosMes: regras.jurosPadrao,
     status: "ativo",
     checklist: {},
+    // contrato novo espera a escolha dos documentos
+    docsSelecao: {},
     saida: {},
     obs: "",
   });
@@ -460,6 +464,7 @@ export default function Locacao() {
         ),
         ...faltaNasFaixas(atual.faixas),
         ...faltaNosDonos(atual.coproprietarios),
+        ...(intermediacao(atual) ? [] : faltaNasContas(atual)),
         ...faltaNosOcupantes(atual.ocupantes),
       ]
     : [];
@@ -740,7 +745,7 @@ export default function Locacao() {
                 </td>
                 <td>
                   <button type="button" className="min-h-11 text-left text-[13px] hover:underline" title={docs.nomes.join("\n")} onClick={() => abrir(k, "documentos")}>
-                    {docs.faltam === 0 ? <Selo tom="ok">Completos</Selo> : `Faltam ${docs.faltam}`}
+                    {faltaEscolher(k) ? <Selo tom="alerta">A escolher</Selo> : docs.faltam === 0 ? <Selo tom="ok">Completos</Selo> : `Faltam ${docs.faltam}`}
                   </button>
                 </td>
               </tr>
@@ -795,7 +800,7 @@ export default function Locacao() {
                 </td>
                 <td>
                   <button type="button" className="min-h-11 text-left text-[13px] hover:underline" title={docs.nomes.join("\n")} onClick={() => abrir(k, "documentos")}>
-                    {docs.faltam === 0 ? <Selo tom="ok">Completos</Selo> : `Faltam ${docs.faltam}`}
+                    {faltaEscolher(k) ? <Selo tom="alerta">A escolher</Selo> : docs.faltam === 0 ? <Selo tom="ok">Completos</Selo> : `Faltam ${docs.faltam}`}
                     <span className="block text-[12px] text-cinza">
                       {docs.ok} de {docs.total} ok
                     </span>
@@ -845,8 +850,15 @@ export default function Locacao() {
                 title={faltam.length ? `Falta: ${faltam.join(", ")}` : undefined}
                 onClick={() =>
                   guardar(atual, () => {
-                    avisar("Contrato salvo");
-                    fechar();
+                    if (existe) {
+                      avisar("Contrato salvo");
+                      return fechar();
+                    }
+                    // contrato novo segue para a escolha dos documentos
+                    registrar("Locação", `cadastrou o contrato de ${atual.imovel}`);
+                    avisar("Contrato salvo. Agora escolha os documentos.");
+                    setAberto(atual.id);
+                    setAba("documentos");
                   })
                 }
               >
@@ -989,7 +1001,7 @@ export default function Locacao() {
                       ["Contato", telsDe(atual.proprietario).map(mascaraTel).join(", ")],
                       ...(procuradorDe(atual.proprietario) ? [["Procurador", procuradorDe(atual.proprietario)?.nome] as [string, string]] : []),
                       ...outrasPartes(atual),
-                      ["Pix", pixDe(atual.proprietario).join(", ")],
+                      ["Dados para pagamento", textoPagamento(atual.proprietario)],
                     ]}
                   />
                 </div>
@@ -1084,8 +1096,8 @@ export default function Locacao() {
               (existe ? (
                 <ChecklistDocumentos
                   partes={{ ...atual, contratoId: atual.id }}
-                  onDispensar={(docsDispensados) => {
-                    const n = { ...atual, docsDispensados };
+                  onEscolha={(e) => {
+                    const n = { ...atual, ...e };
                     setEd(n);
                     guardar(n);
                   }}
@@ -1128,6 +1140,17 @@ export default function Locacao() {
                     ...(intermediacao(atual) ? {} : { diaVencimento: <ReguaDoContrato k={atual} onMuda={(regua) => setEd({ ...atual, regua })} /> }),
                     iptuMensal: <AluguelEscalonado key={atual.id} k={atual} onMuda={(m) => setEd({ ...atual, ...m })} />,
                     "inquilino.email": <Ocupantes lista={atual.ocupantes} onMuda={(ocupantes) => setEd({ ...atual, ocupantes })} />,
+                    ...(intermediacao(atual)
+                      ? {}
+                      : {
+                          "proprietario.email": (
+                            <ContasPagamento
+                              contas={contasDe(atual.proprietario)}
+                              aviso={!!sessao && !!existe}
+                              onMuda={(contas) => setEd({ ...atual, proprietario: comContas(atual.proprietario, contas) })}
+                            />
+                          ),
+                        }),
                     "proprietario.temProcurador": (
                       <Coproprietarios
                         lista={atual.coproprietarios}
@@ -1190,7 +1213,7 @@ export default function Locacao() {
       <GavetaFatura id={fatura} onFecha={() => setFatura(null)} />
       <ConfirmarSenha
         aberta={!!espera}
-        motivo="O destino do repasse mudou: a chave Pix, quem recebe ou a parte de cada um. Confira com o proprietário por telefone antes de salvar."
+        motivo="O destino do repasse mudou: a conta, a chave Pix, quem recebe ou a parte de cada um. Confira com o proprietário por telefone antes de salvar."
         onNao={() => setEspera(null)}
         onSim={() => {
           espera?.();

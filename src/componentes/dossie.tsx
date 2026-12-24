@@ -1,6 +1,7 @@
 "use client";
 import { ExternalLink, FileUp, Pencil, Plus, Printer, Trash2 } from "lucide-react";
 import { useState } from "react";
+import { GrupoDeEscolha } from "./escolhas";
 import { usePosso } from "./ficha";
 import { Formulario, type GrupoDef } from "./formulario";
 import { Botao, Confirmar, Copiar, cx, estiloBotao, Fita, Gaveta, Nota, Selo, type Tom } from "./ui";
@@ -10,10 +11,13 @@ import {
   comLeitura,
   conferirLeitura,
   diasValidade,
+  escolherCertidoes,
+  foraDoDossie,
   type Leitura,
   lerCertidao,
   NOME_RESULTADO,
   nomeCertidao,
+  opcoesDaParte,
   resumoDossie,
   type SituacaoCert,
   situacaoCert,
@@ -356,6 +360,38 @@ const PAPEIS_DA_ORIGEM: Record<Dossie["origem"], string[]> = {
   avulso: ["Vendedor", "Comprador", "Proprietário", "Inquilino", "Imóvel"],
 };
 
+/** Quais certidões este dossiê precisa, parte por parte. Cada marca vai direto para o dossiê. */
+function EscolherCertidoes({ ds, onConcluir }: { ds: Dossie; onConcluir: () => void }) {
+  const { salvar } = acao();
+  const aEmitir = resumoDossie(ds.certidoes).pendentes;
+  return (
+    <div className="space-y-6">
+      <div>
+        <h3 className="text-[16px] font-semibold">Quais certidões este dossiê precisa?</h3>
+        <p className="mt-1 text-[13px] text-cinza">Já vêm marcadas as de uso comum. Desmarque o que não vai pedir. O que ficar de fora aparece no dossiê para quem dá o parecer.</p>
+      </div>
+      {ds.partes.map((p) => (
+        <GrupoDeEscolha
+          key={p.id}
+          titulo={p.papel}
+          sub={p.nome || "Sem nome"}
+          opcoes={opcoesDaParte(ds, p).map((o) => ({
+            id: o.tipo,
+            nome: o.nome,
+            detalhe: o.orgao,
+            marcada: o.marcada,
+            ...(o.travada ? { travada: "Já solicitada ou com arquivo" } : {}),
+          }))}
+          onMuda={(tipos, sim) => salvar("dossies", escolherCertidoes(ds, p, tipos, sim, novoId))}
+        />
+      ))}
+      <Botao tom="cheio" disabled={!ds.certidoes.length} title={!ds.certidoes.length ? "Marque ao menos uma certidão" : undefined} onClick={onConcluir}>
+        Concluir: {aEmitir} a emitir
+      </Botao>
+    </div>
+  );
+}
+
 /**
  * O dossiê de certidões de um negócio: partes, certidões, PDF e parecer. Fica dentro do card do
  * funil e do contrato; a tela Certidões do jurídico mostra o mesmo dossiê só para consulta.
@@ -368,6 +404,8 @@ function PainelDossie({ ds, leitura, onExcluido }: { ds: Dossie; leitura?: boole
   const [pt, setPt] = useState<Parte | null>(null);
   const [apaga, setApaga] = useState(false);
   const [parecer, setParecer] = useState(ds.parecer);
+  const [mudando, setMudando] = useState(false);
+  const porEscolher = !!ds.selecao && !ds.selecao.feita;
   const r = resumoDossie(ds.certidoes);
   const c = leitura ? undefined : ds.certidoes.find((x) => x.id === ce);
   const pronto = r.pendentes === 0 && r.vencidas === 0 && r.semConferencia === 0;
@@ -427,7 +465,9 @@ function PainelDossie({ ds, leitura, onExcluido }: { ds: Dossie; leitura?: boole
           .map((tipo): Certidao => ({ id: novoId(), parteId: pt.id, tipo, status: "pendente" })),
       ];
     }
-    salvar("dossies", { ...ds, partes, certidoes });
+    // parte nova, ou de outro tipo: a equipe escolhe o que pedir dela
+    const mudou = certidoes !== ds.certidoes;
+    salvar("dossies", { ...ds, partes, certidoes, ...(mudou ? { selecao: {} } : {}) });
     setPt(null);
   };
 
@@ -463,10 +503,34 @@ function PainelDossie({ ds, leitura, onExcluido }: { ds: Dossie; leitura?: boole
     );
   };
 
+  if (!leitura && (porEscolher || mudando))
+    return (
+      <EscolherCertidoes
+        ds={ds}
+        onConcluir={() => {
+          salvar("dossies", { ...ds, selecao: { feita: feito() } });
+          setMudando(false);
+        }}
+      />
+    );
   return (
     <>
       <div className="space-y-7">
-        <Fita parte={r.prontas} total={r.total} rotulo="Certidões em dia" />
+        <div>
+          <Fita parte={r.prontas} total={r.total} rotulo="Certidões em dia" />
+          <div className="mt-2 flex flex-wrap items-center gap-x-3">
+            {!leitura && ds.partes.length > 0 && (
+              <Botao pequeno onClick={() => setMudando(true)}>
+                {ds.selecao ? "Mudar a seleção" : "Escolher certidões"}
+              </Botao>
+            )}
+            {ds.selecao && (
+              <span className="text-[12px] text-cinza">
+                {ds.selecao.feita ? `Escolhidas por ${ds.selecao.feita.por}, ${brHora(ds.selecao.feita.em)}` : "A escolha das certidões ainda não foi concluída."}
+              </span>
+            )}
+          </div>
+        </div>
         {!leitura && semData.length > 0 && (
           <Nota>
             {semData.length === 1 ? "1 certidão está guardada" : `${semData.length} certidões estão guardadas`} sem data de emissão nem resultado.{" "}
@@ -532,6 +596,7 @@ function PainelDossie({ ds, leitura, onExcluido }: { ds: Dossie; leitura?: boole
                   </li>
                 ))}
             </ul>
+            {foraDoDossie(ds, p).length > 0 && <p className="mt-1.5 text-[12px] text-cinza">Fora deste dossiê: {foraDoDossie(ds, p).join(", ")}.</p>}
             {!leitura && (
               <select className="campo mt-2 max-w-72 text-[13px]" aria-label={`Pedir outra certidão de ${p.nome || p.papel}`} value="" onChange={(e) => pedir(p, e.target.value)}>
                 <option value="">Pedir outra certidão</option>
@@ -683,7 +748,7 @@ export function AbaDossie({ ds, podeAbrir, aviso, onAbrir, onLigar }: { ds?: Dos
   if (ds) return <PainelDossie ds={ds} />;
   return (
     <div className="space-y-4">
-      <p className="text-[14px]">Nenhum dossiê de certidões aberto. Ele nasce com as partes do negócio e as certidões a emitir de cada uma.</p>
+      <p className="text-[14px]">Nenhum dossiê de certidões aberto. Ele nasce com as partes do negócio, e você escolhe quais certidões cada uma precisa.</p>
       <Botao tom="cheio" disabled={!podeAbrir} title={!podeAbrir ? aviso : undefined} onClick={onAbrir}>
         <Plus size={16} /> Abrir dossiê
       </Botao>

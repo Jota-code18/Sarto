@@ -24,7 +24,16 @@ describe("a busca das telas", () => {
 
 describe("a busca geral", () => {
   const dados = {
-    contratos: [{ id: "k1", codigo: "L-10", imovel: "Casa Jundiaí", inquilino: { nome: "Maria Souza", doc: "11122233344" }, proprietario: { nome: "José" } }],
+    contratos: [
+      {
+        id: "k1",
+        codigo: "L-10",
+        imovel: "Casa Jundiaí",
+        codigos: { iptu: "000.111.0222" },
+        inquilino: { nome: "Maria Souza", doc: "11122233344" },
+        proprietario: { nome: "José" },
+      },
+    ],
     leads: [{ id: "l1", nome: "Maria Lima", tel: "62988887777" }],
     pessoas: [],
     contasPagar: [{ id: "c1", fornecedor: "Saneago", descricao: "Água" }],
@@ -39,6 +48,8 @@ describe("a busca geral", () => {
     ]);
     expect(r[0].achados[0]).toMatchObject({ id: "k1", titulo: "Casa Jundiaí" });
     expect(buscarTudo(dados, "111.222.333-44", tudo)[0].achados[0].id).toBe("k1");
+    // pela inscrição municipal
+    expect(buscarTudo(dados, "000.111.0222", tudo).map((s) => s.achados[0].id)).toEqual(["k1"]);
   });
   it("não mostra o que a pessoa não pode abrir", () => {
     expect(buscarTudo(dados, "agua", tudo).map((s) => s.href)).toEqual(["/financeiro"]);

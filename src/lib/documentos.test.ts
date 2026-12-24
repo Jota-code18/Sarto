@@ -2,7 +2,21 @@ import { brl } from "./formato";
 import { describe, expect, it } from "vitest";
 import { checklistDoCard, encerraContrato, etapasDa, faltaParaContrato, NOMES_OPERACAO, textoFicha } from "./contratacao";
 import { maisDiasUteis } from "./datas";
-import { chavesDe, documentosExigidos, levarParaContrato, novoDocumento, type Partes, resumoDocumentos, situacaoDocumentos } from "./documentos";
+import {
+  chavesDe,
+  concluirEscolha,
+  documentosExigidos,
+  escolherDocs,
+  faltaEscolher,
+  incluirExtra,
+  levarParaContrato,
+  novoDocumento,
+  paraPedir,
+  type Partes,
+  resumoDocumentos,
+  situacaoDocumentos,
+  tirarExtra,
+} from "./documentos";
 import { alertasContrato, calcularRepasse, caucaoADevolver, fimAdministracao, gerarCobrancas, multaRescisoria, renovar, taxaAdm, tipoGarantia } from "./locacao";
 import { REGRAS } from "./regras";
 import type { Cobranca, ContratacaoLocacao, Contrato, Documento, Repasse } from "./tipos";
@@ -233,6 +247,74 @@ describe("documentos no painel", () => {
     expect(r.ok).toBe(2);
     expect(r.faltam).toBe(r.total - 2);
     expect(r.nomes).toContain("Comprovante de residência atualizado");
+  });
+
+  it("a escolha tira e põe documentos: o que saiu não conta, o se aplicável pedido passa a contar", () => {
+    const k = contrato({ docsSelecao: {} });
+    const antes = documentosExigidos(partes(k));
+    const item = (id: string) => antes.find((i) => i.id === id) as (typeof antes)[number];
+    const total = resumoDocumentos(situacaoDocumentos(partes(k), [])).total;
+    let e = escolherDocs(k, [item("imovel:iptu"), item("inquilino:imposto_renda")], false, f);
+    e = escolherDocs(e, [item("inquilino:estado_civil")], true, f);
+    const s = situacaoDocumentos({ ...partes(k), ...e }, []);
+    const estado = (id: string) => s.find((x) => x.item.id === id)?.estado;
+    expect([estado("imovel:iptu"), estado("inquilino:imposto_renda"), estado("inquilino:estado_civil")]).toEqual(["dispensado", "dispensado", "falta"]);
+    expect(resumoDocumentos(s).total).toBe(total - 1);
+    expect(e.docsDispensados?.["imovel:iptu"]).toEqual(f);
+    // voltar atrás devolve cada um ao lugar
+    e = escolherDocs(e, [item("imovel:iptu")], true, f);
+    e = escolherDocs(e, [item("inquilino:estado_civil")], false, f);
+    const v = situacaoDocumentos({ ...partes(k), ...e }, []);
+    expect(v.find((x) => x.item.id === "imovel:iptu")?.estado).toBe("falta");
+    expect(v.find((x) => x.item.id === "inquilino:estado_civil")?.estado).toBe("dispensado");
+    // o contrato recebido não muda: a escolha é um valor novo
+    expect(k.docsDispensados).toBeUndefined();
+  });
+
+  it("só o contrato novo espera a escolha; o que já estava no painel segue com a lista inteira", () => {
+    expect(faltaEscolher(contrato())).toBe(false);
+    expect(faltaEscolher(contrato({ docsSelecao: {} }))).toBe(true);
+    // dispensar um item, ou voltar atrás, não põe o contrato antigo na fila da escolha
+    const antigo = escolherDocs(contrato(), [{ id: "imovel:iptu" }], false, f);
+    expect(faltaEscolher(antigo)).toBe(false);
+    expect(faltaEscolher(escolherDocs(antigo, [{ id: "imovel:iptu" }], true, f))).toBe(false);
+    const e = concluirEscolha(escolherDocs(contrato({ docsSelecao: {} }), [{ id: "imovel:iptu" }], false, f), f);
+    expect(faltaEscolher(e)).toBe(false);
+    expect(e.docsSelecao?.feita).toEqual(f);
+    expect(e.docsDispensados?.["imovel:iptu"]).toEqual(f);
+    // o documento que já chegou continua ok mesmo fora da escolha
+    const iptu = novoDocumento({ tipo: "iptu", nome: "IPTU", dono: "imovel" }, partes(contrato()), doc({}).arquivo, "d9");
+    expect(situacaoDocumentos({ ...partes(contrato()), ...e }, [iptu]).find((x) => x.item.id === "imovel:iptu")?.estado).toBe("ok");
+  });
+
+  it("documento só deste contrato entra na lista, recebe o arquivo e sai sem apagar nada", () => {
+    const e = incluirExtra(contrato({ docsSelecao: {} }), { id: "x1", nome: "Pacto antenupcial", dono: "inquilino" });
+    const p = { ...partes(contrato()), ...e };
+    const achado = situacaoDocumentos(p, []).find((x) => x.item.nome === "Pacto antenupcial");
+    expect(achado).toMatchObject({ estado: "falta", item: { id: "inquilino:extra:x1", dono: "inquilino" } });
+    const arquivo = novoDocumento({ tipo: achado?.item.tipo ?? "", nome: "Pacto antenupcial", dono: "inquilino" }, p, doc({}).arquivo, "d5");
+    expect(situacaoDocumentos(p, [arquivo]).find((x) => x.item.id === "inquilino:extra:x1")?.estado).toBe("ok");
+    const sem = tirarExtra(e, "x1");
+    expect(documentosExigidos({ ...p, ...sem }).some((i) => i.id === "inquilino:extra:x1")).toBe(false);
+  });
+
+  it("o pedido ao cliente leva só o que foi escolhido, falta e é ele quem entrega", () => {
+    const k = contrato({ garantiaTipo: "fiador", fiador: { nome: "Fiadora Teste", doc: "", tel: "", email: "" }, docsSelecao: {} });
+    const tira = documentosExigidos(partes(k)).filter((i) => i.id === "inquilino:imposto_renda" || i.id === "imovel:matricula");
+    const p = { ...partes(k), ...escolherDocs(k, tira, false, f) };
+    const rg = novoDocumento({ tipo: "identidade", nome: "RG", dono: "inquilino" }, p, doc({}).arquivo, "d1");
+    const inq = paraPedir("inquilino", p, [rg]);
+    expect(inq.itens).toContain("Comprovante de residência atualizado");
+    expect(inq.itens).toContain("Do fiador: Matrícula de um imóvel quitado do fiador");
+    expect(inq.itens).not.toContain("Documento com foto (CNH, ou RG e CPF)");
+    expect(inq.itens.some((i) => /imposto de renda/.test(i))).toBe(false);
+    expect(inq.imovel).toEqual([]);
+    const dono = paraPedir("proprietario", p, [rg]);
+    expect(dono.imovel).toEqual(["IPTU", "Comprovante de endereço do imóvel", "Talão de água", "Talão de energia"]);
+    expect(dono.itens).toContain("Documento com foto (CNH, ou RG e CPF)");
+    // na caução, o comprovante é do inquilino, não de um fiador
+    expect(paraPedir("inquilino", partes(contrato({ garantiaTipo: "caucao" })), []).itens).toContain("Comprovante do depósito da caução");
+    expect(paraPedir("inquilino", partes(contrato({ garantiaTipo: "seguro_fianca" })), []).itens.some((i) => /pólice/.test(i))).toBe(false);
   });
 
   it("anexo antigo do checklist do contrato conta como documento", () => {

@@ -2,15 +2,16 @@
 import { useRascunho } from "@/componentes/rascunho";
 import { Download, Forward, Plus, Trash2 } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { EnvioClickSign } from "@/componentes/assinatura";
 import { AbaDossie } from "@/componentes/dossie";
 import { AluguelEscalonado, CondicoesEspeciais } from "@/componentes/condicoes";
 import { FimDoContrato, Pareceres, PastaDrive } from "@/componentes/contrato";
 import { CertidoesSoltas } from "@/componentes/certidoesSoltas";
 import { ChecklistDocumentos } from "@/componentes/documentos";
+import { ContasPagamento } from "@/componentes/contasPagamento";
 import { Coproprietarios, Ocupantes } from "@/componentes/partesDoContrato";
-import { CAMPO_TEM_PROCURADOR, CAMPOS_PESSOA, campoPix, camposMobilia, Formulario, GRUPO_PROCURADOR, type GrupoDef, PRAZOS_ADM } from "@/componentes/formulario";
+import { CAMPO_TEM_PROCURADOR, CAMPOS_PESSOA, camposMobilia, Formulario, GRUPO_PROCURADOR, type GrupoDef, PRAZOS_ADM } from "@/componentes/formulario";
 import { Kanban, SeletorColuna, useColunas } from "@/componentes/quadro";
 import { useBusca } from "@/componentes/busca";
 import { Abas, autoCertidoes, Botao, Busca, Cabecalho, Confirmar, Copiar, Fita, Gaveta, type ItemAuto, Itens, Nota, Selo, Vazio } from "@/componentes/ui";
@@ -18,6 +19,7 @@ import { useParam } from "@/componentes/uso";
 import { aluguelNoFim, aluguelVigente, type Condicoes, condicoesDe } from "@/lib/condicoes";
 import { comAssinaturas } from "@/lib/assinaturas";
 import { cobrarCertidoes, comCertidoes, montarDossie, parteDoNegocio } from "@/lib/certidoes";
+import { CODIGO } from "@/lib/encargos";
 import {
   atraso,
   COLUNA_ASSINATURA,
@@ -42,7 +44,7 @@ import { baixarArquivo, brl, novoId } from "@/lib/formato";
 import { docxDeTexto } from "@/lib/docx";
 import { agora, br, brHora, hoje, maisMeses } from "@/lib/datas";
 import { dossieDe } from "@/lib/dossieLocacao";
-import { levarParaContrato, type Partes, resumoDocumentos, situacaoDocumentos } from "@/lib/documentos";
+import { faltaEscolher, levarParaContrato, paraPedir, type Partes, resumoDocumentos, situacaoDocumentos } from "@/lib/documentos";
 import { mobiliaDe, NOMES_GARANTIA, renovar } from "@/lib/locacao";
 import { colunaDoCard } from "@/lib/quadro";
 import { quemPode } from "@/lib/regras";
@@ -50,6 +52,7 @@ import { acao, useSarto } from "@/lib/store";
 import type { ContratacaoLocacao, Feito, Operacao } from "@/lib/tipos";
 import { completarComJetimob, type ImovelJetimob, imovelPorCodigo } from "@/lib/jetimob";
 import { bate, daPessoa, dosOutros } from "@/lib/busca";
+import { comContas, contasDe } from "@/lib/contasPagamento";
 import { faltaNosDonos } from "@/lib/donos";
 
 const GARANTIAS = Object.entries(NOMES_GARANTIA).map(([id, nome]) => ({ id, nome }));
@@ -62,6 +65,7 @@ const GRUPOS: GrupoDef[] = [
       { k: "imovel", nome: "Imóvel", col: 4, obrigatorio: true },
       { k: "codigo", nome: "Código no JetImob", col: 2 },
       { k: "bairro", nome: "Bairro", col: 2 },
+      { k: "ficha.inscricaoMunicipal", nome: CODIGO.iptu.nome, col: 2, se: nova, dica: `Fica ${CODIGO.iptu.onde}` },
       { k: "aluguel", nome: "Aluguel", tipo: "dinheiro", col: 2, obrigatorio: true },
     ],
   },
@@ -69,7 +73,7 @@ const GRUPOS: GrupoDef[] = [
   {
     grupo: "Proprietário",
     descricao: "Dono do imóvel, que recebe o aluguel. Se mora fora ou outra pessoa assina por ele, marque o procurador.",
-    campos: [...CAMPOS_PESSOA("proprietario"), campoPix((v) => v.operacao !== "intermediacao"), CAMPO_TEM_PROCURADOR],
+    campos: [...CAMPOS_PESSOA("proprietario"), CAMPO_TEM_PROCURADOR],
   },
   GRUPO_PROCURADOR,
 ];
@@ -256,7 +260,9 @@ export default function FunilContrato() {
   };
   const [apaga, setApaga] = useState(false);
   const [q, setQ] = useBusca("/locacao/contratacao");
-  const vistos = cards.filter((c) => bate(q, c.imovel, c.codigo, c.bairro, c.garantia, c.obs, ...daPessoa(c.proprietario), ...daPessoa(c.inquilino), ...dosOutros(c)));
+  const vistos = cards.filter((c) =>
+    bate(q, c.imovel, c.codigo, c.bairro, c.garantia, c.obs, c.ficha?.inscricaoMunicipal, ...daPessoa(c.proprietario), ...daPessoa(c.inquilino), ...dosOutros(c)),
+  );
   const existe = !!ed && dados.contratacoes.some((c) => c.id === ed.id);
   const nomeColuna = (id: string) => colunas.find((c) => c.id === colunaDoCard(colunas, id))?.nome ?? "";
 
@@ -279,8 +285,19 @@ export default function FunilContrato() {
         // intermediação: sem contrato de administração, procuração nem Pix do repasse
         ...(ed.operacao === "intermediacao" ? { modalidade: "intermediacao" as const } : {}),
         docsDispensados: ed.docsDispensados,
+        docsSelecao: ed.docsSelecao,
       }
     : null;
+  // com a escolha feita, o pedido ao cliente leva só o que ela diz e ainda falta
+  const pedidos =
+    partes && ed?.docsSelecao?.feita
+      ? { inquilino: paraPedir("inquilino", partes, dados.documentos), proprietario: paraPedir("proprietario", partes, dados.documentos) }
+      : undefined;
+  const secaoDocs = useRef<HTMLElement>(null);
+  const irAosDocs = () => {
+    secaoDocs.current?.focus({ preventScroll: true });
+    secaoDocs.current?.scrollIntoView({ block: "start" });
+  };
   // documentos das partes e do imóvel completos no painel: a etapa do Drive se marca sozinha
   const docsAntes = partes ? situacaoDocumentos(partes, dados.documentos).filter((x) => ANTES_DA_ASSINATURA.has(x.item.dono)) : [];
   const docsOk: Feito | undefined =
@@ -396,7 +413,7 @@ export default function FunilContrato() {
       imovel: ed.imovel,
       endereco: ed.imovel,
       bairro: ed.bairro,
-      proprietario: { ...ed.proprietario, pix: ed.proprietario.pix ?? "" },
+      proprietario: ed.proprietario,
       ...(ed.coproprietarios?.length ? { coproprietarios: ed.coproprietarios } : {}),
       inquilino: ed.inquilino,
       ...(ed.ocupantes?.length ? { ocupantes: ed.ocupantes } : {}),
@@ -436,7 +453,9 @@ export default function FunilContrato() {
       // DIMOB: entra a locação que a Sarto administra, salvo se a ficha disse que não
       dimob: op !== "intermediacao" && !fx.semDimob,
       ...(fx.cep ? { cep: fx.cep } : {}),
+      ...(fx.inscricaoMunicipal?.trim() ? { codigos: { iptu: fx.inscricaoMunicipal.trim() } } : {}),
       docsDispensados: ed.docsDispensados,
+      ...(ed.docsSelecao ? { docsSelecao: ed.docsSelecao } : {}),
       status: "ativo",
       checklist: checklistDoContrato(ed, quem, check),
       saida: {},
@@ -496,7 +515,8 @@ export default function FunilContrato() {
           tom="cheio"
           onClick={() => {
             setAba("proposta");
-            setEd(novo(colunas[0]?.id ?? ""));
+            // só o card novo espera a escolha dos documentos
+            setEd({ ...novo(colunas[0]?.id ?? ""), docsSelecao: {} });
           }}
         >
           <Plus size={16} /> Nova proposta
@@ -536,6 +556,7 @@ export default function FunilContrato() {
               <span className="mt-1.5 flex flex-wrap gap-1">
                 {c.operacao && c.operacao !== "nova" && <Selo>{NOMES_OPERACAO[c.operacao]}</Selo>}
                 {c.ficha?.enviada && <Selo>Ficha no jurídico</Selo>}
+                {abreContrato(c.operacao) && faltaEscolher(c) && <Selo tom="alerta">Documentos a escolher</Selo>}
                 {h !== null && <Selo tom="erro">Passou {regras.prazoAnaliseHoras}h</Selo>}
                 {p && !p.aceita && <Selo tom="erro">Recusada pelo jurídico</Selo>}
                 {p?.aceita && <Selo tom="ok">Docs aceitas</Selo>}
@@ -679,10 +700,27 @@ export default function FunilContrato() {
                   <h3 className="text-[13px] font-semibold uppercase tracking-wide">{e.nome}</h3>
                   {e.id === "documentacao" && (
                     <span className="flex flex-wrap gap-2">
-                      <Copiar texto={pedidoDeDocumentos("inquilino", ed.inquilino.nome, ed.imovel, ed.ficha?.garantiaTipo ? NOMES_GARANTIA[ed.ficha.garantiaTipo] : ed.garantia)}>
-                        Copiar pedido ao inquilino
-                      </Copiar>
-                      <Copiar texto={pedidoDeDocumentos("proprietario", ed.proprietario.nome, ed.imovel)}>Copiar pedido ao proprietário</Copiar>
+                      {abreContrato(op) && faltaEscolher(ed) ? (
+                        // sem a escolha, o pedido sairia com a lista inteira
+                        <Botao pequeno tom="cheio" disabled={!existe} title={!existe ? "Salve o card antes" : undefined} onClick={irAosDocs}>
+                          Escolher documentos
+                        </Botao>
+                      ) : (
+                        <>
+                          <Copiar
+                            texto={pedidoDeDocumentos(
+                              "inquilino",
+                              ed.inquilino.nome,
+                              ed.imovel,
+                              ed.ficha?.garantiaTipo ? NOMES_GARANTIA[ed.ficha.garantiaTipo] : ed.garantia,
+                              pedidos?.inquilino,
+                            )}
+                          >
+                            Copiar pedido ao inquilino
+                          </Copiar>
+                          <Copiar texto={pedidoDeDocumentos("proprietario", ed.proprietario.nome, ed.imovel, "", pedidos?.proprietario)}>Copiar pedido ao proprietário</Copiar>
+                        </>
+                      )}
                       <Botao pequeno disabled={!existe} title={!existe ? "Salve o card antes" : undefined} onClick={() => setAba("dossie")}>
                         Consultas e certidões
                       </Botao>
@@ -708,8 +746,15 @@ export default function FunilContrato() {
               valor={ed}
               onMuda={setEd}
               dicas
-              depois={
-                abreContrato(op)
+              depois={{
+                ...(op === "intermediacao"
+                  ? {}
+                  : {
+                      "proprietario.email": (
+                        <ContasPagamento contas={contasDe(ed.proprietario)} onMuda={(contas) => setEd({ ...ed, proprietario: comContas(ed.proprietario, contas) })} />
+                      ),
+                    }),
+                ...(abreContrato(op)
                   ? {
                       aluguel: <AluguelEscalonado key={ed.id} k={condicoesDoCard(ed)} onMuda={mudarCondicoes} />,
                       "inquilino.email": <Ocupantes lista={ed.ocupantes} onMuda={(ocupantes) => setEd({ ...ed, ocupantes })} />,
@@ -722,8 +767,8 @@ export default function FunilContrato() {
                         />
                       ),
                     }
-                  : undefined
-              }
+                  : {}),
+              }}
             />
             <section className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -747,13 +792,9 @@ export default function FunilContrato() {
               </div>
             </section>
             {partes && abreContrato(op) && (
-              <section>
+              <section ref={secaoDocs} tabIndex={-1} className="scroll-mt-6 outline-none" aria-label="Documentos">
                 <h3 className="mb-2 text-[13px] font-semibold uppercase tracking-wide">Documentos</h3>
-                {existe ? (
-                  <ChecklistDocumentos partes={partes} onDispensar={(docsDispensados) => gravar({ ...ed, docsDispensados })} />
-                ) : (
-                  <Nota>Salve o card para anexar os documentos.</Nota>
-                )}
+                {existe ? <ChecklistDocumentos partes={partes} onEscolha={(e) => gravar({ ...ed, ...e })} /> : <Nota>Salve o card para anexar os documentos.</Nota>}
               </section>
             )}
             {!abreContrato(op) && alvo && (

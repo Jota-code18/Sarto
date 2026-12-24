@@ -1,14 +1,28 @@
 "use client";
 import { useState } from "react";
-import { GRUPOS_DOC, type Dono, novoDocumento, type Partes, resumoDocumentos, type SituacaoDoc, situacaoDocumentos } from "@/lib/documentos";
+import {
+  concluirEscolha,
+  type Dono,
+  type EscolhaDocs,
+  escolherDocs,
+  faltaEscolher,
+  GRUPOS_DOC,
+  novoDocumento,
+  type Partes,
+  resumoDocumentos,
+  type SituacaoDoc,
+  situacaoDocumentos,
+} from "@/lib/documentos";
 import { arquivosDe } from "@/lib/anexos";
+import { brHora } from "@/lib/datas";
 import { certidaoPeloNome, dossieQueRecebe, guardarCertidao, quemTemCertidao } from "@/lib/dossieLocacao";
 import { novoId } from "@/lib/formato";
 import { acao, useSarto } from "@/lib/store";
-import type { Checklist, Documento } from "@/lib/tipos";
+import type { Documento } from "@/lib/tipos";
 import { CertidoesSoltas } from "./certidoesSoltas";
+import { EscolherDocumentos } from "./escolherDocumentos";
 import { usePosso } from "./ficha";
-import { Anexar, Fita, Selo } from "./ui";
+import { Anexar, Botao, Fita, Selo } from "./ui";
 
 const SELO: Record<SituacaoDoc["estado"], [string, "ok" | "alerta" | "erro" | "neutro"]> = {
   ok: ["Ok", "ok"],
@@ -37,15 +51,15 @@ const comObs = (tipo: string) => /vistoria/.test(tipo);
 
 /**
  * Checklist de documentos de um contrato ou card do funil: o que está ok e o que falta, por parte.
- * Anexar aqui guarda o arquivo no painel, ligado à pessoa, ao imóvel e ao contrato.
+ * Anexar aqui guarda o arquivo no painel, ligado à pessoa, ao imóvel e ao contrato. No contrato
+ * novo, antes da lista vem a escolha do que ele precisa.
  */
-export function ChecklistDocumentos({ partes, onDispensar }: { partes: Partes; onDispensar?: (d: Checklist) => void }) {
+export function ChecklistDocumentos({ partes, onEscolha }: { partes: Partes; onEscolha: (e: EscolhaDocs) => void }) {
   const { dados } = useSarto();
   const { salvar, feito, avisar } = acao();
   const gravaDossie = usePosso("dossies", true);
   const s = situacaoDocumentos(partes, dados.documentos);
   const r = resumoDocumentos(s);
-  const grupos = (Object.keys(GRUPOS_DOC) as Dono[]).filter((g) => s.some((x) => x.item.dono === g));
   const ligados = dados.documentos.filter((d) => (partes.contratoId && d.contratoId === partes.contratoId) || (partes.contratacaoId && d.contratacaoId === partes.contratacaoId));
   const usados = new Set(s.flatMap((x) => (x.doc ? [x.doc.id] : [])));
   const outros = ligados.filter((d) => !usados.has(d.id));
@@ -56,13 +70,42 @@ export function ChecklistDocumentos({ partes, onDispensar }: { partes: Partes; o
   const de = quem[deQuem] ?? quem[0];
   const ehCertidao = gravaDossie && !!de && !!certidaoPeloNome(nomeOutro, de.papel === "Imóvel" ? "IMOVEL" : "PF");
 
-  const dispensar = (id: string, sim: boolean) => {
-    if (!onDispensar) return;
-    const n = { ...partes.docsDispensados };
-    if (sim) n[id] = feito();
-    else delete n[id];
-    onDispensar(n);
+  const [mudando, setMudando] = useState(false);
+  const porEscolher = faltaEscolher(partes);
+  const feita = partes.docsSelecao?.feita;
+  // com a escolha feita, o que ficou de fora sai do meio da lista
+  const fora = feita ? s.filter((x) => x.estado === "dispensado" || x.estado === "opcional") : [];
+  const lista = s.filter((x) => !fora.includes(x));
+  const grupos = (Object.keys(GRUPOS_DOC) as Dono[]).filter((g) => lista.some((x) => x.item.dono === g));
+  const pedir = (x: SituacaoDoc, sim: boolean) => {
+    const antes: EscolhaDocs = { docsDispensados: partes.docsDispensados, docsSelecao: partes.docsSelecao };
+    // sem a escolha feita, voltar a pedir devolve o "se aplicável" ao que era, sem cobrar
+    onEscolha(escolherDocs(partes, [feita ? x.item : { id: x.item.id }], sim, feito()));
+    // com a escolha feita o item muda de lugar: diz para onde foi
+    if (feita && !sim) avisar(`${x.item.nome}: fora da seleção`, "ok", () => onEscolha(antes));
   };
+
+  if (porEscolher || mudando)
+    return (
+      <div className="space-y-6">
+        <div>
+          <h3 className="text-[16px] font-semibold">Quais documentos este contrato precisa?</h3>
+          <p className="mt-1 text-[13px] text-cinza">
+            A lista já vem marcada pelo caso: garantia, mobília e pessoa física ou empresa. Desmarque o que não vai pedir. Dá para mudar depois.
+          </p>
+        </div>
+        <EscolherDocumentos partes={partes} onMuda={onEscolha} />
+        <Botao
+          tom="cheio"
+          onClick={() => {
+            onEscolha(concluirEscolha(partes, feito()));
+            setMudando(false);
+          }}
+        >
+          Concluir: {resumoDocumentos(s.filter((x) => !x.item.dado)).faltam} a obter
+        </Botao>
+      </div>
+    );
 
   return (
     <div className="space-y-6">
@@ -71,27 +114,31 @@ export function ChecklistDocumentos({ partes, onDispensar }: { partes: Partes; o
           {r.faltam === 0 ? "Documentação completa." : `${r.ok} de ${r.total} documentos ok. ${r.faltam === 1 ? "Falta 1." : `Faltam ${r.faltam}.`}`}
         </p>
         <Fita parte={r.ok} total={r.total} rotulo="Documentos" />
+        <div className="mt-2 flex flex-wrap items-center gap-x-3">
+          <Botao pequeno onClick={() => setMudando(true)}>
+            {feita ? "Mudar a seleção" : "Escolher documentos"}
+          </Botao>
+          <span className="text-[12px] text-cinza">
+            {feita ? `Escolhidos por ${feita.por}, ${brHora(feita.em)}` : "Este contrato é de antes da seleção: pede a lista inteira."}
+          </span>
+        </div>
       </div>
       {grupos.map((g) => (
         <section key={g}>
           <h3 className="mb-1 text-[13px] font-semibold uppercase tracking-wide">{GRUPOS_DOC[g]}</h3>
           <ul className="divide-y divide-linha">
-            {s
+            {lista
               .filter((x) => x.item.dono === g)
               .map((x) => {
                 const [texto, tom] = SELO[x.estado];
-                const dispensavel = !x.item.dado && onDispensar && (x.estado === "falta" || x.estado === "opcional" || x.estado === "dispensado");
+                const dispensavel = !x.item.dado && (x.estado === "falta" || x.estado === "opcional" || x.estado === "dispensado");
                 return (
                   <li key={x.item.id} className="py-2">
                     <div className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1">
                       <Selo tom={tom}>{texto}</Selo>
                       <span className={x.estado === "dispensado" ? "flex-1 text-cinza line-through" : "flex-1"}>{x.item.nome}</span>
                       {dispensavel && (
-                        <button
-                          type="button"
-                          className="min-h-11 text-[12px] text-cinza underline underline-offset-4"
-                          onClick={() => dispensar(x.item.id, x.estado !== "dispensado")}
-                        >
+                        <button type="button" className="min-h-11 text-[12px] text-cinza underline underline-offset-4" onClick={() => pedir(x, x.estado === "dispensado")}>
                           {x.estado === "dispensado" ? "Voltar a pedir" : "Não se aplica"}
                         </button>
                       )}
@@ -115,6 +162,30 @@ export function ChecklistDocumentos({ partes, onDispensar }: { partes: Partes; o
           </ul>
         </section>
       ))}
+      {fora.length > 0 && (
+        <details>
+          <summary className="flex min-h-11 cursor-pointer items-center text-[13px] underline underline-offset-4">
+            {fora.length === 1 ? "1 documento fora da seleção" : `${fora.length} documentos fora da seleção`}
+          </summary>
+          <ul className="divide-y divide-linha">
+            {fora.map((x) => (
+              <li key={x.item.id} className="flex min-h-11 items-center gap-3">
+                <span className="min-w-0 flex-1 text-cinza">
+                  {x.item.nome} ({GRUPOS_DOC[x.item.dono]})
+                </span>
+                <button
+                  type="button"
+                  aria-label={`Pedir ${x.item.nome} (${GRUPOS_DOC[x.item.dono]})`}
+                  className="min-h-11 text-[12px] underline underline-offset-4"
+                  onClick={() => pedir(x, true)}
+                >
+                  Pedir
+                </button>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
       <section>
         <h3 className="mb-1 text-[13px] font-semibold uppercase tracking-wide">Outros documentos</h3>
         <div className="my-2">

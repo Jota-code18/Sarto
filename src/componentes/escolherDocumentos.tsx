@@ -1,0 +1,112 @@
+"use client";
+import { Plus, X } from "lucide-react";
+import { useState } from "react";
+import { type Dono, type EscolhaDocs, escolherDocs, GRUPOS_DOC, incluirExtra, type Partes, situacaoDocumentos, tirarExtra } from "@/lib/documentos";
+import { certidaoPeloNome } from "@/lib/dossieLocacao";
+import { novoId } from "@/lib/formato";
+import { acao, useSarto } from "@/lib/store";
+import type { DocExtra } from "@/lib/tipos";
+import { GrupoDeEscolha } from "./escolhas";
+import { Botao } from "./ui";
+
+const DONOS_EXTRA: DocExtra["dono"][] = ["inquilino", "proprietario", "imovel", "fiador", "contrato"];
+
+/**
+ * Quais documentos este contrato vai pedir. A lista já vem marcada pelo caso (garantia, mobília,
+ * pessoa física ou jurídica); a equipe tira o que não precisa. Cada marca vai direto para o contrato.
+ */
+export function EscolherDocumentos({ partes, onMuda }: { partes: Partes; onMuda: (e: EscolhaDocs) => void }) {
+  const documentos = useSarto((s) => s.dados.documentos);
+  const { feito, avisar } = acao();
+  const [nome, setNome] = useState("");
+  const [dono, setDono] = useState<DocExtra["dono"]>("inquilino");
+  // e-mail, telefone e Pix são conferidos pelos dados: não há o que escolher
+  const s = situacaoDocumentos(partes, documentos).filter((x) => !x.item.dado);
+  const extras = partes.docsSelecao?.extras ?? [];
+  const grupos = (Object.keys(GRUPOS_DOC) as Dono[]).filter((g) => s.some((x) => x.item.dono === g));
+
+  const incluir = () => {
+    const n = nome.trim();
+    if (!n) return;
+    if (certidaoPeloNome(n, "PF")) return avisar("Certidão é escolhida na aba Dossiê, não aqui.", "erro");
+    onMuda(incluirExtra(partes, { id: novoId(), nome: n, dono }));
+    setNome("");
+  };
+
+  return (
+    <div className="space-y-6">
+      {grupos.map((g) => {
+        const doGrupo = s.filter((x) => x.item.dono === g);
+        return (
+          <GrupoDeEscolha
+            key={g}
+            titulo={GRUPOS_DOC[g]}
+            opcoes={doGrupo.map((x) => ({
+              id: x.item.id,
+              nome: x.item.nome,
+              marcada: x.estado !== "dispensado" && x.estado !== "opcional",
+              ...(x.estado === "ok" ? { travada: "Já está no painel" } : {}),
+            }))}
+            onMuda={(ids, sim) =>
+              onMuda(
+                escolherDocs(
+                  partes,
+                  doGrupo.map((x) => x.item).filter((i) => ids.includes(i.id)),
+                  sim,
+                  feito(),
+                ),
+              )
+            }
+          />
+        );
+      })}
+      <section className="space-y-2">
+        <h4 className="text-[13px] font-semibold uppercase tracking-wide">Fora da lista</h4>
+        {extras.length > 0 && (
+          <ul className="divide-y divide-linha border-y border-linha">
+            {extras.map((x) => (
+              <li key={x.id} className="flex min-h-11 items-center gap-3">
+                <span className="min-w-0 flex-1">
+                  {x.nome} <span className="text-[12px] text-cinza">({GRUPOS_DOC[x.dono]})</span>
+                </span>
+                <button type="button" aria-label={`Tirar ${x.nome}`} className="grid size-11 place-items-center hover:bg-linho" onClick={() => onMuda(tirarExtra(partes, x.id))}>
+                  <X size={16} />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="min-w-40 flex-1 text-[12px] font-medium">
+            Documento só deste contrato
+            <input
+              className="campo mt-1"
+              value={nome}
+              maxLength={80}
+              placeholder="Ex.: pacto antenupcial"
+              onChange={(e) => setNome(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key !== "Enter") return;
+                e.preventDefault();
+                incluir();
+              }}
+            />
+          </label>
+          <label className="min-w-32 text-[12px] font-medium">
+            De quem
+            <select className="campo mt-1" value={dono} onChange={(e) => setDono(e.target.value as DocExtra["dono"])}>
+              {DONOS_EXTRA.map((d) => (
+                <option key={d} value={d}>
+                  {GRUPOS_DOC[d]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <Botao icone={Plus} disabled={!nome.trim()} onClick={incluir}>
+            Incluir
+          </Botao>
+        </div>
+      </section>
+    </div>
+  );
+}

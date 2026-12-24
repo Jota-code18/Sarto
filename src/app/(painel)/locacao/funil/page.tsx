@@ -118,6 +118,7 @@ export default function CaptacaoLocacao() {
       drive: "",
       pareceres: [],
       captacaoId: f.id,
+      docsSelecao: {},
       obs: "",
       criadoEm: hoje(),
     };

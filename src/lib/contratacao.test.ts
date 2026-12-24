@@ -159,10 +159,14 @@ describe("funil de contrato de locação", () => {
     );
     expect(fora).toContain("Proprietário: Dono Teste, +14075550100, dono@exemplo.com, dono2@exemplo.com");
     expect(fora).toContain("Procurador do proprietário (assina por ele): Procuradora Teste, (62) 99999-0000");
-    expect(fora).toContain("Pix do proprietário: chave-1, chave-2");
+    expect(fora).toContain("Dados para pagamento do proprietário: Pix chave-1; Pix chave-2");
     expect(fora).toContain("Mobília: 100% mobiliado. Móveis: Sofá e geladeira");
     expect(textoFicha(card({ ficha: { mobilia: "sem", moveis: "sobrou de antes" } }))).toContain("Mobília: Sem mobília\n");
     expect(textoFicha(card())).toContain("Mobília: a combinar");
+    // inscrição municipal: a da locação nova vai na ficha; na renovação, o contrato já tem
+    expect(textoFicha(card({ ficha: { inscricaoMunicipal: " 000.000.0000 " } }))).toContain("Inscrição municipal: 000.000.0000\n");
+    expect(textoFicha(card())).toContain("Inscrição municipal: a informar");
+    expect(textoFicha(card({ operacao: "renovacao" }))).not.toContain("Inscrição municipal");
     expect(ficha).toMatch(/Honorários da intermediação: R\$\s2\.000/);
     // documentos: sem contrato de administração, procuração nem Pix do repasse
     const ids = documentosExigidos({ contratacaoId: "c1", imovel: "Casa teste", proprietario: pessoa("Dono"), inquilino: pessoa("Inquilino"), modalidade: "intermediacao" }).map(
@@ -231,6 +235,13 @@ describe("funil de contrato de locação", () => {
     expect(prop).toContain("- Dados bancários completos, com chave Pix");
     expect(prop).toContain("Do imóvel:\n- Endereço completo");
     expect(pedidoDeDocumentos("vendedor", "Caio", "Lote 2")).toContain("Do imóvel:\n- Matrícula atualizada");
+    // com a escolha feita no card, o pedido sai só com ela
+    const so = pedidoDeDocumentos("inquilino", "Ana", "Ap. 1", "Fiador", { itens: ["Pacto antenupcial"], imovel: [] });
+    expect(so.split("\n").filter((l) => l.startsWith("- "))).toEqual(["- Pacto antenupcial"]);
+    const doDono = pedidoDeDocumentos("proprietario", "Bia", "Ap. 1", "", { itens: ["Certidão de estado civil"], imovel: ["IPTU"] });
+    expect(doDono).toContain("- Certidão de estado civil\n- Profissão");
+    expect(doDono).toContain("Do imóvel:\n- IPTU\n- Endereço completo");
+    expect(doDono).not.toContain("Matrícula atualizada");
     expect(pedidoDeDocumentos("comprador", "Duda", "Lote 2")).not.toContain("Do imóvel:");
   });
 });

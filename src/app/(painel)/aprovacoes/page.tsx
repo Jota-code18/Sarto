@@ -95,7 +95,7 @@ export default function Aprovacoes() {
                           {partes.map((p) => (
                             <span key={p.id} className="block text-[12px] text-cinza">
                               {partes.length > 1 && `${p.nome}: ${brl(p.valor)}, `}
-                              {p.pix ? `Pix ${p.pix}` : "sem Pix no contrato"}
+                              {[p.pix && `Pix ${p.pix}`, p.conta].filter(Boolean).join(", ") || "sem conta nem Pix no contrato"}
                             </span>
                           ))}
                           {mudou && (

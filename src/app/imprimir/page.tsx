@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { Logo, Simbolo } from "@/componentes/logo";
 import { Costura } from "@/componentes/ui";
 import { useFotos } from "@/componentes/uso";
-import { NOME_RESULTADO, nomeCertidao, resumoDossie, situacaoCert, tipoCert } from "@/lib/certidoes";
+import { foraDoDossie, NOME_RESULTADO, nomeCertidao, resumoDossie, situacaoCert, tipoCert } from "@/lib/certidoes";
 import { faltando, TIPOS_IMOVEL } from "@/lib/comercial";
 import { br, brComp, brCompLongo, brHora, hoje, MESES, porExtenso } from "@/lib/datas";
 import { debitoDoContrato } from "@/lib/despejo";
@@ -431,6 +431,7 @@ function Conteudo({ p }: { p: URLSearchParams }) {
                     ))}
                 </tbody>
               </table>
+              {foraDoDossie(ds, x).length > 0 && <p className="mt-1 text-[11px] text-cinza">Fora deste dossiê: {foraDoDossie(ds, x).join(", ")}.</p>}
             </section>
           ))}
           <section className="rounded-[var(--radius-cartao)] bg-linho p-4">

@@ -435,7 +435,41 @@ export function parteDoNegocio(papel: string, p: { nome: string; doc?: string },
   return { id, papel, tipo, nome: p.nome, doc: tipo === "IMOVEL" ? "" : (p.doc ?? ""), nascimento: "", mae: "", matricula: "", inscricao: "" };
 }
 
-/** Dossiê novo, já com as certidões a emitir de cada parte */
+/** As certidões que a parte pode ter neste dossiê. A que já tem arquivo ou foi solicitada não sai pela escolha. */
+export function opcoesDaParte(ds: Pick<Dossie, "certidoes">, p: Pick<Parte, "id" | "tipo">) {
+  return TIPOS_CERT.filter((t) => t.para.includes(p.tipo) && t.id !== "outra").map((t) => {
+    const vivas = ds.certidoes.filter((c) => c.parteId === p.id && c.tipo === t.id && c.status !== "dispensada");
+    return { tipo: t.id, nome: t.nome, orgao: t.orgao, marcada: vivas.length > 0, travada: vivas.some((c) => c.arquivo || c.status !== "pendente") };
+  });
+}
+
+/** Põe ou tira certidões de uma parte. Só sai a que está a emitir; com anotação, fica como dispensada. */
+export function escolherCertidoes(ds: Dossie, p: Pick<Parte, "id" | "tipo">, tipos: string[], pedir: boolean, id: () => string): Dossie {
+  let certidoes = ds.certidoes;
+  for (const o of opcoesDaParte(ds, p)) {
+    if (!tipos.includes(o.tipo) || o.marcada === pedir || o.travada) continue;
+    const dela = (c: Certidao) => c.parteId === p.id && c.tipo === o.tipo;
+    if (!pedir) {
+      certidoes = certidoes.filter((c) => !dela(c) || c.status === "dispensada" || c.obs).map((c) => (dela(c) ? { ...c, status: "dispensada" as const } : c));
+      continue;
+    }
+    const volta = certidoes.find(dela);
+    certidoes = volta
+      ? certidoes.map((c) => (c.id === volta.id ? { ...c, status: c.arquivo ? ("emitida" as const) : ("pendente" as const) } : c))
+      : [...certidoes, { id: id(), parteId: p.id, tipo: o.tipo, status: "pendente" as const }];
+  }
+  return { ...ds, certidoes };
+}
+
+/** As certidões de uso comum que este dossiê não pede, para quem dá o parecer saber o que ficou de fora */
+export const foraDoDossie = (ds: Pick<Dossie, "certidoes">, p: Pick<Parte, "id" | "tipo">) => {
+  const comuns = certidoesPadrao(p.tipo);
+  return opcoesDaParte(ds, p)
+    .filter((o) => !o.marcada && comuns.includes(o.tipo))
+    .map((o) => o.nome);
+};
+
+/** Dossiê novo: traz as certidões de uso comum de cada parte e espera a equipe escolher quais ficam */
 export function montarDossie(
   b: { titulo: string; origem: Dossie["origem"]; origemId?: string; partes: Parte[]; comCondominio?: boolean },
   id: () => string,
@@ -450,6 +484,8 @@ export function montarDossie(
     parecer: "",
     risco: "a_analisar",
     criadoEm: dia,
+    // sem partes, ele só recebe certidões que já chegaram: não há o que escolher
+    ...(b.partes.length ? { selecao: {} } : {}),
     certidoes: b.partes.flatMap((p) => certidoesPadrao(p.tipo, !!b.comCondominio).map((tipo) => ({ id: id(), parteId: p.id, tipo, status: "pendente" as const }))),
   };
 }

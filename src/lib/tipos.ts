@@ -9,6 +9,22 @@ export interface Feito {
   por: string;
 }
 export type Checklist = Record<string, Feito | undefined>;
+/** A escolha do que este contrato ou dossiê precisa. Vazia: é novo e ninguém concluiu. Ausente: é de antes da escolha existir. */
+interface Selecao {
+  feita?: Feito;
+}
+/** Um documento só deste contrato, fora da lista padrão */
+export interface DocExtra {
+  id: string;
+  nome: string;
+  dono: "proprietario" | "imovel" | "inquilino" | "fiador" | "contrato";
+}
+/** O que sai da lista fica em docsDispensados; aqui fica o que entra além da regra */
+export interface SelecaoDocs extends Selecao {
+  /** itens "se aplicável" que este contrato pede */
+  pedidos?: string[];
+  extras?: DocExtra[];
+}
 /** Um arquivo guardado. A chave aponta para o bucket (ou o navegador, sem banco). */
 export interface Arquivo extends Feito {
   chave: string;
@@ -199,8 +215,31 @@ export interface Pessoa {
   outrosTels?: string[];
   outrosEmails?: string[];
 }
-/** Dono do imóvel: Pix do repasse e, quando mora fora ou outra pessoa assina por ele, o procurador */
+export type TipoChavePix = "cpf" | "cnpj" | "email" | "telefone" | "aleatoria";
+/** Para onde vai o dinheiro de quem recebe o repasse: a conta no banco, a chave Pix ou as duas */
+export interface ContaPagamento {
+  id: string;
+  tipo: "corrente" | "poupanca" | "pagamento";
+  /** código do banco, ou "outro" com o nome em bancoNome */
+  banco: string;
+  bancoNome?: string;
+  /** só a Caixa usa */
+  operacao?: string;
+  agencia: string;
+  agenciaDv?: string;
+  conta: string;
+  contaDv?: string;
+  pixTipo: TipoChavePix | "";
+  pix: string;
+  obs?: string;
+  /** fica guardada e não recebe */
+  inativa?: boolean;
+}
+/** Dono do imóvel: para onde vai o repasse e, quando mora fora ou outra pessoa assina por ele, o procurador */
 export interface Proprietario extends Pessoa {
+  /** a primeira ativa recebe o repasse */
+  contas?: ContaPagamento[];
+  /** cadastro de antes das contas: só as chaves. Quem lê é contasDe, em src/lib/contasPagamento.ts */
   pix?: string;
   outrosPix?: string[];
   /** marcado: o procurador assina o contrato e a vistoria pelo proprietário */
@@ -210,6 +249,9 @@ export interface Proprietario extends Pessoa {
 /** Outro dono do mesmo imóvel: assina junto e, com a parte dele em %, recebe a sua fatia do repasse */
 export interface Coproprietario extends Pessoa {
   id: string;
+  /** vazia: recebe pela conta do proprietário */
+  contas?: ContaPagamento[];
+  /** cadastro de antes das contas */
   pix?: string;
   /** % do repasse; vazio: o repasse inteiro vai para o proprietário principal */
   parte?: number;
@@ -265,7 +307,7 @@ export interface Contrato {
   imovel: string;
   endereco: string;
   bairro: string;
-  proprietario: Proprietario & { pix: string };
+  proprietario: Proprietario;
   coproprietarios?: Coproprietario[];
   inquilino: Pessoa;
   ocupantes?: Ocupante[];
@@ -339,6 +381,7 @@ export interface Contrato {
   renovacoes?: Renovacao[];
   /** documentos do checklist que não se aplicam a este contrato */
   docsDispensados?: Checklist;
+  docsSelecao?: SelecaoDocs;
   status: "ativo" | "encerrando" | "encerrado";
   /** ausente: administração. Intermediação: a Sarto fez a locação e o proprietário cuida do resto (sem cobrança nem repasse) */
   modalidade?: "administracao" | "intermediacao";
@@ -499,6 +542,8 @@ export interface ParteRepasse {
   id: string;
   nome: string;
   pix: string;
+  /** a conta no banco por extenso, quando há */
+  conta?: string;
   valor: number;
 }
 
@@ -613,6 +658,7 @@ export interface ContratacaoLocacao {
   ficha?: FichaLocacao;
   /** documentos que não se aplicam a este card */
   docsDispensados?: Checklist;
+  docsSelecao?: SelecaoDocs;
   obs: string;
   criadoEm: Dia;
 }
@@ -656,6 +702,8 @@ interface FichaLocacao {
   /** prazo do contrato de administração; vai para o contrato ao ativar */
   admPrazo?: PrazoAdministracao;
   cep?: string;
+  /** cadastro do imóvel na Prefeitura; ao ativar, vai para os códigos do contrato (codigos.iptu) */
+  inscricaoMunicipal?: string;
   /** renovação: novo fim e novo valor */
   novoFim?: Dia;
   novoAluguel?: number;
@@ -1051,6 +1099,7 @@ export interface Dossie {
   origemId?: string;
   partes: Parte[];
   certidoes: Certidao[];
+  selecao?: Selecao;
   parecer: string;
   risco: "a_analisar" | "liberado" | "com_ressalva" | "travado";
   revisao?: Feito;

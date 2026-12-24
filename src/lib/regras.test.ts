@@ -369,6 +369,9 @@ describe("pós-venda", () => {
     const minuta = preencher(corpo("mod_locacao"), camposDoContrato(esc, 10, corpo("mod_locacao")));
     expect(minuta).toMatch(/CONDIÇÕES ESPECIAIS\nAluguel escalonado: a partir do nº 13, R\$\s1\.200,00\./);
     expect(camposDoContrato(esc, 10, corpo("mod_adm")).condicoes).toBeUndefined();
+    // a inscrição municipal do contrato entra no modelo que tiver o campo
+    expect(camposDoContrato({ ...k, codigos: { iptu: "000.111.0222" } }, 10).imovel_inscricao).toBe("000.111.0222");
+    expect(camposDoContrato({ ...k, codigos: undefined }, 10).imovel_inscricao).toBe("");
     // sem condição especial o campo continua à vista, para alguém preencher
     expect(camposDoContrato({ ...k, faixas: undefined }, 10, corpo("mod_locacao")).condicoes).toBeUndefined();
   });

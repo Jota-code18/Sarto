@@ -3,13 +3,17 @@ import { ArrowLeft, ArrowRight, Check } from "lucide-react";
 import { type ReactNode, useEffect, useRef } from "react";
 import { BuscarCep } from "@/componentes/cep";
 import { AluguelEscalonado } from "@/componentes/condicoes";
+import { ContasPagamento } from "@/componentes/contasPagamento";
+import { EscolherDocumentos } from "@/componentes/escolherDocumentos";
 import { ReguaDoContrato } from "@/componentes/emails";
 import { Formulario, type GrupoDef, obrigatoriosVazios } from "@/componentes/formulario";
 import { type LigacaoEmail, useLigacao } from "@/componentes/ligacoes";
 import { Coproprietarios, Ocupantes } from "@/componentes/partesDoContrato";
 import { Botao, cx, Fita, ListaInfo, Nota } from "@/componentes/ui";
 import { faltaNasFaixas } from "@/lib/condicoes";
+import { comContas, contasDe, faltaNasContas } from "@/lib/contasPagamento";
 import { br } from "@/lib/datas";
+import { concluirEscolha, faltaEscolher, resumoDocumentos, situacaoDocumentos } from "@/lib/documentos";
 import { coproprietariosDe, donosDe, faltaNosDonos, faltaNosOcupantes, ocupantesDe } from "@/lib/donos";
 import { nomePasso, reguaDe } from "@/lib/emails";
 import { encargosNoBoletoDoMes } from "@/lib/encargos";
@@ -24,7 +28,7 @@ const CHAVE = chaveRascunho("contrato-etapa", "novo");
 /** A etapa em que o cadastro parou neste aparelho */
 export const etapaGuardada = () => {
   const n = lerRascunho<number>(localStorage, CHAVE, Date.now())?.valor;
-  return typeof n === "number" && n >= 0 && n <= 5 ? n : 0;
+  return typeof n === "number" && n >= 0 && n < ETAPAS.length ? n : 0;
 };
 
 /** Os campos de uma seção do formulário completo, na ordem pedida; sem lista, todos */
@@ -44,7 +48,7 @@ const ETAPAS: Etapa[] = [
   {
     id: "imovel",
     nome: "Imóvel",
-    grupos: [secao("Imóvel", ["modalidade", "honorarios", "cep", "endereco", "bairro", "cidade", "uf", "imovel", "codigo", "mobilia", "moveis"])],
+    grupos: [secao("Imóvel", ["modalidade", "honorarios", "cep", "endereco", "bairro", "cidade", "uf", "codigos.iptu", "imovel", "codigo", "mobilia", "moveis"])],
   },
   { id: "inquilino", nome: "Inquilino", grupos: [secao("Inquilino"), secao("Garantia e seguro")], falta: (k) => faltaNosOcupantes(k.ocupantes) },
   {
@@ -58,8 +62,10 @@ const ETAPAS: Etapa[] = [
     id: "repasse",
     nome: "Repasse",
     grupos: [secao("Proprietário"), secao("Procurador do proprietário"), secao("Taxas e repasse"), secao("Contrato de administração")],
-    falta: (k) => faltaNosDonos(k.coproprietarios),
+    falta: (k) => [...faltaNosDonos(k.coproprietarios), ...(intermediacao(k) ? [] : faltaNasContas(k))],
   },
+  // depois das partes e da garantia: são elas que dizem o que a lista sugere
+  { id: "documentos", nome: "Documentos", grupos: [], falta: (k) => (faltaEscolher(k) ? ["escolher os documentos"] : []) },
   { id: "conferir", nome: "Conferir", grupos: [] },
 ];
 /** Na intermediação não há cobrança nem repasse: some a etapa das mensagens */
@@ -97,6 +103,9 @@ function Mensagens({ k, onMuda }: { k: Contrato; onMuda: (k: Contrato) => void }
 
 function Conferir({ k, etapas, onIr }: { k: Contrato; etapas: Etapa[]; onIr: (i: number) => void }) {
   const regras = useSarto((s) => s.regras);
+  const documentos = useSarto((s) => s.dados.documentos);
+  const s = situacaoDocumentos({ ...k, contratoId: k.id }, documentos);
+  const docs = resumoDocumentos(s.filter((x) => !x.item.dado));
   const adm = !intermediacao(k);
   const garantia = tipoGarantia(k);
   const regua = reguaDe(k, regras);
@@ -139,9 +148,14 @@ function Conferir({ k, etapas, onIr }: { k: Contrato; etapas: Etapa[]; onIr: (i:
       ...(adm
         ? ([
             ["Taxa da Sarto", `${num(taxaAdm(k, regras))}%`],
-            ["Repasse", donos.map((d) => `${d.nome}: ${num(d.parte)}%, ${d.pix ? `Pix ${d.pix}` : "sem Pix"}`).join("; ")],
+            ["Repasse", donos.map((d) => `${d.nome}: ${num(d.parte)}%, ${[d.pix && `Pix ${d.pix}`, d.conta].filter(Boolean).join(", ") || "sem conta nem Pix"}`).join("; ")],
           ] as [string, string][])
         : []),
+    ],
+    documentos: [
+      ["A obter", String(docs.faltam)],
+      ["Já no painel", String(docs.ok)],
+      ["Fora da seleção", String(s.filter((x) => x.estado === "dispensado" || x.estado === "opcional").length)],
     ],
   };
   return (
@@ -187,7 +201,8 @@ export function CadastroEmEtapas({
   const n = Math.min(etapa, etapas.length - 1);
   const e = etapas[n];
   const ultima = n === etapas.length - 1;
-  const falta = ultima ? etapas.flatMap((x) => faltaNa(x, k)) : faltaNa(e, k);
+  // na etapa dos documentos, seguir é concluir a escolha
+  const falta = ultima ? etapas.flatMap((x) => faltaNa(x, k)) : e.id === "documentos" ? [] : faltaNa(e, k);
   const primeira = useRef(true);
   // etapa nova começa do topo, e o leitor de tela ouve o nome dela
   // biome-ignore lint/correctness/useExhaustiveDependencies: roda quando a etapa muda
@@ -205,8 +220,9 @@ export function CadastroEmEtapas({
   };
   const seguir = () => {
     if (falta.length) return acao().avisar(`Falta: ${falta.join(", ")}`, "erro");
-    if (ultima) onSalvar();
-    else ir(n + 1);
+    if (ultima) return onSalvar();
+    if (e.id === "documentos") onMuda({ ...k, ...concluirEscolha(k, acao().feito()) });
+    ir(n + 1);
   };
   return (
     <div>
@@ -246,6 +262,14 @@ export function CadastroEmEtapas({
         <Mensagens k={k} onMuda={onMuda} />
       ) : e.id === "conferir" ? (
         <Conferir k={k} etapas={etapas} onIr={ir} />
+      ) : e.id === "documentos" ? (
+        <div className="space-y-6">
+          <p className="text-[13px] text-cinza">
+            Quais documentos este contrato precisa? A lista já vem marcada pelo caso: garantia, mobília e pessoa física ou empresa. Desmarque o que não vai pedir. Dá para mudar
+            depois.
+          </p>
+          <EscolherDocumentos partes={{ ...k, contratoId: k.id }} onMuda={(x) => onMuda({ ...k, ...x })} />
+        </div>
       ) : (
         <Formulario
           key={e.id}
@@ -256,6 +280,13 @@ export function CadastroEmEtapas({
             cep: <BuscarCep sozinho cep={k.cep ?? ""} onAchou={(x) => onMuda({ ...k, ...x })} />,
             iptuMensal: <AluguelEscalonado k={k} onMuda={(m) => onMuda({ ...k, ...m })} />,
             "inquilino.email": <Ocupantes lista={k.ocupantes} onMuda={(ocupantes) => onMuda({ ...k, ocupantes })} />,
+            ...(intermediacao(k)
+              ? {}
+              : {
+                  "proprietario.email": (
+                    <ContasPagamento contas={contasDe(k.proprietario)} onMuda={(contas) => onMuda({ ...k, proprietario: comContas(k.proprietario, contas) })} />
+                  ),
+                }),
             "proprietario.temProcurador": (
               <Coproprietarios
                 lista={k.coproprietarios}

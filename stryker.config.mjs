@@ -30,6 +30,7 @@ export default {
     "src/lib/contratoReserva.ts",
     "src/lib/resultadoLancamento.ts",
     "src/lib/fatura.ts",
+    "src/lib/contasPagamento.ts",
     "src/lib/donos.ts",
     "src/lib/irrf.ts",
     "src/lib/despejo.ts",

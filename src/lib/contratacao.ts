@@ -1,7 +1,8 @@
 import { faltaNasFaixas, textoCondicoes } from "./condicoes";
 import { br } from "./datas";
 import { brl, mascaraDoc, mascaraTel, semAcento } from "./formato";
-import { emailsDe, pixDe, procuradorDe, telsDe } from "./contatos";
+import { faltaNasContas, textoPagamento } from "./contasPagamento";
+import { emailsDe, procuradorDe, telsDe } from "./contatos";
 import { coproprietariosDe, faltaNosDonos, faltaNosOcupantes, textoOcupantes } from "./donos";
 import { mobiliaDe, NOMES_GARANTIA, NOMES_MOBILIA, temMoveis, tipoGarantia } from "./locacao";
 import type { Checklist, ColunaQuadro, ContratacaoLocacao, Feito, Operacao, Parecer, Pessoa } from "./tipos";
@@ -185,7 +186,8 @@ export function faltaParaContrato(c: ContratacaoLocacao, check: Checklist = chec
     if (!c.inquilino.nome.trim()) f.push("Nome do inquilino");
     if (!c.proprietario.nome.trim()) f.push("Nome do proprietário");
     if (!(c.aluguel > 0)) f.push("Valor do aluguel");
-    for (const x of [...faltaNosDonos(c.coproprietarios), ...faltaNosOcupantes(c.ocupantes)]) f.push(x.charAt(0).toUpperCase() + x.slice(1));
+    for (const x of [...faltaNosDonos(c.coproprietarios), ...(op === "intermediacao" ? [] : faltaNasContas(c)), ...faltaNosOcupantes(c.ocupantes)])
+      f.push(x.charAt(0).toUpperCase() + x.slice(1));
     // escalonado: o contrato só nasce com todos os valores
     for (const x of faltaNasFaixas(c.ficha?.faixas)) f.push(x.charAt(0).toUpperCase() + x.slice(1));
   }
@@ -217,12 +219,14 @@ export function textoFicha(c: ContratacaoLocacao): string {
     `FICHA-RESUMO DA LOCAÇÃO: ${NOMES_OPERACAO[op].toUpperCase()}`,
     "",
     `Imóvel: ${c.imovel}${c.bairro ? `, ${c.bairro}` : ""}${c.codigo ? ` (código ${c.codigo})` : ""}`,
+    // renovação, aditivo e distrato: o contrato que já existe tem a dele
+    ...(abreContrato(op) ? [`Inscrição municipal: ${f.inscricaoMunicipal?.trim() || "a informar"}`] : []),
     `Finalidade: ${v(f.finalidade)}`,
     linhaPessoa("Proprietário", c.proprietario),
     // quem mora fora assina por procurador: o contrato diz "representado por"
     ...(procuradorDe(c.proprietario) ? [linhaPessoa("Procurador do proprietário (assina por ele)", procuradorDe(c.proprietario))] : []),
     ...coproprietariosDe(c).map((x) => `${linhaPessoa("Coproprietário (assina junto)", x)}${x.parte ? `, ${x.parte}% do repasse` : ""}`),
-    ...(pixDe(c.proprietario).length ? [`Pix do proprietário: ${pixDe(c.proprietario).join(", ")}`] : []),
+    ...(textoPagamento(c.proprietario) ? [`Dados para pagamento do proprietário: ${textoPagamento(c.proprietario)}`] : []),
     linhaPessoa("Inquilino", c.inquilino),
   ];
   if (op === "renovacao") linhas.push(`Novo fim: ${v(f.novoFim, br)}`, `Novo aluguel: ${v(f.novoAluguel || c.aluguel, brl)}`);
@@ -350,13 +354,27 @@ const GARANTIA: Record<string, string> = {
 };
 
 export type PapelPedido = "inquilino" | "proprietario" | "vendedor" | "comprador";
+/** O que se pergunta ao proprietário e não é documento: vai no pedido mesmo com a lista escolhida */
+const PERGUNTAS = {
+  proprietario: ["Profissão"],
+  imovel: [
+    "Endereço completo",
+    "Informações completas sobre a mobília (se houver)",
+    "Regras específicas do proprietário",
+    "Valor do aluguel, do IPTU e do condomínio (se aplicável)",
+  ],
+};
 
-/** Texto do pedido de documentos de uma parte, no jeito do processo da Sarto */
-export function pedidoDeDocumentos(papel: PapelPedido, nome: string, imovel: string, garantia = ""): string {
+/**
+ * Texto do pedido de documentos de uma parte, no jeito do processo da Sarto. Com a escolha feita no
+ * contrato (`escolhidos`), pede só o que ela diz e ainda falta.
+ */
+export function pedidoDeDocumentos(papel: PapelPedido, nome: string, imovel: string, garantia = "", escolhidos?: { itens: string[]; imovel: string[] }): string {
   const primeiro = nome.trim().split(/\s+/)[0];
-  const itens = [...DOCUMENTOS[papel]];
-  if (papel === "inquilino" && GARANTIA[garantia]) itens.push(GARANTIA[garantia]);
-  const doImovel = papel === "proprietario" ? DOCUMENTOS.imovel : papel === "vendedor" ? DOCUMENTOS.imovelVenda : [];
+  const doDono = papel === "proprietario";
+  const itens = escolhidos ? [...escolhidos.itens, ...(doDono ? PERGUNTAS.proprietario : [])] : [...DOCUMENTOS[papel]];
+  if (!escolhidos && papel === "inquilino" && GARANTIA[garantia]) itens.push(GARANTIA[garantia]);
+  const doImovel = doDono ? (escolhidos ? [...escolhidos.imovel, ...PERGUNTAS.imovel] : DOCUMENTOS.imovel) : papel === "vendedor" ? DOCUMENTOS.imovelVenda : [];
   const motivo = papel === "inquilino" ? "a análise cadastral e a validação financeira" : "a formalização com precisão e segurança jurídica";
   const linhas = [`Olá${primeiro ? `, ${primeiro}` : ""}. Para ${motivo} do imóvel ${imovel}, precisamos de:`, "", ...itens.map((i) => `- ${i}`)];
   if (doImovel.length) linhas.push("", "Do imóvel:", ...doImovel.map((i) => `- ${i}`));

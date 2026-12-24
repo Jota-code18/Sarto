@@ -255,6 +255,7 @@ test.describe("certidões no checklist", () => {
     await page.getByRole("button", { name: "Consultas e certidões" }).click();
     await expect(page.getByRole("tab", { name: "Dossiê" })).toHaveAttribute("aria-selected", "true");
     await page.getByRole("button", { name: "Abrir dossiê" }).click();
+    await page.getByRole("button", { name: /^Concluir: \d+ a emitir$/ }).click();
     await expect(page.getByRole("button", { name: /A emitir$/ }).first()).toBeVisible();
     await expect(page).toHaveURL(/\/locacao\/contratacao/);
     await page.getByRole("tab", { name: "Proposta" }).click();
@@ -300,6 +301,7 @@ test.describe("cadastro", () => {
     await page.getByRole("button", { name: /Ap\. 703 Ed\. Horizonte/ }).click();
     await page.getByRole("tab", { name: "Dossiê" }).click();
     await page.getByRole("button", { name: "Abrir dossiê" }).click();
+    await page.getByRole("button", { name: /^Concluir: \d+ a emitir$/ }).click();
     await page
       .getByRole("button", { name: /A emitir$/ })
       .first()
@@ -961,6 +963,7 @@ test.describe("funil de contrato de locação", () => {
         driveEm: f,
         pareceres: [{ ...f, por: "Gabi", aceita: true, obs: "" }],
         ficha: { inicio: "2026-11-01", meses: 36, pagamento: "antecipado", indice: "IGP-M" },
+        docsSelecao: { feita: f, extras: [{ id: "x1", nome: "Pacto antenupcial", dono: "inquilino" }] },
         obs: "",
         criadoEm: "2026-11-20",
       });
@@ -1061,11 +1064,14 @@ test.describe("funil de contrato de locação", () => {
     // documentos no painel: o que está ok e o que falta; o RG do dono fica ligado a ele
     await g.getByRole("tab", { name: "Documentos" }).click();
     await expect(g.getByText(/documentos ok\. Faltam/)).toBeVisible();
+    // a escolha feita no card veio junto
+    await expect(g.getByText("Pacto antenupcial", { exact: true })).toBeVisible();
     const pdf = Buffer.from("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF");
     await g.getByLabel("Anexar Documento com foto (CNH, ou RG e CPF)").first().setInputFiles({ name: "rg-dono.pdf", mimeType: "application/pdf", buffer: pdf });
     await expect(g.getByRole("button", { name: "rg-dono.pdf" })).toBeVisible();
     await g.getByRole("button", { name: "Não se aplica" }).first().click();
-    await expect(g.getByRole("button", { name: "Voltar a pedir" })).toBeVisible();
+    await expect(page.getByText(/: fora da seleção$/)).toBeVisible();
+    await expect(g.getByText(/^\d+ documentos fora da seleção$/)).toBeVisible();
     await g.getByRole("button", { name: "Fechar" }).click();
     await expect(page.getByRole("row").filter({ hasText: "Casa assinada" })).toContainText(/Faltam \d+/);
     await page.goto("/pessoas");

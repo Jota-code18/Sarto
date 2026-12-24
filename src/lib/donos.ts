@@ -1,4 +1,4 @@
-import { pixDe } from "./contatos";
+import { destinoDe } from "./contasPagamento";
 import { arred, mascaraDoc, soDigitos } from "./formato";
 import type { Coproprietario, Ocupante, ParteRepasse, Proprietario, Repasse } from "./tipos";
 
@@ -12,8 +12,10 @@ export interface Dono {
   id: string;
   nome: string;
   doc: string;
-  /** Pix do repasse; o coproprietário sem chave recebe pela do principal */
+  /** Pix do repasse; o coproprietário sem conta nem chave recebe pela do principal */
   pix: string;
+  /** a conta no banco por extenso, quando há */
+  conta?: string;
   /** % do aluguel */
   parte: number;
 }
@@ -34,25 +36,29 @@ export const parteDoPrincipal = (cs: Coproprietario[] = []) => arred(Math.max(0,
 /** Quem recebe o repasse e a parte de cada um, o principal primeiro */
 export function donosDe(k: ComDonos): Dono[] {
   const cs = comNome(k).filter((c) => (c.parte ?? 0) > 0);
-  const pix = pixDe(k.proprietario)[0] ?? "";
+  const principal = destinoDe(k.proprietario);
+  const doDono = (c: Coproprietario) => {
+    const d = destinoDe(c);
+    return d.pix || d.conta ? d : principal;
+  };
   const todos: Dono[] = [
-    { id: PRINCIPAL, nome: k.proprietario.nome, doc: k.proprietario.doc, pix, parte: parteDoPrincipal(cs) },
-    ...cs.map((c) => ({ id: c.id, nome: c.nome, doc: c.doc, pix: c.pix?.trim() || pix, parte: c.parte as number })),
+    { id: PRINCIPAL, nome: k.proprietario.nome, doc: k.proprietario.doc, ...principal, parte: parteDoPrincipal(cs) },
+    ...cs.map((c) => ({ id: c.id, nome: c.nome, doc: c.doc, ...doDono(c), parte: c.parte as number })),
   ];
   return todos.filter((d) => d.parte > 0);
 }
 
-/** Para onde vai o dinheiro do repasse: quem, qual chave e quanto */
+/** Para onde vai o dinheiro do repasse: quem, qual chave, qual conta e quanto */
 const destino = (k: ComDonos) =>
   donosDe(k)
-    .map((d) => `${d.id}|${d.pix.toLowerCase()}|${d.parte}`)
+    .map((d) => `${d.id}|${d.pix.toLowerCase()}|${d.conta?.toLowerCase() ?? ""}|${d.parte}`)
     .sort()
     .join("\n");
 /**
- * O destino do repasse mudou? É o que um golpe tenta: trocar a chave, a parte ou pôr alguém na divisão. Preencher
- * a primeira chave de um contrato que não tinha nenhuma não conta.
+ * O destino do repasse mudou? É o que um golpe tenta: trocar a chave, a conta, a parte ou pôr alguém na divisão.
+ * Preencher a primeira conta ou chave de um contrato que não tinha nenhuma não conta.
  */
-export const mudouDestino = (antes: ComDonos | undefined, depois: ComDonos) => !!antes && donosDe(antes).some((d) => d.pix) && destino(antes) !== destino(depois);
+export const mudouDestino = (antes: ComDonos | undefined, depois: ComDonos) => !!antes && donosDe(antes).some((d) => d.pix || d.conta) && destino(antes) !== destino(depois);
 
 /**
  * Divide um valor pelas partes sem perder nem criar centavo: cada um recebe a parte arredondada e o que
@@ -66,6 +72,8 @@ export function dividir(valor: number, partes: number[]): number[] {
   return cada.map((v, i) => (i === 0 ? arred(v + sobra) : v));
 }
 
+export const parteDoDono = (d: Dono, valor: number): ParteRepasse => ({ id: d.id, nome: d.nome, pix: d.pix, ...(d.conta ? { conta: d.conta } : {}), valor });
+
 /** Quem recebe este repasse. Pago: o que ficou registrado na hora. A pagar: as chaves e as partes que valem agora. */
 export function partesDoRepasse(r: Pick<Repasse, "status" | "liquido" | "partes">, k: ComDonos): ParteRepasse[] {
   if (r.status === "pago" && r.partes?.length) return r.partes;
@@ -74,7 +82,7 @@ export function partesDoRepasse(r: Pick<Repasse, "status" | "liquido" | "partes"
     r.liquido,
     donos.map((d) => d.parte),
   );
-  return donos.map((d, i) => ({ id: d.id, nome: d.nome, pix: d.pix, valor: valores[i] }));
+  return donos.map((d, i) => parteDoDono(d, valores[i]));
 }
 /** O destino mudou depois da aprovação: quem aprovou não viu a chave de agora */
 export const mudouDepoisDeAprovar = (r: Pick<Repasse, "status" | "aprovado">, k?: { pixMudou?: { em: string } }) =>

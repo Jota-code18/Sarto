@@ -1,6 +1,10 @@
 import { defineConfig, devices } from "@playwright/test";
 
 const PORTA = 3456;
+// o teste e o navegador contam o mesmo dia: o CI roda em UTC e, depois das 21h no Brasil, já estaria no dia seguinte
+process.env.TZ = "America/Sao_Paulo";
+/** o servidor fica em UTC, como na Vercel */
+const SERVIDOR = { TZ: "UTC" };
 
 export default defineConfig({
   testDir: "e2e",
@@ -22,6 +26,7 @@ export default defineConfig({
       port: PORTA,
       reuseExistingServer: !process.env.CI,
       env: {
+        ...SERVIDOR,
         APIFY_BASE: "http://localhost:3991",
         APIFY_TOKEN: "simulado",
         PAINEL_SENHA: "",
@@ -34,6 +39,7 @@ export default defineConfig({
       port: PORTA + 1,
       reuseExistingServer: !process.env.CI,
       env: {
+        ...SERVIDOR,
         APIFY_BASE: "http://localhost:3991",
         APIFY_TOKEN: "simulado",
         PAINEL_SENHA: "senha-de-teste",
@@ -49,6 +55,7 @@ export default defineConfig({
       port: PORTA + 2,
       reuseExistingServer: !process.env.CI,
       env: {
+        ...SERVIDOR,
         APIFY_BASE: "http://localhost:3991",
         APIFY_TOKEN: "simulado",
         PAINEL_SENHA: "senha-de-teste",
@@ -62,6 +69,7 @@ export default defineConfig({
       port: PORTA + 3,
       reuseExistingServer: !process.env.CI,
       env: {
+        ...SERVIDOR,
         APIFY_BASE: "http://localhost:3991",
         APIFY_TOKEN: "simulado",
         PAINEL_SENHA: "",

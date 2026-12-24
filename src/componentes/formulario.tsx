@@ -21,7 +21,7 @@ export interface CampoDef {
   linhas?: number;
   /** texto livre com sugestões (datalist) */
   sugestoes?: string[];
-  /** mais de um valor (e-mail, telefone, Pix): o principal fica em k, os outros na lista deste caminho */
+  /** mais de um valor (e-mail, telefone): o principal fica em k, os outros na lista deste caminho */
   varios?: { k: string; nome: string };
 }
 export type GrupoDef = {
@@ -156,7 +156,7 @@ function Entrada({
   );
 }
 
-/** Os outros valores de um campo com vários (outro e-mail, outra chave Pix): cada um com o botão de tirar */
+/** Os outros valores de um campo com vários (outro e-mail, outro telefone): cada um com o botão de tirar */
 function Outros({ id, t, nome, lista, onMuda }: { id: string; t: TipoEntrada; nome: string; lista: string[]; onMuda: (v: string[]) => void }) {
   const acrescentar = () => {
     onMuda([...lista, ""]);
@@ -414,14 +414,6 @@ export const GRUPO_PROCURADOR: GrupoDef = {
   descricao: "Quem assina o contrato e a vistoria pelo proprietário. A procuração vai em Documentos.",
   campos: CAMPOS_PESSOA("proprietario.procurador", "Nome do procurador", true).map((c) => ({ ...c, se: comProcurador })),
 };
-/** Chave Pix do repasse e as outras do proprietário */
-export const campoPix = (se?: CampoDef["se"]): CampoDef => ({
-  k: "proprietario.pix",
-  nome: "Chave Pix do repasse",
-  col: 4,
-  varios: { k: "proprietario.outrosPix", nome: "Outra chave Pix" },
-  ...(se ? { se } : {}),
-});
 /** Mobília do imóvel e, com móveis, a relação deles. p é o começo do caminho, como "ficha." */
 export const camposMobilia = (p = "", se?: CampoDef["se"]): CampoDef[] => {
   // o objeto que tem a mobília: o próprio valor ou a ficha dentro dele

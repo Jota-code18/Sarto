@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { hoje } from "@/lib/datas";
 import { titulosDaComissao } from "@/lib/fin/comissao";
 import { CONTAS } from "@/lib/fin/exemplo.fixture";
@@ -210,5 +210,22 @@ describe("receber e repassar", () => {
         ],
       },
     });
+  });
+});
+
+describe("o dia do lançamento", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+  });
+  it("depois das 21h ainda é hoje no Brasil: na virada do ano, o estorno não vai para janeiro", async () => {
+    await lancar();
+    expect(await baixar("com:r1:1:1")).toMatchObject({ status: 200 });
+    const baixa = (livro.eventos as Evento[])[0];
+    // o servidor da Vercel roda em UTC, onde já é 1º de janeiro
+    vi.stubEnv("TZ", "UTC");
+    vi.useFakeTimers({ now: new Date("2026-12-31T22:30:00-03:00"), toFake: ["Date"] });
+    expect(await pedir({ acao: "estornar", eventoId: baixa.id })).toMatchObject({ status: 200 });
+    expect((livro.eventos as Evento[]).at(-1)).toMatchObject({ estorna: baixa.id, data: "2026-12-31" });
   });
 });
