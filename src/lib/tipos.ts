@@ -205,7 +205,17 @@ export interface NotaPortal {
   em: Dia;
 }
 
-export interface Pessoa {
+/** O que o contrato diz da pessoa além do nome e do CPF. Empresa usa só o endereço, o da sede */
+export interface Qualificacao {
+  /** com o órgão emissor, como sai no contrato */
+  rg?: string;
+  nacionalidade?: string;
+  estadoCivil?: string;
+  profissao?: string;
+  /** rua, número, bairro, cidade, UF e CEP */
+  endereco?: string;
+}
+export interface Pessoa extends Qualificacao {
   nome: string;
   doc: string;
   /** o principal: recebe os avisos e o pedido de assinatura. Telefone de fora do Brasil começa com + */
@@ -258,6 +268,10 @@ export interface Coproprietario extends Pessoa {
   /** recebe uma parte do repasse, mas não é dono: não assina nem entra na DIMOB */
   soRecebe?: boolean;
 }
+/** Quem aluga ou garante junto: assina e responde pela dívida. A cobrança continua com o principal */
+export interface OutraParte extends Pessoa {
+  id: string;
+}
 /** Quem mora no imóvel com o inquilino, autorizado no contrato: não assina e não responde pelo aluguel */
 export interface Ocupante {
   id: string;
@@ -268,6 +282,7 @@ export interface Ocupante {
   /** cônjuge, filho, mãe, funcionário… */
   vinculo?: string;
 }
+export type Finalidade = "residencial" | "comercial";
 /** Sem mobília, semimobiliado (planejados ou alguns móveis) ou 100% mobiliado */
 export type Mobilia = "sem" | "semi" | "total";
 /** Garantia locatícia: o mercado usa várias, e "outra" cobre o que não está na lista */
@@ -307,9 +322,15 @@ export interface Contrato {
   imovel: string;
   endereco: string;
   bairro: string;
+  /** número da matrícula e o cartório de registro do imóvel */
+  matricula?: string;
+  cartorio?: string;
+  finalidade?: Finalidade;
   proprietario: Proprietario;
   coproprietarios?: Coproprietario[];
+  /** o principal: é com ele a cobrança, o boleto, os avisos e a DIMOB */
   inquilino: Pessoa;
+  outrosInquilinos?: OutraParte[];
   ocupantes?: Ocupante[];
   /** o que entra na fatura além do aluguel e dos encargos: único, recorrente ou parcelado */
   lancamentos?: LancamentoContrato[];
@@ -342,6 +363,7 @@ export interface Contrato {
   /** limite de cobertura do seguro fiança */
   garantiaLimite?: number;
   fiador?: Pessoa;
+  outrosFiadores?: OutraParte[];
   seguroVence: Dia;
   imoveisDoDono: number;
   multaPct: number;
@@ -640,6 +662,7 @@ export interface ContratacaoLocacao {
   proprietario: Proprietario;
   coproprietarios?: Coproprietario[];
   inquilino: Pessoa;
+  outrosInquilinos?: OutraParte[];
   ocupantes?: Ocupante[];
   aluguel: number;
   garantia: string;
@@ -669,6 +692,7 @@ interface FichaLocacao {
   garantiaValor?: number;
   garantiaEmpresa?: string;
   fiador?: Pessoa;
+  outrosFiadores?: OutraParte[];
   inicio?: Dia;
   meses?: number;
   diaVencimento?: number;
@@ -676,7 +700,7 @@ interface FichaLocacao {
   condominio?: number;
   iptuMensal?: number;
   encargos?: ModoEncargos;
-  finalidade?: "residencial" | "comercial";
+  finalidade?: Finalidade;
   ocupantes?: string;
   animais?: string;
   mobilia?: Mobilia;
@@ -704,6 +728,8 @@ interface FichaLocacao {
   cep?: string;
   /** cadastro do imóvel na Prefeitura; ao ativar, vai para os códigos do contrato (codigos.iptu) */
   inscricaoMunicipal?: string;
+  matricula?: string;
+  cartorio?: string;
   /** renovação: novo fim e novo valor */
   novoFim?: Dia;
   novoAluguel?: number;
@@ -724,7 +750,7 @@ export interface Documento {
   nome: string;
   arquivo: Anexo;
   pessoas: string[];
-  /** de quem é no contrato: proprietario, inquilino, fiador, imovel, contrato ou saida */
+  /** de quem é no contrato: o dono do item em src/lib/documentos.ts, como proprietario, inquilino ou imovel */
   papel?: string;
   imovel?: string;
   contratoId?: string;

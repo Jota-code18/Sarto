@@ -2,6 +2,7 @@ import { emailsDe, procuradorDe, telsDe } from "./contatos";
 import { ITENS_VISTORIA_ASSINADA } from "./contratacao";
 import { coproprietariosDe } from "./donos";
 import { cpfValido, mascaraDoc, soDigitos, telDeFora } from "./formato";
+import { type ComFiadores, fiadoresDe, outrosInquilinosDe } from "./partes";
 import { MIME } from "./tipoArquivo";
 import type { Assinatura, CanalAssinatura, Checklist, ContratacaoLocacao, Feito, PapelAssinante, Pessoa } from "./tipos";
 
@@ -144,8 +145,8 @@ function lerAssinantes(x: unknown): { assinantes: Assinante[] } | { erro: string
   return { assinantes };
 }
 
-/** Proprietário (ou o procurador dele), coproprietários, inquilino e fiador do card, prontos para conferir e completar na tela */
-export function assinantesDoCard(c: Pick<ContratacaoLocacao, "proprietario" | "coproprietarios" | "inquilino"> & { ficha?: { fiador?: Pessoa } }): Assinante[] {
+/** Proprietário (ou o procurador dele), coproprietários, inquilinos e fiadores do card, prontos para conferir e completar na tela */
+export function assinantesDoCard(c: Pick<ContratacaoLocacao, "proprietario" | "coproprietarios" | "inquilino" | "outrosInquilinos"> & { ficha?: ComFiadores }): Assinante[] {
   const de = (p: Pessoa | undefined, papel: PapelAssinante): Assinante[] =>
     p?.nome?.trim()
       ? [
@@ -163,8 +164,8 @@ export function assinantesDoCard(c: Pick<ContratacaoLocacao, "proprietario" | "c
   return [
     ...(procurador ? de(procurador, "procurador") : de(c.proprietario, "proprietario")),
     ...coproprietariosDe(c).flatMap((x) => de(x, "coproprietario")),
-    ...de(c.inquilino, "inquilino"),
-    ...de(c.ficha?.fiador, "fiador"),
+    ...[c.inquilino, ...outrosInquilinosDe(c)].flatMap((x) => de(x, "inquilino")),
+    ...fiadoresDe(c.ficha ?? {}).flatMap((x) => de(x, "fiador")),
   ];
 }
 

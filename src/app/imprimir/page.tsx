@@ -14,6 +14,7 @@ import { partesDoRepasse } from "@/lib/donos";
 import { linhasDoExtrato } from "@/lib/fatura";
 import { dividirComissao, MARCA, preencher, resumoNegociacao } from "@/lib/juridico";
 import { NOMES_GARANTIA, tipoGarantia } from "@/lib/locacao";
+import { fiadoresDe, outrosInquilinosDe } from "@/lib/partes";
 import { useSarto } from "@/lib/store";
 import type { Captacao } from "@/lib/tipos";
 
@@ -455,10 +456,11 @@ function Conteudo({ p }: { p: URLSearchParams }) {
       const garantia = tipoGarantia(k);
       const partes: [string, string][] = [
         ["Locador", [k.proprietario.nome, mascaraDoc(k.proprietario.doc)].filter(Boolean).join(", ")],
-        ["Locatário", [k.inquilino.nome, mascaraDoc(k.inquilino.doc)].filter(Boolean).join(", ")],
+        ...[k.inquilino, ...outrosInquilinosDe(k)].map((p): [string, string] => ["Locatário", [p.nome, mascaraDoc(p.doc)].filter(Boolean).join(", ")]),
         ["Imóvel", k.endereco.startsWith(k.imovel) ? k.endereco : [k.imovel, k.endereco].filter(Boolean).join(", ")],
         ["Contrato", `${br(k.inicio)} a ${br(k.fim)}`],
         ["Garantia", garantia ? NOMES_GARANTIA[garantia] : "não informada"],
+        ...fiadoresDe(k).map((p): [string, string] => ["Fiador", [p.nome, mascaraDoc(p.doc)].filter(Boolean).join(", ")]),
         ...(d.processo ? ([["Processo", d.processo]] as [string, string][]) : []),
       ];
       return (
@@ -466,7 +468,7 @@ function Conteudo({ p }: { p: URLSearchParams }) {
           <Topo tag="JURÍDICO" titulo="Cálculo discriminado do débito" sub={`Valores atualizados até ${br(hoje())}`} />
           <dl className="mb-6 grid grid-cols-2 gap-x-6 gap-y-2 text-[13px]">
             {partes.map(([n, x]) => (
-              <div key={n}>
+              <div key={`${n}-${x}`}>
                 <dt className="text-cinza">{n}</dt>
                 <dd className="font-medium">{x || "—"}</dd>
               </div>

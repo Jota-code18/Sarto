@@ -241,9 +241,11 @@ export function quitouAntes(d: Despejo, despejos: Despejo[], contratos: Pick<Con
 }
 
 /** Liminar para sair em 15 dias, com caução de 3 aluguéis (art. 59, § 1º). Nos outros casos a ação segue sem ela. */
-export function liminar(motivo: MotivoDespejo, k: Pick<Contrato, "garantiaTipo" | "garantia">): { cabe: boolean; texto: string } {
+export function liminar(motivo: MotivoDespejo, k: Pick<Contrato, "garantiaTipo" | "garantia" | "finalidade">): { cabe: boolean; texto: string } {
   const CAUCAO = "com depósito de 3 aluguéis de caução";
   if (motivo === "garantia") return { cabe: true, texto: `Se a garantia nova não veio em 30 dias, dá para pedir liminar de saída em 15 dias, ${CAUCAO}.` };
+  if (motivo === "fim_prazo" && k.finalidade === "residencial")
+    return { cabe: false, texto: "O contrato é residencial: pelo fim do prazo, a liminar só cabe em imóvel não residencial ou locação por temporada." };
   if (motivo === "fim_prazo") return { cabe: true, texto: `Só para imóvel não residencial, com a ação proposta em até 30 dias do fim do prazo ou da notificação, ${CAUCAO}.` };
   if (motivo !== "falta_pagamento") return { cabe: false, texto: "A lei não prevê liminar para este motivo." };
   const g = tipoGarantia(k);

@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { useBusca } from "@/componentes/busca";
 import { Abas, Botao, Busca, Cabecalho, Numero, Numeros, Selo, Tabela, type Tom, Vazio } from "@/componentes/ui";
 import { useParam } from "@/componentes/uso";
-import { bate, daPessoa } from "@/lib/busca";
+import { bate, daPessoa, dosOutros } from "@/lib/busca";
 import { br, diasEntre, hoje, prazo } from "@/lib/datas";
 import { debitoDoContrato, ETAPAS_DESPEJO, type EtapaDespejo, etapaDe, MOTIVOS, novoDespejo, paraNotificar, prazosAbertos } from "@/lib/despejo";
 import { brl, novoId } from "@/lib/formato";
@@ -53,6 +53,7 @@ export default function Despejos() {
       k?.imovel,
       k?.codigo,
       ...daPessoa(k?.inquilino),
+      ...(k ? dosOutros(k) : []),
       ...daPessoa(k?.proprietario),
       d.processo,
       d.vara,

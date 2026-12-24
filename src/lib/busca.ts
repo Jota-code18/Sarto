@@ -1,7 +1,7 @@
 import { ETAPAS_DESPEJO, etapaDe } from "./despejo";
 import { semAcento, soDigitos } from "./formato";
 import { emContrato } from "./juridico";
-import type { Coproprietario, Dados, Ocupante, Pessoa } from "./tipos";
+import type { Coproprietario, Dados, Ocupante, OutraParte, Pessoa } from "./tipos";
 
 /**
  * A busca de todas as telas. Sem acento e sem diferença de maiúscula; cada palavra digitada
@@ -73,9 +73,9 @@ const imovelDoContrato = (d: Dados, id?: string) => (id ? d.contratos.find((c) =
 const nomeCorretor = (d: Dados, id?: string) => (id ? d.corretores.find((c) => c.id === id)?.nome : undefined);
 const juntar = (...xs: (string | undefined | null | false)[]) => xs.filter(Boolean).join(" · ") || undefined;
 
-/** Coproprietários e ocupantes autorizados do contrato ou do card */
-export const dosOutros = (c: { coproprietarios?: Coproprietario[]; ocupantes?: Ocupante[] }) => [
-  ...(c.coproprietarios ?? []).flatMap((x) => daPessoa(x)),
+/** Quem mais está no contrato ou no card: coproprietários, fiadores, quem aluga junto e ocupantes */
+export const dosOutros = (c: { coproprietarios?: Coproprietario[]; outrosInquilinos?: OutraParte[]; fiador?: Pessoa; outrosFiadores?: OutraParte[]; ocupantes?: Ocupante[] }) => [
+  ...[...(c.coproprietarios ?? []), ...(c.outrosInquilinos ?? []), c.fiador, ...(c.outrosFiadores ?? [])].flatMap((x) => daPessoa(x)),
   ...(c.ocupantes ?? []).flatMap((x) => daPessoa({ ...x, tel: x.tel ?? "", email: "" })),
 ];
 
@@ -85,7 +85,7 @@ const FONTES = [
     nome: "Contratos de locação",
     href: "/locacao",
     itens: (d) => d.contratos,
-    campos: (c) => [c.codigo, c.imovel, c.endereco, c.bairro, c.codigos?.iptu, ...daPessoa(c.proprietario), ...daPessoa(c.inquilino), ...daPessoa(c.fiador), ...dosOutros(c)],
+    campos: (c) => [c.codigo, c.imovel, c.endereco, c.bairro, c.codigos?.iptu, c.matricula, ...daPessoa(c.proprietario), ...daPessoa(c.inquilino), ...dosOutros(c)],
     titulo: (c) => c.imovel || c.codigo,
     detalhe: (c) => juntar(c.inquilino?.nome && `Inquilino ${c.inquilino.nome}`, c.proprietario?.nome && `Proprietário ${c.proprietario.nome}`),
   }),
@@ -93,7 +93,17 @@ const FONTES = [
     nome: "Funil de contrato",
     href: "/locacao/contratacao",
     itens: (d) => d.contratacoes,
-    campos: (c) => [c.codigo, c.imovel, c.bairro, c.obs, c.ficha?.inscricaoMunicipal, ...daPessoa(c.proprietario), ...daPessoa(c.inquilino), ...dosOutros(c)],
+    campos: (c) => [
+      c.codigo,
+      c.imovel,
+      c.bairro,
+      c.obs,
+      c.ficha?.inscricaoMunicipal,
+      c.ficha?.matricula,
+      ...daPessoa(c.proprietario),
+      ...daPessoa(c.inquilino),
+      ...dosOutros({ ...c.ficha, ...c, ocupantes: c.ocupantes }),
+    ],
     titulo: (c) => c.imovel || c.codigo,
     detalhe: (c) => juntar(c.coluna, c.inquilino?.nome),
   }),
@@ -187,7 +197,7 @@ const FONTES = [
       x.obs,
       ...x.andamentos.map((a) => a.texto),
       imovelDoContrato(d, x.contratoId),
-      ...daPessoa(d.contratos.find((k) => k.id === x.contratoId)?.inquilino),
+      ...d.contratos.filter((k) => k.id === x.contratoId).flatMap((k) => [...daPessoa(k.inquilino), ...dosOutros(k)]),
     ],
     titulo: (x, d) => imovelDoContrato(d, x.contratoId) || "Caso de despejo",
     detalhe: (x) => juntar(ETAPAS_DESPEJO[etapaDe(x)], x.processo),

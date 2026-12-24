@@ -31,6 +31,10 @@ const ST: Record<Minuta["status"], { nome: string; tom: Tom }> = {
 /** Campos de frase inteira: precisam de mais espaço para conferir */
 const LONGOS = new Set([
   "condicoes",
+  "coproprietarios",
+  "outros_locatarios",
+  "fiadores",
+  "procurador",
   "condicoes_pagamento",
   "unidade_descricao",
   "preco_composicao",

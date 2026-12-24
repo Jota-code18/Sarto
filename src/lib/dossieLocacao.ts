@@ -3,6 +3,7 @@ import { montarDossie, parteDoNegocio } from "./certidoes";
 import { type Dia, hoje } from "./datas";
 import type { Partes } from "./documentos";
 import { semAcento, soDigitos } from "./formato";
+import { fiadoresDe, outrosInquilinosDe } from "./partes";
 import type { Arquivo, Certidao, Documento, Dossie, Parte } from "./tipos";
 
 /**
@@ -14,19 +15,28 @@ export interface QuemTemCertidao {
   papel: string;
   nome: string;
   doc?: string;
+  /** há mais de uma pessoa neste papel: a certidão só vai para a parte com o nome dela */
+  varios?: boolean;
 }
 
 /** De quem pode ser uma certidão deste contrato, na ordem em que se costuma pedir */
 export function quemTemCertidao(p: Partes): QuemTemCertidao[] {
   const pessoa = (papel: string, x?: { nome: string; doc?: string }) => (x?.nome?.trim() ? [{ papel, nome: x.nome, doc: x.doc ?? "" }] : []);
-  return [
-    ...pessoa("Inquilino", p.inquilino),
-    ...pessoa("Fiador", p.fiador),
+  const quem: QuemTemCertidao[] = [
+    ...[p.inquilino, ...outrosInquilinosDe(p)].flatMap((x) => pessoa("Inquilino", x)),
+    ...fiadoresDe(p).flatMap((x) => pessoa("Fiador", x)),
     ...pessoa("Proprietário", p.proprietario),
     ...(p.coproprietarios ?? []).flatMap((x) => pessoa("Coproprietário", x)),
     ...pessoa("Imóvel", { nome: p.imovel }),
   ];
+  return quem.map((q) => (quem.filter((o) => o.papel === q.papel).length > 1 ? { ...q, varios: true } : q));
 }
+
+/** Com quem o dossiê novo começa: todos os inquilinos e fiadores. Os outros a equipe inclui se precisar */
+export const partesDoDossie = (p: Partes, id: () => string): Parte[] =>
+  quemTemCertidao(p)
+    .filter((q) => q.papel === "Inquilino" || q.papel === "Fiador")
+    .map((q) => parteDoNegocio(q.papel, q, id()));
 
 /** Têm "certidão" no nome, mas são documento da pessoa ou do imóvel: ficam em Documentos */
 const NAO_E_DO_DOSSIE = /casamento|nascimento|obito|uniao estavel|estado civil|inventario|matricula|onus|construcao/;
@@ -51,7 +61,15 @@ export function certidaoPeloNome(nome: string, tipo: Parte["tipo"]): string | nu
   return "outra";
 }
 
-const PAPEL: Record<string, string> = { inquilino: "Inquilino", fiador: "Fiador", proprietario: "Proprietário", coproprietario: "Coproprietário", imovel: "Imóvel" };
+const PAPEL: Record<string, string> = {
+  inquilino: "Inquilino",
+  outro_inquilino: "Inquilino",
+  fiador: "Fiador",
+  outro_fiador: "Fiador",
+  proprietario: "Proprietário",
+  coproprietario: "Coproprietário",
+  imovel: "Imóvel",
+};
 
 /** De quem é o documento: o papel guardado nele ou, no que foi anexado sem dizer, o que o nome conta */
 function donoDoDocumento(d: Pick<Documento, "nome" | "papel">, quem: QuemTemCertidao[]): QuemTemCertidao {
@@ -86,10 +104,10 @@ export const dossieDe = (dossies: Dossie[], origemId: string) =>
   dossies.filter((d) => d.origem === "locacao" && d.origemId === origemId).sort((a, b) => b.criadoEm.localeCompare(a.criadoEm))[0] as Dossie | undefined;
 
 const mesmoNome = (a: string, b: string) => semAcento(a).trim() === semAcento(b).trim();
-/** A parte do dossiê desta pessoa. Pode haver mais de um coproprietário; dos outros papéis há um só. */
+/** A parte do dossiê desta pessoa. Com mais de uma no mesmo papel, só o nome diz qual é. */
 const parteDe = (d: Dossie, de: QuemTemCertidao) => {
   const iguais = d.partes.filter((p) => p.papel === de.papel);
-  return iguais.find((p) => mesmoNome(p.nome, de.nome)) ?? (de.papel === "Coproprietário" ? undefined : iguais[0]);
+  return iguais.find((p) => mesmoNome(p.nome, de.nome)) ?? (de.papel === "Coproprietário" || de.varios ? undefined : iguais[0]);
 };
 
 /**

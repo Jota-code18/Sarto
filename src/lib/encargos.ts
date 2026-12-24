@@ -3,6 +3,7 @@ import { formatarLinha } from "./boleto";
 import { br, brComp, type Dia, diasEntre, hoje, maisComp } from "./datas";
 import { dividir } from "./donos";
 import { arred, brl } from "./formato";
+import { emFrase, fiadoresDe } from "./partes";
 import type { Cobranca, ContaDetalhe, ContaInquilino, ContaPagar, ContaTipo, Contrato, ModoEncargos, ParteRepasse, Regras, Repasse, TipoGarantia } from "./tipos";
 
 /**
@@ -259,10 +260,11 @@ export function avisoDaGarantia(k: Contrato, tipo: TipoGarantia | undefined, dia
   const falta = r.garantiaAvisoDias - dias;
   const acionar = falta <= 0;
   if (!tipo || tipo === "sem") return { acionar: false, texto: tipo ? "Contrato sem garantia: a cobrança é direta com o inquilino." : "O contrato não diz qual é a garantia." };
+  const fiadores = fiadoresDe(k).map((f) => f.nome);
   const apolice = k.garantiaApolice ? `, apólice ${k.garantiaApolice}` : "";
   const quem =
     tipo === "fiador"
-      ? `o fiador${k.fiador?.nome ? ` (${k.fiador.nome})` : ""}`
+      ? `${fiadores.length > 1 ? "os fiadores" : "o fiador"}${fiadores.length ? ` (${emFrase(fiadores)})` : ""}`
       : tipo === "caucao"
         ? "a caução"
         : tipo === "outra"

@@ -3,6 +3,7 @@ import { SITUACAO_CONTRATO, type SituacaoContrato, situacaoContrato } from "./co
 import { br, brCompLongo, type Dia, hoje, hojeNoBrasil, lerData, maisMeses, porExtenso } from "./datas";
 import { type Debito, debitoDoContrato, prazoDias } from "./despejo";
 import { coproprietariosDe } from "./donos";
+import { fiadoresDe, outrosInquilinosDe } from "./partes";
 import { arred, brl, mascaraDoc, num, soDigitos, valorExtenso } from "./formato";
 import { camposDe, camposMudados, comCamposNovos, comDatas } from "./juridico";
 import { tipoGarantia } from "./locacao";
@@ -126,18 +127,25 @@ const daDivida = (x: Fontes, ref: Dia): Record<string, string> => {
 const datasDe = (dia: Dia): Record<string, string> => ({ data_extenso: porExtenso(dia) });
 const DATAS = Object.keys(datasDe("2026-01-01"));
 
+/** Quem deve: o inquilino e quem aluga junto */
+const devedores = (k: Contrato) => [k.inquilino, ...outrosInquilinosDe(k)];
 export const camposDaNotificacao = (x: Fontes, dia: Dia = hoje()): Record<string, string> => ({
   locador_nome: x.k.proprietario.nome,
-  inquilino_identificacao: x.k.inquilino.nome.trim() ? comDoc(x.k.inquilino) : "",
+  inquilino_identificacao: x.k.inquilino.nome.trim() ? devedores(x.k).map(comDoc).join("; e ") : "",
   ...daDivida(x, dia),
   prazo_pagamento: `${prazoDias(x.d)} dias corridos`,
   ...datasDe(dia),
 });
 
-const temFiador = (k: Contrato) => !!k.fiador?.nome?.trim() || tipoGarantia(k) === "fiador";
-/** Quem assina o acordo: proprietário (ou procurador), coproprietários, inquilino e fiador */
-export const assinantesDoAcordo = (k: Contrato): Assinante[] =>
-  assinantesDoCard({ proprietario: k.proprietario, coproprietarios: k.coproprietarios, inquilino: k.inquilino, ficha: { fiador: k.fiador } });
+const temFiador = (k: Contrato) => fiadoresDe(k).length > 0 || tipoGarantia(k) === "fiador";
+/** Quem assina o acordo: proprietário (ou procurador), coproprietários, inquilinos e fiadores */
+export const assinantesDoAcordo = (k: Contrato): Assinante[] => assinantesDoCard({ ...k, ficha: k });
+function textoFiadores(k: Contrato): string {
+  const fs = fiadoresDe(k);
+  if (!fs.length) return temFiador(k) ? "" : "O contrato não tem fiador.";
+  if (fs.length === 1) return `${comDoc(fs[0])}, fiador do contrato, assina este acordo, concorda com o parcelamento e continua responsável pela dívida e pelo contrato.`;
+  return `${fs.map(comDoc).join("; e ")}, fiadores do contrato, assinam este acordo, concordam com o parcelamento e continuam responsáveis pela dívida e pelo contrato.`;
+}
 
 /** O total combinado diante da dívida, como vai escrito no acordo */
 export function diferenca(total: number, divida: number, extras: number): string {
@@ -157,10 +165,11 @@ export function camposDoAcordo(x: Fontes, dia: Dia = hoje()): Record<string, str
   const ate = a?.calculadoEm || dia;
   const divida = debitoDoContrato(k, x.cobrancas, x.contas, d.comContas, ate).total;
   const credores = [k.proprietario, ...coproprietariosDe(k)].map(comDocCerto);
+  const devem = devedores(k).map(comDocCerto);
   return {
     locador_nome: k.proprietario.nome,
     acordo_credores: credores.every(Boolean) ? credores.join("; e ") : "",
-    acordo_devedor: comDocCerto(k.inquilino),
+    acordo_devedor: devem.every(Boolean) ? devem.join("; e ") : "",
     ...daDivida(x, ate),
     acordo_total: total > 0 ? brl(total) : "",
     acordo_total_extenso: total > 0 ? valorExtenso(total) : "",
@@ -169,11 +178,7 @@ export function camposDoAcordo(x: Fontes, dia: Dia = hoje()): Record<string, str
     acordo_acao: d.ajuizadaEm
       ? `As partes pedirão juntas a suspensão do processo${d.processo ? ` nº ${d.processo}` : ""} enquanto as parcelas estiverem em dia e, com tudo pago, o encerramento dele.`
       : "Na data deste acordo não há ação proposta. Enquanto as parcelas estiverem em dia, não será proposta ação por esta dívida.",
-    acordo_fiador: k.fiador?.nome?.trim()
-      ? `${comDoc(k.fiador)}, fiador do contrato, assina este acordo, concorda com o parcelamento e continua responsável pela dívida e pelo contrato.`
-      : temFiador(k)
-        ? ""
-        : "O contrato não tem fiador.",
+    acordo_fiador: textoFiadores(k),
     acordo_assinaturas: assinantesDoAcordo(k).map(linhaDeAssinatura).join("\n\n"),
     ...datasDe(dia),
   };
@@ -236,7 +241,8 @@ export function faltaNoTexto(doc: TextoDespejo, k: Contrato): string[] {
           ["CPF ou CNPJ do proprietário", soDigitos(k.proprietario.doc)],
           ["CPF ou CNPJ do inquilino", soDigitos(k.inquilino.doc)],
           ["CPF ou CNPJ dos coproprietários", coproprietariosDe(k).every((c) => soDigitos(c.doc))],
-          ["nome do fiador", !temFiador(k) || k.fiador?.nome?.trim()],
+          ["CPF ou CNPJ dos outros inquilinos", outrosInquilinosDe(k).every((p) => soDigitos(p.doc))],
+          ["nome do fiador", !temFiador(k) || fiadoresDe(k).length],
         ] as [string, unknown][])
       : []),
   ];
@@ -262,12 +268,17 @@ export function impedeAcordo(x: Fontes & { minuta: Minuta | undefined; modelo: M
   if (textoMudou(x.minuta, x, x.modelo, x.hoje).length) return "O caso mudou depois do texto. Atualize o texto e mande para a Gabi de novo.";
   return null;
 }
-/** O fiador que não assina a moratória pode ficar livre da dívida (art. 838, I, do Código Civil) */
+/** Todos os inquilinos e fiadores assinam. O fiador que não assina a moratória pode ficar livre da dívida (art. 838, I, do Código Civil) */
 export function faltaAssinante(k: Contrato, assinantes: readonly Pick<Assinante, "papel">[]): string | null {
   const tem = (...papeis: Assinante["papel"][]) => assinantes.some((a) => papeis.includes(a.papel));
+  const quantos = (papel: Assinante["papel"]) => assinantes.filter((a) => a.papel === papel).length;
+  const inquilinos = devedores(k).length;
   if (!tem("inquilino")) return "Falta o inquilino entre os assinantes.";
+  if (quantos("inquilino") < inquilinos) return `Falta inquilino entre os assinantes: o contrato tem ${inquilinos}, e todos precisam assinar.`;
   if (!tem("proprietario", "procurador")) return "Falta o proprietário, ou o procurador dele, entre os assinantes.";
   if (temFiador(k) && !tem("fiador")) return "Falta o fiador: sem a assinatura dele no acordo, ele pode deixar de responder pela dívida.";
+  const fiadores = fiadoresDe(k).length;
+  if (quantos("fiador") < fiadores) return `Falta fiador entre os assinantes: o contrato tem ${fiadores}, e quem não assina pode deixar de responder pela dívida.`;
   return null;
 }
 /** Assinado no ClickSign, o caso ganha a data do acordo. Data digitada à mão fica */

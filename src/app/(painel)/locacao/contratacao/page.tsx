@@ -10,15 +10,15 @@ import { FimDoContrato, Pareceres, PastaDrive } from "@/componentes/contrato";
 import { CertidoesSoltas } from "@/componentes/certidoesSoltas";
 import { ChecklistDocumentos } from "@/componentes/documentos";
 import { ContasPagamento } from "@/componentes/contasPagamento";
-import { Coproprietarios, Ocupantes } from "@/componentes/partesDoContrato";
-import { CAMPO_TEM_PROCURADOR, CAMPOS_PESSOA, camposMobilia, Formulario, GRUPO_PROCURADOR, type GrupoDef, PRAZOS_ADM } from "@/componentes/formulario";
+import { Coproprietarios, OutrosFiadores, OutrosInquilinos, QuemMaisAluga } from "@/componentes/partesDoContrato";
+import { CAMPO_TEM_PROCURADOR, CAMPOS_PARTE, camposMatricula, camposMobilia, FINALIDADES, Formulario, GRUPO_PROCURADOR, type GrupoDef, PRAZOS_ADM } from "@/componentes/formulario";
 import { Kanban, SeletorColuna, useColunas } from "@/componentes/quadro";
 import { useBusca } from "@/componentes/busca";
 import { Abas, autoCertidoes, Botao, Busca, Cabecalho, Confirmar, Copiar, Fita, Gaveta, type ItemAuto, Itens, Nota, Selo, Vazio } from "@/componentes/ui";
 import { useParam } from "@/componentes/uso";
 import { aluguelNoFim, aluguelVigente, type Condicoes, condicoesDe } from "@/lib/condicoes";
 import { comAssinaturas } from "@/lib/assinaturas";
-import { cobrarCertidoes, comCertidoes, montarDossie, parteDoNegocio } from "@/lib/certidoes";
+import { cobrarCertidoes, comCertidoes, montarDossie } from "@/lib/certidoes";
 import { CODIGO } from "@/lib/encargos";
 import {
   atraso,
@@ -43,13 +43,14 @@ import {
 import { baixarArquivo, brl, novoId } from "@/lib/formato";
 import { docxDeTexto } from "@/lib/docx";
 import { agora, br, brHora, hoje, maisMeses } from "@/lib/datas";
-import { dossieDe } from "@/lib/dossieLocacao";
+import { dossieDe, partesDoDossie } from "@/lib/dossieLocacao";
+import { fiadoresDe, outrosFiadoresDe } from "@/lib/partes";
 import { faltaEscolher, levarParaContrato, paraPedir, type Partes, resumoDocumentos, situacaoDocumentos } from "@/lib/documentos";
 import { mobiliaDe, NOMES_GARANTIA, renovar } from "@/lib/locacao";
 import { colunaDoCard } from "@/lib/quadro";
 import { quemPode } from "@/lib/regras";
 import { acao, useSarto } from "@/lib/store";
-import type { ContratacaoLocacao, Feito, Operacao } from "@/lib/tipos";
+import type { ContratacaoLocacao, Contrato, Feito, Operacao } from "@/lib/tipos";
 import { completarComJetimob, type ImovelJetimob, imovelPorCodigo } from "@/lib/jetimob";
 import { bate, daPessoa, dosOutros } from "@/lib/busca";
 import { comContas, contasDe } from "@/lib/contasPagamento";
@@ -67,13 +68,14 @@ const GRUPOS: GrupoDef[] = [
       { k: "bairro", nome: "Bairro", col: 2 },
       { k: "ficha.inscricaoMunicipal", nome: CODIGO.iptu.nome, col: 2, se: nova, dica: `Fica ${CODIGO.iptu.onde}` },
       { k: "aluguel", nome: "Aluguel", tipo: "dinheiro", col: 2, obrigatorio: true },
+      ...camposMatricula("ficha.", nova),
     ],
   },
-  { grupo: "Inquilino", descricao: "Quem vai alugar. CPF ou CNPJ vai para o contrato e para a DIMOB.", campos: CAMPOS_PESSOA("inquilino") },
+  { grupo: "Inquilino", descricao: "Quem vai alugar. CPF ou CNPJ vai para o contrato e para a DIMOB.", campos: CAMPOS_PARTE("inquilino") },
   {
     grupo: "Proprietário",
     descricao: "Dono do imóvel, que recebe o aluguel. Se mora fora ou outra pessoa assina por ele, marque o procurador.",
-    campos: [...CAMPOS_PESSOA("proprietario"), CAMPO_TEM_PROCURADOR],
+    campos: [...CAMPOS_PARTE("proprietario"), CAMPO_TEM_PROCURADOR],
   },
   GRUPO_PROCURADOR,
 ];
@@ -113,10 +115,7 @@ const FICHA: GrupoDef[] = [
         nome: "Finalidade",
         tipo: "opcoes",
         col: 2,
-        opcoes: [
-          { id: "residencial", nome: "Residencial" },
-          { id: "comercial", nome: "Comercial" },
-        ],
+        opcoes: FINALIDADES,
         se: nova,
       },
       { k: "ficha.inicio", nome: "Início", tipo: "data", col: 2, se: nova },
@@ -175,7 +174,7 @@ const FICHA: GrupoDef[] = [
       { k: "ficha.garantiaTipo", nome: "Tipo", tipo: "opcoes", col: 3, opcoes: GARANTIAS, se: (v) => !encerraContrato(v.operacao as Operacao) },
       { k: "ficha.garantiaValor", nome: "Valor", tipo: "dinheiro", col: 3, se: comGarantia("caucao", "titulo", "seguro_fianca", "fianca_empresa", "outra") },
       { k: "ficha.garantiaEmpresa", nome: "Seguradora ou empresa", col: 6, se: comGarantia("seguro_fianca", "fianca_empresa", "titulo", "outra") },
-      ...CAMPOS_PESSOA("ficha.fiador", "Fiador").map((c) => ({ ...c, se: comGarantia("fiador") })),
+      ...CAMPOS_PARTE("ficha.fiador", "Fiador").map((c) => ({ ...c, se: comGarantia("fiador") })),
     ],
   },
   {
@@ -212,7 +211,15 @@ const FICHA: GrupoDef[] = [
   },
 ];
 /** A documentação das partes e do imóvel, sem o que só existe depois da assinatura */
-const ANTES_DA_ASSINATURA = new Set(["proprietario", "coproprietario", "inquilino", "ocupante", "fiador", "imovel"]);
+const ANTES_DA_ASSINATURA = new Set(["proprietario", "coproprietario", "inquilino", "outro_inquilino", "ocupante", "fiador", "outro_fiador", "imovel"]);
+/** Renovação, aditivo e saída: quem assina é quem está no contrato. Na saída a garantia já não muda */
+const partesDaMudanca = (c: ContratacaoLocacao, k: Contrato): Partial<ContratacaoLocacao> => ({
+  proprietario: k.proprietario,
+  coproprietarios: k.coproprietarios,
+  inquilino: k.inquilino,
+  outrosInquilinos: k.outrosInquilinos,
+  ...(fiadoresDe(k).length && !encerraContrato(c.operacao) ? { ficha: { ...c.ficha, garantiaTipo: "fiador" as const, fiador: k.fiador, outrosFiadores: k.outrosFiadores } } : {}),
+});
 const vazia = { nome: "", doc: "", tel: "", email: "" };
 const novo = (coluna: string): ContratacaoLocacao => ({
   id: novoId(),
@@ -261,7 +268,19 @@ export default function FunilContrato() {
   const [apaga, setApaga] = useState(false);
   const [q, setQ] = useBusca("/locacao/contratacao");
   const vistos = cards.filter((c) =>
-    bate(q, c.imovel, c.codigo, c.bairro, c.garantia, c.obs, c.ficha?.inscricaoMunicipal, ...daPessoa(c.proprietario), ...daPessoa(c.inquilino), ...dosOutros(c)),
+    bate(
+      q,
+      c.imovel,
+      c.codigo,
+      c.bairro,
+      c.garantia,
+      c.obs,
+      c.ficha?.inscricaoMunicipal,
+      c.ficha?.matricula,
+      ...daPessoa(c.proprietario),
+      ...daPessoa(c.inquilino),
+      ...dosOutros({ ...c.ficha, ...c, ocupantes: c.ocupantes }),
+    ),
   );
   const existe = !!ed && dados.contratacoes.some((c) => c.id === ed.id);
   const nomeColuna = (id: string) => colunas.find((c) => c.id === colunaDoCard(colunas, id))?.nome ?? "";
@@ -277,8 +296,10 @@ export default function FunilContrato() {
         proprietario: ed.proprietario,
         coproprietarios: ed.coproprietarios,
         inquilino: ed.inquilino,
+        outrosInquilinos: ed.outrosInquilinos,
         ocupantes: ed.ocupantes,
         fiador: ed.ficha?.fiador,
+        outrosFiadores: ed.ficha?.outrosFiadores,
         garantia: ed.garantia,
         garantiaTipo: ed.ficha?.garantiaTipo,
         mobilia: mobiliaDe(ed.ficha ?? {}),
@@ -415,7 +436,11 @@ export default function FunilContrato() {
       bairro: ed.bairro,
       proprietario: ed.proprietario,
       ...(ed.coproprietarios?.length ? { coproprietarios: ed.coproprietarios } : {}),
+      ...(fx.matricula?.trim() ? { matricula: fx.matricula.trim() } : {}),
+      ...(fx.cartorio?.trim() ? { cartorio: fx.cartorio.trim() } : {}),
+      ...(fx.finalidade ? { finalidade: fx.finalidade } : {}),
       inquilino: ed.inquilino,
+      ...(ed.outrosInquilinos?.length ? { outrosInquilinos: ed.outrosInquilinos } : {}),
       ...(ed.ocupantes?.length ? { ocupantes: ed.ocupantes } : {}),
       aluguel: ed.aluguel,
       condominio: fx.condominio ?? 0,
@@ -435,6 +460,7 @@ export default function FunilContrato() {
       garantiaValor: fx.garantiaValor,
       garantiaEmpresa: fx.garantiaEmpresa,
       fiador: fx.fiador,
+      ...(outrosFiadoresDe(fx).length ? { outrosFiadores: outrosFiadoresDe(fx) } : {}),
       garantiaVence: "",
       seguroVence: maisMeses(inicio, 12),
       imoveisDoDono: 1 + dados.contratos.filter((c) => c.proprietario.nome === ed.proprietario.nome).length,
@@ -490,13 +516,10 @@ export default function FunilContrato() {
     avisar("Ficha encaminhada ao jurídico");
   };
 
-  /** Abre o dossiê do card com o inquilino e o fiador, já com as certidões a emitir */
+  /** Abre o dossiê do card com os inquilinos e os fiadores, já com as certidões a emitir */
   const abrirDossie = () => {
-    if (!ed || doss) return;
-    const partes = [parteDoNegocio("Inquilino", ed.inquilino, novoId())];
-    const fiador = ed.ficha?.fiador;
-    if (fiador?.nome) partes.push(parteDoNegocio("Fiador", fiador, novoId()));
-    salvar("dossies", montarDossie({ titulo: `Locação: ${ed.inquilino.nome}`, origem: "locacao", origemId: ed.id, partes }, novoId));
+    if (!ed || !partes || doss) return;
+    salvar("dossies", montarDossie({ titulo: `Locação: ${ed.inquilino.nome}`, origem: "locacao", origemId: ed.id, partes: partesDoDossie(partes, novoId) }, novoId));
     registrar("Jurídico", `abriu o dossiê de ${ed.inquilino.nome}`);
   };
 
@@ -658,7 +681,8 @@ export default function FunilContrato() {
                         ...ed,
                         contratoId: e.target.value || undefined,
                         ...(k && !ed.imovel ? { imovel: k.imovel, bairro: k.bairro, codigo: ed.codigo || k.codigo, aluguel: aluguelVigente(k, hoje()) } : {}),
-                        ...(k && !ed.inquilino.nome ? { inquilino: k.inquilino, proprietario: k.proprietario } : {}),
+                        // todos do contrato assinam a mudança também
+                        ...(k && !ed.inquilino.nome ? partesDaMudanca(ed, k) : {}),
                       });
                     }}
                   >
@@ -754,20 +778,21 @@ export default function FunilContrato() {
                         <ContasPagamento contas={contasDe(ed.proprietario)} onMuda={(contas) => setEd({ ...ed, proprietario: comContas(ed.proprietario, contas) })} />
                       ),
                     }),
-                ...(abreContrato(op)
-                  ? {
-                      aluguel: <AluguelEscalonado key={ed.id} k={condicoesDoCard(ed)} onMuda={mudarCondicoes} />,
-                      "inquilino.email": <Ocupantes lista={ed.ocupantes} onMuda={(ocupantes) => setEd({ ...ed, ocupantes })} />,
-                      "proprietario.temProcurador": (
-                        <Coproprietarios
-                          lista={ed.coproprietarios}
-                          principal={ed.proprietario.nome}
-                          comRepasse={op !== "intermediacao"}
-                          onMuda={(coproprietarios) => setEd({ ...ed, coproprietarios })}
-                        />
-                      ),
-                    }
-                  : {}),
+                ...(abreContrato(op) ? { aluguel: <AluguelEscalonado key={ed.id} k={condicoesDoCard(ed)} onMuda={mudarCondicoes} /> } : {}),
+                inquilino: abreContrato(op) ? (
+                  <QuemMaisAluga k={ed} onMuda={setEd} />
+                ) : (
+                  <OutrosInquilinos lista={ed.outrosInquilinos} onMuda={(outrosInquilinos) => setEd({ ...ed, outrosInquilinos })} />
+                ),
+                "proprietario.temProcurador": (
+                  <Coproprietarios
+                    lista={ed.coproprietarios}
+                    principal={ed.proprietario.nome}
+                    // a mudança no contrato não mexe na divisão do repasse
+                    comRepasse={abreContrato(op) && op !== "intermediacao"}
+                    onMuda={(coproprietarios) => setEd({ ...ed, coproprietarios })}
+                  />
+                ),
               }}
             />
             <section className="space-y-4">
@@ -779,7 +804,15 @@ export default function FunilContrato() {
                   </span>
                 )}
               </div>
-              <Formulario grupos={FICHA} valor={ed} onMuda={setEd} dicas />
+              <Formulario
+                grupos={FICHA}
+                valor={ed}
+                onMuda={setEd}
+                dicas
+                depois={{
+                  "ficha.fiador": <OutrosFiadores lista={ed.ficha?.outrosFiadores} onMuda={(outrosFiadores) => setEd({ ...ed, ficha: { ...ed.ficha, outrosFiadores } })} />,
+                }}
+              />
               {abreContrato(op) && <CondicoesEspeciais semAviso k={condicoesDoCard(ed)} onMuda={mudarCondicoes} />}
               <div className="flex flex-wrap gap-2">
                 <Botao pequeno tom="cheio" disabled={!existe || !ed.imovel} title={!existe ? "Salve o card antes" : undefined} onClick={encaminhar} icone={Forward}>

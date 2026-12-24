@@ -1,4 +1,4 @@
-import { CAMPO_TEM_PROCURADOR, CAMPOS_PESSOA, camposMobilia, GRUPO_PROCURADOR, type GrupoDef, PRAZOS_ADM } from "@/componentes/formulario";
+import { CAMPO_TEM_PROCURADOR, CAMPOS_PARTE, camposMatricula, camposMobilia, FINALIDADES, GRUPO_PROCURADOR, type GrupoDef, PRAZOS_ADM } from "@/componentes/formulario";
 import { CODIGO } from "@/lib/encargos";
 import { soDigitos } from "@/lib/formato";
 import { admIndeterminada, NOMES_GARANTIA } from "@/lib/locacao";
@@ -31,6 +31,7 @@ const TODOS_GRUPOS: GrupoDef[] = [
           { id: "intermediacao", nome: "Só intermediou a locação" },
         ],
       },
+      { k: "finalidade", nome: "Finalidade", tipo: "opcoes", col: 3, opcoes: FINALIDADES },
       { k: "honorarios", nome: "Honorários da intermediação", tipo: "dinheiro", col: 3, se: (v) => v.modalidade === "intermediacao" },
       { k: "codigo", nome: "Código", col: 2 },
       { k: "imovel", nome: "Imóvel", col: 4, obrigatorio: true, dica: "Como a equipe chama: prédio e unidade" },
@@ -39,6 +40,7 @@ const TODOS_GRUPOS: GrupoDef[] = [
       { k: "cep", nome: "CEP", col: 2 },
       { k: "cidade", nome: "Cidade", col: 3 },
       { k: "uf", nome: "UF", col: 1 },
+      ...camposMatricula(),
       { k: "codigos.iptu", nome: CODIGO.iptu.nome, col: 3, dica: `O cadastro do imóvel na Prefeitura: fica ${CODIGO.iptu.onde}` },
       ...camposMobilia(),
     ],
@@ -47,13 +49,13 @@ const TODOS_GRUPOS: GrupoDef[] = [
     grupo: "Proprietário",
     descricao: "Quem recebe o aluguel, e em qual conta ou chave Pix. Se mora fora ou outra pessoa assina por ele, marque o procurador.",
     campos: [
-      ...CAMPOS_PESSOA("proprietario", "Nome", true),
+      ...CAMPOS_PARTE("proprietario", "Nome", true),
       { k: "imoveisDoDono", nome: "Imóveis na Sarto", tipo: "numero", col: 2, dica: "3 ou mais usa a taxa reduzida", se: (v) => v.modalidade !== "intermediacao" },
       CAMPO_TEM_PROCURADOR,
     ],
   },
   GRUPO_PROCURADOR,
-  { grupo: "Inquilino", descricao: "Quem paga o aluguel. CPF ou CNPJ é obrigatório na DIMOB.", campos: CAMPOS_PESSOA("inquilino", "Nome", true) },
+  { grupo: "Inquilino", descricao: "Quem paga o aluguel. CPF ou CNPJ é obrigatório na DIMOB.", campos: CAMPOS_PARTE("inquilino", "Nome", true) },
   {
     grupo: "Prazo e reajuste",
     descricao: "Quando o contrato começa e termina, e como o aluguel é corrigido todo ano.",
@@ -204,7 +206,7 @@ const TODOS_GRUPOS: GrupoDef[] = [
       { k: "garantiaApolice", nome: "Nº da apólice, proposta ou título", col: 3, se: comGarantia("seguro_fianca", "fianca_empresa", "titulo", "outra") },
       { k: "garantiaLimite", nome: "Limite de cobertura", tipo: "dinheiro", col: 3, se: comGarantia("seguro_fianca", "fianca_empresa") },
       { k: "garantiaVence", nome: "Garantia vence", tipo: "data", col: 3, se: comGarantia("seguro_fianca", "fianca_empresa", "titulo", "outra") },
-      ...CAMPOS_PESSOA("fiador", "Fiador").map((c) => ({ ...c, se: comGarantia("fiador") })),
+      ...CAMPOS_PARTE("fiador", "Fiador").map((c) => ({ ...c, se: comGarantia("fiador") })),
       { k: "garantia", nome: "Detalhes da garantia", col: 6 },
       { k: "seguroVence", nome: "Seguro incêndio vence", tipo: "data", col: 2 },
     ],
