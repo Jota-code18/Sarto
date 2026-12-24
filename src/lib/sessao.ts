@@ -1,3 +1,4 @@
+import { ENVIO } from "./protecao";
 import type { Perfil } from "./tipos";
 
 /**
@@ -12,6 +13,8 @@ const RENOVA_DIAS = 30;
 const base = () => process.env.SUPABASE_URL?.replace(/\/+$/, "");
 const chave = () => process.env.SUPABASE_SECRET_KEY ?? "";
 const ligado = () => !!(base() && chave());
+/** Por onde o navegador manda arquivo grande: entra na política de conexão da página */
+export const origemDeEnvio = () => (ligado() ? `${base()}${ENVIO}` : undefined);
 
 export interface Eu {
   id: string;

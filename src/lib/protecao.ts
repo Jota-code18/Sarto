@@ -2,14 +2,17 @@
 const CONSULTAS = ["https://viacep.com.br", "https://comunicaapi.pje.jus.br", "https://brasilapi.com.br", "https://publica.cnpj.ws", "https://api.bcb.gov.br"];
 const IMAGENS = ["https://img.olx.com.br", "https://resizedimgs.zapimoveis.com.br", "https://resizedimgs.vivareal.com", "https://s01.jetimgs.com"];
 
-export function politica(nonce: string, dev: boolean) {
+/** O caminho do bucket por onde sobe arquivo grande. A página só fala com ele, não com o banco inteiro. */
+export const ENVIO = "/storage/v1/object/upload/sign/documentos/";
+
+export function politica(nonce: string, dev: boolean, envio?: string) {
   return [
     "default-src 'self'",
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic' 'wasm-unsafe-eval'${dev ? " 'unsafe-eval'" : ""}`,
     "style-src 'self' 'unsafe-inline'",
     `img-src 'self' data: blob: ${IMAGENS.join(" ")}`,
     "font-src 'self'",
-    `connect-src 'self' ${CONSULTAS.join(" ")}${dev ? " ws:" : ""}`,
+    `connect-src 'self' ${[...CONSULTAS, ...(envio ? [envio] : [])].join(" ")}${dev ? " ws:" : ""}`,
     "worker-src 'self' blob:",
     "frame-src 'self' blob:",
     "object-src 'none'",

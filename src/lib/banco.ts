@@ -3,14 +3,17 @@ import { ORIGENS_COMISSAO } from "./fin/comissao";
 import * as linha from "./fin/linhas";
 import type { Livro } from "./fin/painel";
 import type { Compromisso, Conta, Evento, Titulo } from "./fin/tipos";
+import { ENVIO } from "./protecao";
 import { REGRAS } from "./regras";
 import type { LeituraDoDia } from "./ritmo";
 import type { DadosSenha, DonoSenha, SenhaItem, TipoSenha } from "./senhas";
+import { COMECO } from "./tipoArquivo";
 import type { Regras } from "./tipos";
 
 /**
  * O banco da Sarto (Supabase), só pelo servidor. A chave secreta vai no cabeçalho apikey e nunca
- * sai daqui: a tela fala com /api/dados e /api/arquivos. Erro do banco não é repassado à tela.
+ * sai daqui: a tela fala com /api/dados e /api/arquivos. Só o arquivo grande vai do navegador direto ao
+ * bucket, num endereço assinado aqui. Erro do banco não é repassado à tela.
  */
 const base = () => process.env.SUPABASE_URL?.replace(/\/+$/, "");
 const chave = () => process.env.SUPABASE_SECRET_KEY;
@@ -25,7 +28,7 @@ async function pedir(caminho: string, init: RequestInit = {}) {
   const r = await fetch(`${base()}${caminho}`, {
     ...init,
     cache: "no-store",
-    signal: AbortSignal.timeout(20000),
+    signal: init.signal ?? AbortSignal.timeout(20000),
     headers: { apikey: chave() ?? "", ...init.headers },
   });
   if (!r.ok) throw new Error(`banco respondeu ${r.status}`);
@@ -142,8 +145,53 @@ const objeto = (caminho: string) => `/storage/v1/object/documentos/${caminho.spl
 export async function guardarArquivo(caminho: string, bytes: Uint8Array, tipo: string) {
   await pedir(objeto(caminho), { method: "POST", headers: { "Content-Type": tipo, "x-upsert": "false" }, body: bytes as unknown as BodyInit });
 }
+const guardado = (caminho: string) => `/storage/v1/object/authenticated/documentos/${caminho.split("/").map(encodeURIComponent).join("/")}`;
 export async function lerArquivo(caminho: string): Promise<Uint8Array> {
-  return new Uint8Array(await (await pedir(`/storage/v1/object/authenticated/documentos/${caminho.split("/").map(encodeURIComponent).join("/")}`)).arrayBuffer());
+  return new Uint8Array(await (await pedir(guardado(caminho))).arrayBuffer());
+}
+/** O arquivo em partes, para não passar inteiro pela memória, com o começo à parte para conferir o tipo */
+export async function abrirArquivo(caminho: string): Promise<{ comeco: Uint8Array; corpo: ReadableStream<Uint8Array> }> {
+  const r = await pedir(guardado(caminho), { signal: AbortSignal.timeout(290_000) });
+  const leitor = (r.body ?? new Blob([]).stream()).getReader();
+  const partes: Uint8Array[] = [];
+  let lidos = 0;
+  while (lidos < COMECO) {
+    const { done, value } = await leitor.read();
+    if (done) break;
+    partes.push(value);
+    lidos += value.length;
+  }
+  const comeco = new Uint8Array(lidos);
+  let em = 0;
+  for (const p of partes) {
+    comeco.set(p, em);
+    em += p.length;
+  }
+  const corpo = new ReadableStream<Uint8Array>({
+    start(c) {
+      if (lidos) c.enqueue(comeco);
+    },
+    async pull(c) {
+      const { done, value } = await leitor.read();
+      if (done) c.close();
+      else c.enqueue(value);
+    },
+    cancel: (motivo) => leitor.cancel(motivo),
+  });
+  return { comeco, corpo };
+}
+/** Só o começo, para conferir o tipo, e o tamanho do que está guardado */
+export async function lerComeco(caminho: string): Promise<{ bytes: Uint8Array; tamanho: number }> {
+  const r = await pedir(guardado(caminho), { headers: { Range: `bytes=0-${COMECO - 1}` } });
+  const bytes = new Uint8Array(await r.arrayBuffer());
+  const total = Number(/\/(\d+)$/.exec(r.headers.get("content-range") ?? "")?.[1]);
+  return { bytes: bytes.slice(0, COMECO), tamanho: total || bytes.length };
+}
+/** Endereço de envio de um arquivo novo: vale por 2 horas, só para este caminho, e não troca arquivo que já existe */
+export async function enderecoDeEnvio(caminho: string): Promise<string> {
+  const r = (await (await pedir(`${ENVIO}${caminho.split("/").map(encodeURIComponent).join("/")}`, { method: "POST", headers: json, body: "{}" })).json()) as { url?: string };
+  if (!r.url?.startsWith("/object/upload/sign/documentos/")) throw new Error("endereço de envio inesperado");
+  return `${base()}/storage/v1${r.url}`;
 }
 export async function apagarArquivo(caminho: string) {
   await pedir(objeto(caminho), { method: "DELETE" });

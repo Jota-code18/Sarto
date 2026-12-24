@@ -1,7 +1,7 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { COOKIE, passeVale } from "@/lib/acesso";
 import { politica } from "@/lib/protecao";
-import { COOKIE_ACESSO, COOKIE_RENOVA, COOKIE_RENOVA_IDADE, expiraEm, loginLigado, opcoesCookie, renovar, type Tokens } from "@/lib/sessao";
+import { COOKIE_ACESSO, COOKIE_RENOVA, COOKIE_RENOVA_IDADE, expiraEm, loginLigado, opcoesCookie, origemDeEnvio, renovar, type Tokens } from "@/lib/sessao";
 
 /**
  * Abrem sem login: a entrada, o "esqueci minha senha" e o envio de erros. A chamada semanal e a diária da
@@ -41,7 +41,7 @@ export async function proxy(req: NextRequest) {
   }
 
   const nonce = btoa(crypto.randomUUID());
-  const csp = politica(nonce, process.env.NODE_ENV === "development");
+  const csp = politica(nonce, process.env.NODE_ENV === "development", origemDeEnvio());
   headers.set("x-nonce", nonce);
   headers.set("Content-Security-Policy", csp);
   const r = NextResponse.next({ request: { headers } });

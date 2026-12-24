@@ -29,6 +29,7 @@ import { comPrecoDaUnidade, tabelaDaPlanta } from "@/lib/planta";
 import { avisoDoRegistro, bloqueadaAte, filaDa, novaReserva, ocupa, resumoDasReservas, SITUACAO_RESERVA, situacaoReserva, valorFinal, vezDaFila } from "@/lib/reservas";
 import { comOSite, lugarDaUnidade, type SiteDoLancamento } from "@/lib/siteLancamento";
 import { acao } from "@/lib/store";
+import { LIMITE_ARQUIVO, LIMITE_MB } from "@/lib/tipoArquivo";
 import type { Empreendimento, ReservaLancamento, SituacaoUnidade, TabelaVendas, UnidadeVenda } from "@/lib/tipos";
 import { TOM_RESERVA } from "./andamento";
 import { FiltrosDoEspelho } from "./filtros";
@@ -55,7 +56,6 @@ const LEITURA = 2 * 60_000;
 /** a tabela e as plantas mudam pouco: basta conferir de vez em quando */
 const LEITURA_DO_SITE = 30 * 60_000;
 const FOLGA_DO_SITE = 10 * 60_000;
-const MAX_ARQUIVO = 10 * 1024 * 1024;
 
 const dinheiro = (v: number) => brl(v, !Number.isInteger(v));
 const m2 = (v: number) => (v ? `${num(v, 2)} m²` : "");
@@ -152,7 +152,7 @@ export function CartaoLancamento({
     ev.target.value = "";
     if (!f) return;
     if (!/\.xlsx$/i.test(f.name)) return avisar("Envie a tabela em Excel (.xlsx).", "erro");
-    if (f.size > MAX_ARQUIVO) return avisar("O arquivo passa de 10 MB. Envie só a tabela de vendas.", "erro");
+    if (f.size > LIMITE_ARQUIVO) return avisar(`O arquivo passa de ${LIMITE_MB} MB. Envie só a tabela de vendas.`, "erro");
     setLendoArquivo(true);
     try {
       const r = tabelaDasAbas(await lerAbasXlsx(await f.arrayBuffer()), f.name, agora());
