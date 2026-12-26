@@ -1,7 +1,7 @@
 "use client";
 import { Trash2, Users } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Formulario, type GrupoDef } from "@/componentes/formulario";
+import { CAMPOS_QUALIFICACAO, Formulario, type GrupoDef } from "@/componentes/formulario";
 import { useRascunho } from "@/componentes/rascunho";
 import { Botao, Confirmar, cx, Gaveta, ListaInfo, Nota } from "@/componentes/ui";
 import { apagarAnexos } from "@/lib/arquivos";
@@ -34,8 +34,6 @@ import { ContratoDaReserva } from "./contrato";
 import { PlantaMarcada } from "./planta";
 
 const dinheiro = (v: number) => brl(v, !Number.isInteger(v));
-
-const CIVIL = ["solteiro(a)", "casado(a)", "divorciado(a)", "viúvo(a)", "em união estável"];
 
 /** O que se digita na ficha; situação, documentos e valores ficam fora, para gravar um não mexer no outro */
 type Ficha = Pick<
@@ -137,11 +135,7 @@ export function GavetaReserva({
         { k: "cpf", nome: "CPF", tipo: "doc", obrigatorio: true, col: 2 },
         { k: "telefone", nome: "Telefone", tipo: "tel", col: 2 },
         { k: "email", nome: "E-mail", tipo: "email", col: 2 },
-        { k: "rg", nome: "RG e órgão emissor", col: 2 },
-        { k: "nacionalidade", nome: "Nacionalidade", col: 2, sugestoes: ["brasileira", "brasileiro"] },
-        { k: "estadoCivil", nome: "Estado civil", col: 2, sugestoes: CIVIL },
-        { k: "profissao", nome: "Profissão", col: 2 },
-        { k: "endereco", nome: "Endereço completo", col: 4, dica: "Rua, número, bairro, cidade, UF e CEP, como sai no contrato." },
+        ...CAMPOS_QUALIFICACAO,
         { k: "conta", nome: "Conta ou Pix para devolução", col: 6, dica: "Banco, agência e conta, ou a chave Pix. É para onde a incorporadora devolve se houver desistência." },
       ],
     },

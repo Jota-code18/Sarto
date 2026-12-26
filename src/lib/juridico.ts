@@ -2,7 +2,9 @@ import { cobrarCertidoes } from "./certidoes";
 import { br, diasEntre, hoje, porExtenso } from "./datas";
 import { arred, brl, mascaraDoc, valorExtenso } from "./formato";
 import { textoCondicoes } from "./condicoes";
+import { procuradorDe } from "./contatos";
 import { textoCoproprietarios, textoOcupantes } from "./donos";
+import { camposDaPessoa, fiadoresDe, outrosFiadoresDe, outrosInquilinosDe, pessoaPorExtenso, pessoasPorExtenso } from "./partes";
 import { COLUNA_ASSINATURA, checklistDoCard, type EtapaContrato } from "./contratacao";
 import type { Checklist, Contrato, Dossie, Minuta, Modelo, Participante, Regras, Venda } from "./tipos";
 
@@ -283,10 +285,17 @@ const NOME_CAMPO: Record<string, string> = {
   locador_doc: "CPF/CNPJ do locador",
   locador_qualificacao: "Qualificação do locador",
   coproprietarios: "Coproprietários",
+  procurador: "Procurador do locador",
   ocupantes: "Ocupantes autorizados",
   locatario_nome: "Nome do locatário",
   locatario_doc: "CPF/CNPJ do locatário",
   locatario_qualificacao: "Qualificação do locatário",
+  outros_locatarios: "Outros locatários",
+  fiador_nome: "Nome do fiador",
+  fiador_doc: "CPF/CNPJ do fiador",
+  fiador_qualificacao: "Qualificação do fiador",
+  fiadores: "Fiadores",
+  finalidade: "Finalidade da locação",
   aluguel: "Aluguel",
   aluguel_extenso: "Aluguel por extenso",
   inicio: "Início",
@@ -355,7 +364,15 @@ const NOME_CAMPO: Record<string, string> = {
 };
 /** "Estado civil" vira "estado civil" no meio da frase; siglas como RG ficam como estão */
 export const nomesEmLista = (l: string[]) => l.map((x) => (/^.[\p{Ll}-]/u.test(x) ? x[0].toLowerCase() + x.slice(1) : x)).join(", ");
-export const nomeCampo = (k: string) => NOME_CAMPO[k] ?? k.replace(/_/g, " ");
+/** locador_rg, locatario_profissao, fiador_endereco: o item da qualificação e de quem ele é */
+const ITEM_DA_PESSOA: Record<string, string> = { rg: "RG", nacionalidade: "Nacionalidade", estado_civil: "Estado civil", profissao: "Profissão", endereco: "Endereço" };
+const PAPEL_DA_PESSOA: Record<string, string> = { locador: "locador", locatario: "locatário", fiador: "fiador" };
+function nomeDoItem(k: string): string | undefined {
+  const [papel, ...item] = k.split("_");
+  const nome = ITEM_DA_PESSOA[item.join("_")];
+  return nome && PAPEL_DA_PESSOA[papel] && `${nome} do ${PAPEL_DA_PESSOA[papel]}`;
+}
+export const nomeCampo = (k: string) => NOME_CAMPO[k] ?? nomeDoItem(k) ?? k.replace(/_/g, " ");
 
 export function camposDaVenda(v: Venda): Record<string, string> {
   const saldo = Math.max(0, v.valor - v.sinal - (v.forma === "financiado" ? v.financiado : 0));
@@ -386,22 +403,45 @@ export function camposDaVenda(v: Venda): Record<string, string> {
  */
 export function camposDoContrato(c: Contrato, taxa: number, corpo = ""): Record<string, string> {
   const campos = camposDe(corpo);
+  const daLocacao = campos.includes("aluguel");
   const donos = textoCoproprietarios(c);
   const ocupantes = textoOcupantes(c);
+  const representa = procuradorDe(c.proprietario);
+  const procurador = representa ? pessoaPorExtenso(representa) : "";
+  const outrosLocatarios = pessoasPorExtenso(outrosInquilinosDe(c));
+  const fiadores = pessoasPorExtenso(fiadoresDe(c));
+  // o modelo que já traz o nome do fiador principal só precisa dos outros
+  const fiadoresFora = campos.includes("fiador_nome") ? pessoasPorExtenso(outrosFiadoresDe(c)) : fiadores;
+  const [matricula, cartorio] = [c.matricula?.trim() ?? "", c.cartorio?.trim() ?? ""];
+  /** sem um campo próprio no modelo, o que está no cadastro entra nas condições especiais, para não sumir */
+  const semCampo = (campo: string, valor: string, texto: string) => (valor && !campos.includes(campo) ? [`${texto}${valor}`] : []);
   const condicoes = [
-    ...(campos.includes("aluguel") ? textoCondicoes(c) : []),
-    // sem um campo próprio no modelo, o coproprietário e o ocupante entram nas condições especiais
-    ...(donos && !campos.includes("coproprietarios") ? [`Também são locadores, e assinam este contrato: ${donos}`] : []),
-    ...(ocupantes && campos.includes("aluguel") && !campos.includes("ocupantes") ? [`Ocupantes autorizados, além do locatário: ${ocupantes}`] : []),
+    ...(daLocacao ? textoCondicoes(c) : []),
+    ...semCampo("coproprietarios", donos, "Também são locadores, e assinam este contrato: "),
+    ...semCampo("procurador", procurador, "O locador é representado neste contrato por procurador: "),
+    ...(daLocacao
+      ? [
+          ...semCampo("outros_locatarios", outrosLocatarios, "Também são locatários, respondem solidariamente e assinam este contrato: "),
+          ...semCampo("fiadores", fiadoresFora, "Fiadores, que respondem com o locatário e assinam este contrato: "),
+          ...semCampo("ocupantes", ocupantes, "Ocupantes autorizados, além do locatário: "),
+          ...semCampo("finalidade", c.finalidade ?? "", "Finalidade da locação: "),
+        ]
+      : []),
+    ...semCampo("imovel_matricula", matricula && [matricula, cartorio].filter(Boolean).join(", "), "Matrícula do imóvel: "),
   ];
   return {
     coproprietarios: donos,
+    procurador,
     ocupantes,
+    outros_locatarios: outrosLocatarios,
+    fiadores,
+    ...camposDaPessoa("fiador", fiadoresDe(c)[0]),
+    finalidade: c.finalidade ?? "",
+    imovel_matricula: matricula,
+    imovel_cartorio: cartorio,
     ...(condicoes.length ? { condicoes: `${condicoes.join(". ")}.` } : {}),
-    locador_nome: c.proprietario.nome,
-    locador_doc: mascaraDoc(c.proprietario.doc),
-    locatario_nome: c.inquilino.nome,
-    locatario_doc: mascaraDoc(c.inquilino.doc),
+    ...camposDaPessoa("locador", c.proprietario),
+    ...camposDaPessoa("locatario", c.inquilino),
     imovel_endereco: c.endereco,
     imovel_descricao: c.imovel,
     imovel_inscricao: c.codigos?.iptu ?? "",

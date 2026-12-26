@@ -8,20 +8,22 @@ import { EscolherDocumentos } from "@/componentes/escolherDocumentos";
 import { ReguaDoContrato } from "@/componentes/emails";
 import { Formulario, type GrupoDef, obrigatoriosVazios } from "@/componentes/formulario";
 import { type LigacaoEmail, useLigacao } from "@/componentes/ligacoes";
-import { Coproprietarios, Ocupantes } from "@/componentes/partesDoContrato";
+import { Coproprietarios, OutrosFiadores, QuemMaisAluga } from "@/componentes/partesDoContrato";
 import { Botao, cx, Fita, ListaInfo, Nota } from "@/componentes/ui";
 import { faltaNasFaixas } from "@/lib/condicoes";
 import { comContas, contasDe, faltaNasContas } from "@/lib/contasPagamento";
+import { procuradorDe } from "@/lib/contatos";
 import { br } from "@/lib/datas";
 import { concluirEscolha, faltaEscolher, resumoDocumentos, situacaoDocumentos } from "@/lib/documentos";
 import { coproprietariosDe, donosDe, faltaNosDonos, faltaNosOcupantes, ocupantesDe } from "@/lib/donos";
 import { nomePasso, reguaDe } from "@/lib/emails";
 import { encargosNoBoletoDoMes } from "@/lib/encargos";
 import { brl, num } from "@/lib/formato";
-import { intermediacao, NOMES_GARANTIA, taxaAdm, tipoGarantia } from "@/lib/locacao";
+import { intermediacao, NOMES_FINALIDADE, NOMES_GARANTIA, taxaAdm, tipoGarantia } from "@/lib/locacao";
+import { emFrase, faltaNaQualificacao, faltaNasOutrasPartes, fiadoresDe, outrosInquilinosDe } from "@/lib/partes";
 import { chaveRascunho, guardarRascunho, lerRascunho } from "@/lib/rascunho";
 import { acao, useSarto } from "@/lib/store";
-import type { Contrato } from "@/lib/tipos";
+import type { Contrato, Pessoa } from "@/lib/tipos";
 import { GRUPOS } from "./campos";
 
 const CHAVE = chaveRascunho("contrato-etapa", "novo");
@@ -48,9 +50,32 @@ const ETAPAS: Etapa[] = [
   {
     id: "imovel",
     nome: "Imóvel",
-    grupos: [secao("Imóvel", ["modalidade", "honorarios", "cep", "endereco", "bairro", "cidade", "uf", "codigos.iptu", "imovel", "codigo", "mobilia", "moveis"])],
+    grupos: [
+      secao("Imóvel", [
+        "modalidade",
+        "finalidade",
+        "honorarios",
+        "cep",
+        "endereco",
+        "bairro",
+        "cidade",
+        "uf",
+        "matricula",
+        "cartorio",
+        "codigos.iptu",
+        "imovel",
+        "codigo",
+        "mobilia",
+        "moveis",
+      ]),
+    ],
   },
-  { id: "inquilino", nome: "Inquilino", grupos: [secao("Inquilino"), secao("Garantia e seguro")], falta: (k) => faltaNosOcupantes(k.ocupantes) },
+  {
+    id: "inquilino",
+    nome: "Inquilino",
+    grupos: [secao("Inquilino"), secao("Garantia e seguro")],
+    falta: (k) => [...faltaNasOutrasPartes(k), ...faltaNosOcupantes(k.ocupantes)],
+  },
   {
     id: "valores",
     nome: "Valores",
@@ -101,6 +126,14 @@ function Mensagens({ k, onMuda }: { k: Contrato; onMuda: (k: Contrato) => void }
   );
 }
 
+const nomes = (l: { nome: string }[]) => l.map((x) => x.nome).join(", ");
+/** O que falta de cada pessoa para o contrato: não impede de salvar, mas a minuta espera */
+const qualificacoes = (ps: Pessoa[]) =>
+  ps
+    .filter((p) => p.nome.trim())
+    .flatMap((p) => (faltaNaQualificacao(p).length ? [`${p.nome}: falta ${emFrase(faltaNaQualificacao(p))}`] : []))
+    .join("; ") || "completa";
+
 function Conferir({ k, etapas, onIr }: { k: Contrato; etapas: Etapa[]; onIr: (i: number) => void }) {
   const regras = useSarto((s) => s.regras);
   const documentos = useSarto((s) => s.dados.documentos);
@@ -114,17 +147,16 @@ function Conferir({ k, etapas, onIr }: { k: Contrato; etapas: Etapa[]; onIr: (i:
     imovel: [
       ["Imóvel", k.imovel],
       ["Endereço", [k.endereco, k.bairro, k.cidade, k.uf].filter(Boolean).join(", ")],
+      ["Matrícula", [k.matricula, k.cartorio].filter(Boolean).join(", ") || "a informar"],
+      ["Finalidade", k.finalidade ? NOMES_FINALIDADE[k.finalidade] : "a definir"],
       ["A Sarto", adm ? "administra: cobra e repassa" : "só intermediou a locação"],
     ],
     inquilino: [
       ["Inquilino", k.inquilino.nome],
-      [
-        "Ocupantes",
-        ocupantesDe(k)
-          .map((o) => o.nome)
-          .join(", ") || "nenhum",
-      ],
-      ["Garantia", garantia ? NOMES_GARANTIA[garantia] : "a definir"],
+      ...(outrosInquilinosDe(k).length ? ([["Outros inquilinos", nomes(outrosInquilinosDe(k))]] as [string, string][]) : []),
+      ["Ocupantes", nomes(ocupantesDe(k)) || "nenhum"],
+      ["Garantia", [garantia ? NOMES_GARANTIA[garantia] : "a definir", nomes(fiadoresDe(k))].filter(Boolean).join(": ")],
+      ["Qualificação", qualificacoes([k.inquilino, ...outrosInquilinosDe(k), ...fiadoresDe(k)])],
     ],
     valores: [
       ["Aluguel", brl(k.aluguel)],
@@ -135,16 +167,8 @@ function Conferir({ k, etapas, onIr }: { k: Contrato; etapas: Etapa[]; onIr: (i:
     mensagens: [["Avisos por e-mail", regua.length ? regua.map((p) => nomePasso(p).toLowerCase()).join(", ") : "não manda"]],
     repasse: [
       ["Proprietário", k.proprietario.nome],
-      ...(coproprietariosDe(k).length
-        ? ([
-            [
-              "Coproprietários",
-              coproprietariosDe(k)
-                .map((c) => c.nome)
-                .join(", "),
-            ],
-          ] as [string, string][])
-        : []),
+      ...(coproprietariosDe(k).length ? ([["Coproprietários", nomes(coproprietariosDe(k))]] as [string, string][]) : []),
+      ["Qualificação", qualificacoes([k.proprietario, ...(procuradorDe(k.proprietario) ? [procuradorDe(k.proprietario) as Pessoa] : []), ...coproprietariosDe(k)])],
       ...(adm
         ? ([
             ["Taxa da Sarto", `${num(taxaAdm(k, regras))}%`],
@@ -279,7 +303,8 @@ export function CadastroEmEtapas({
           depois={{
             cep: <BuscarCep sozinho cep={k.cep ?? ""} onAchou={(x) => onMuda({ ...k, ...x })} />,
             iptuMensal: <AluguelEscalonado k={k} onMuda={(m) => onMuda({ ...k, ...m })} />,
-            "inquilino.email": <Ocupantes lista={k.ocupantes} onMuda={(ocupantes) => onMuda({ ...k, ocupantes })} />,
+            inquilino: <QuemMaisAluga k={k} onMuda={onMuda} />,
+            fiador: <OutrosFiadores lista={k.outrosFiadores} onMuda={(outrosFiadores) => onMuda({ ...k, outrosFiadores })} />,
             ...(intermediacao(k)
               ? {}
               : {

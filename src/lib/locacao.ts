@@ -6,7 +6,7 @@ import { baseDaTaxa, emAberto, lancamentosDoMes, type LinhaFatura, linhasDaFatur
 import { arred, brl, idFixo } from "./formato";
 import { irrfSugerido } from "./irrf";
 import { mesmoCodigo } from "./jetimob";
-import type { Checklist, Cobranca, ContaInquilino, Contrato, FunilLocacao, ImovelSite, Mobilia, Regras, Renovacao, Repasse, TipoGarantia } from "./tipos";
+import type { Checklist, Cobranca, ContaInquilino, Contrato, Finalidade, FunilLocacao, ImovelSite, Mobilia, Regras, Renovacao, Repasse, TipoGarantia } from "./tipos";
 
 /**
  * 10%; cai para 8% acima de R$ 7.000 ou com 3 ou mais imóveis do mesmo dono. A taxa combinada
@@ -44,6 +44,8 @@ export const NOMES_GARANTIA: Record<TipoGarantia, string> = {
   sem: "Sem garantia",
   outra: "Outra",
 };
+
+export const NOMES_FINALIDADE: Record<Finalidade, string> = { residencial: "Residencial", comercial: "Comercial" };
 
 /** Lê o tipo de garantia do texto antigo, quando o contrato ainda não tem o tipo */
 export function tipoGarantia(k: Pick<Contrato, "garantiaTipo" | "garantia">): TipoGarantia | undefined {

@@ -73,7 +73,7 @@ export function juntarPessoas(d: Base): LinhaPessoa[] {
     const onde = `Contrato ${k.codigo || k.imovel}`.trim();
     juntar(k.proprietario, "proprietario", { rotulo: onde, href: "/locacao" });
     for (const c of k.coproprietarios ?? []) juntar(c, "proprietario", { rotulo: onde, href: "/locacao" });
-    juntar(k.inquilino, "inquilino", { rotulo: onde, href: "/locacao" });
+    for (const p of [k.inquilino, ...(k.outrosInquilinos ?? [])]) juntar(p, "inquilino", { rotulo: onde, href: "/locacao" });
   }
   for (const v of d.vendas) {
     const onde = `Venda ${v.imovelCod || v.imovel}`.trim();

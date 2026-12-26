@@ -4,6 +4,7 @@ import { brl, mascaraDoc, mascaraTel, semAcento } from "./formato";
 import { faltaNasContas, textoPagamento } from "./contasPagamento";
 import { emailsDe, procuradorDe, telsDe } from "./contatos";
 import { coproprietariosDe, faltaNosDonos, faltaNosOcupantes, textoOcupantes } from "./donos";
+import { faltaNasOutrasPartes, outrosFiadoresDe, outrosInquilinosDe, resumoQualificacao } from "./partes";
 import { mobiliaDe, NOMES_GARANTIA, NOMES_MOBILIA, temMoveis, tipoGarantia } from "./locacao";
 import type { Checklist, ColunaQuadro, ContratacaoLocacao, Feito, Operacao, Parecer, Pessoa } from "./tipos";
 
@@ -186,7 +187,8 @@ export function faltaParaContrato(c: ContratacaoLocacao, check: Checklist = chec
     if (!c.inquilino.nome.trim()) f.push("Nome do inquilino");
     if (!c.proprietario.nome.trim()) f.push("Nome do proprietário");
     if (!(c.aluguel > 0)) f.push("Valor do aluguel");
-    for (const x of [...faltaNosDonos(c.coproprietarios), ...(op === "intermediacao" ? [] : faltaNasContas(c)), ...faltaNosOcupantes(c.ocupantes)])
+    const partes = faltaNasOutrasPartes({ ...c.ficha, outrosInquilinos: c.outrosInquilinos });
+    for (const x of [...faltaNosDonos(c.coproprietarios), ...(op === "intermediacao" ? [] : faltaNasContas(c)), ...partes, ...faltaNosOcupantes(c.ocupantes)])
       f.push(x.charAt(0).toUpperCase() + x.slice(1));
     // escalonado: o contrato só nasce com todos os valores
     for (const x of faltaNasFaixas(c.ficha?.faixas)) f.push(x.charAt(0).toUpperCase() + x.slice(1));
@@ -215,19 +217,30 @@ export function textoFicha(c: ContratacaoLocacao): string {
   };
   const resc =
     f.rescisoriaModo === "alugueis" ? `${f.rescisoriaValor || 3} aluguéis, proporcional ao tempo que falta` : `${f.rescisoriaValor || 20}% dos aluguéis que faltam, proporcional`;
+  // renovação, aditivo e distrato: a qualificação já está no contrato que existe
+  const daParte = (papel: string, p?: Pessoa, fim = "") => [
+    `${linhaPessoa(papel, p)}${fim}`,
+    ...(abreContrato(op) && p?.nome?.trim() ? [`  Qualificação: ${resumoQualificacao(p)}`] : []),
+  ];
   const linhas = [
     `FICHA-RESUMO DA LOCAÇÃO: ${NOMES_OPERACAO[op].toUpperCase()}`,
     "",
     `Imóvel: ${c.imovel}${c.bairro ? `, ${c.bairro}` : ""}${c.codigo ? ` (código ${c.codigo})` : ""}`,
-    // renovação, aditivo e distrato: o contrato que já existe tem a dele
-    ...(abreContrato(op) ? [`Inscrição municipal: ${f.inscricaoMunicipal?.trim() || "a informar"}`] : []),
+    // renovação, aditivo e distrato: o contrato que já existe tem as dele
+    ...(abreContrato(op)
+      ? [
+          `Inscrição municipal: ${f.inscricaoMunicipal?.trim() || "a informar"}`,
+          `Matrícula: ${[f.matricula?.trim(), f.cartorio?.trim()].filter(Boolean).join(", ") || "a informar"}`,
+        ]
+      : []),
     `Finalidade: ${v(f.finalidade)}`,
-    linhaPessoa("Proprietário", c.proprietario),
+    ...daParte("Proprietário", c.proprietario),
     // quem mora fora assina por procurador: o contrato diz "representado por"
-    ...(procuradorDe(c.proprietario) ? [linhaPessoa("Procurador do proprietário (assina por ele)", procuradorDe(c.proprietario))] : []),
-    ...coproprietariosDe(c).map((x) => `${linhaPessoa("Coproprietário (assina junto)", x)}${x.parte ? `, ${x.parte}% do repasse` : ""}`),
+    ...(procuradorDe(c.proprietario) ? daParte("Procurador do proprietário (assina por ele)", procuradorDe(c.proprietario)) : []),
+    ...coproprietariosDe(c).flatMap((x) => daParte("Coproprietário (assina junto)", x, x.parte ? `, ${x.parte}% do repasse` : "")),
     ...(textoPagamento(c.proprietario) ? [`Dados para pagamento do proprietário: ${textoPagamento(c.proprietario)}`] : []),
-    linhaPessoa("Inquilino", c.inquilino),
+    ...daParte("Inquilino", c.inquilino),
+    ...outrosInquilinosDe(c).flatMap((x) => daParte("Outro inquilino (aluga e assina junto)", x)),
   ];
   if (op === "renovacao") linhas.push(`Novo fim: ${v(f.novoFim, br)}`, `Novo aluguel: ${v(f.novoAluguel || c.aluguel, brl)}`);
   if (encerraContrato(op)) linhas.push(`Saída combinada em: ${v(f.saidaEm, br)}`);
@@ -244,7 +257,7 @@ export function textoFicha(c: ContratacaoLocacao): string {
     `Início: ${v(f.inicio, br)}. Prazo: ${v(f.meses)} meses. Reajuste anual pelo ${f.indice ?? "IPCA"}`,
     `Garantia: ${g ? NOMES_GARANTIA[g] : "a combinar"}${f.garantiaEmpresa ? `, ${f.garantiaEmpresa}` : ""}${f.garantiaValor ? `, ${brl(f.garantiaValor)}` : ""}`,
   );
-  if (g === "fiador") linhas.push(linhaPessoa("Fiador", f.fiador));
+  if (g === "fiador") linhas.push(...daParte("Fiador", f.fiador), ...outrosFiadoresDe(f).flatMap((x) => daParte("Outro fiador (assina junto)", x)));
   linhas.push(
     "",
     // a lista de pessoas; o card antigo tinha só um texto

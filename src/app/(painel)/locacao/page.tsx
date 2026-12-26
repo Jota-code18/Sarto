@@ -3,7 +3,7 @@ import { useRascunho } from "@/componentes/rascunho";
 import { CertidoesSoltas } from "@/componentes/certidoesSoltas";
 import { ChecklistDocumentos } from "@/componentes/documentos";
 import { ContasPagamento } from "@/componentes/contasPagamento";
-import { Coproprietarios, Ocupantes } from "@/componentes/partesDoContrato";
+import { Coproprietarios, OutrosFiadores, QuemMaisAluga } from "@/componentes/partesDoContrato";
 import { AbaDossie } from "@/componentes/dossie";
 import { type AlvoConta, CelulaConta, GavetaConta } from "@/componentes/encargos";
 import { FinanceiroLigado } from "@/componentes/financeiroLigado";
@@ -44,12 +44,13 @@ import {
   Tabela,
 } from "@/componentes/ui";
 import { useParam } from "@/componentes/uso";
-import { montarDossie, parteDoNegocio } from "@/lib/certidoes";
+import { montarDossie } from "@/lib/certidoes";
 import { br, brComp, competencia, hoje, lerData, maisComp, maisMeses, prazo } from "@/lib/datas";
 import { lerCsv } from "@/lib/extrato";
 import { baixarArquivo, brl, csv, lerValor, mascaraDoc, mascaraTel, novoId, num, semAcento } from "@/lib/formato";
 import { faltaEscolher, resumoDocumentos, situacaoDocumentos } from "@/lib/documentos";
-import { dossieDe, tituloDoDossie } from "@/lib/dossieLocacao";
+import { dossieDe, partesDoDossie, tituloDoDossie } from "@/lib/dossieLocacao";
+import { faltaNasOutrasPartes, fiadoresDe, outrosInquilinosDe } from "@/lib/partes";
 import { emAberto, valorDaFatura } from "@/lib/fatura";
 import { aPedir, CONTAS, comPedido, encargosDoMes, modoEncargos, textoPedido } from "@/lib/encargos";
 import {
@@ -64,6 +65,7 @@ import {
   intermediacao,
   mobiliaDe,
   multaRescisoria,
+  NOMES_FINALIDADE,
   NOMES_GARANTIA,
   proximoReajuste,
   renovar,
@@ -108,11 +110,15 @@ const textoAluguel = (k: Contrato) => {
   return `${brl(aluguelVigente(k, hoje()))}${f ? ` (escalonado: ${brl(f.aluguel)} a partir de ${br(f.em)})` : k.faixas?.length ? " (escalonado)" : ""}`;
 };
 
-/** Coproprietários e ocupantes na visão geral, só quando o contrato tem */
+/** Quem mais está no contrato, na visão geral, só quando há */
 const outrasPartes = (k: Contrato): [string, string][] => {
   const donos = coproprietariosDe(k);
   const ocupantes = ocupantesDe(k);
+  const inquilinos = outrosInquilinosDe(k);
+  const fiadores = fiadoresDe(k);
   return [
+    ...(inquilinos.length ? [["Outros inquilinos", inquilinos.map((p) => p.nome).join(", ")] as [string, string]] : []),
+    ...(fiadores.length ? [[fiadores.length > 1 ? "Fiadores" : "Fiador", fiadores.map((p) => p.nome).join(", ")] as [string, string]] : []),
     ...(donos.length ? [["Coproprietários", donos.map((c) => (c.parte ? `${c.nome} (${num(c.parte)}%)` : c.nome)).join(", ")] as [string, string]] : []),
     ...(ocupantes.length ? [["Ocupantes autorizados", ocupantes.map((o) => o.nome).join(", ")] as [string, string]] : []),
   ];
@@ -445,7 +451,7 @@ export default function Locacao() {
   const lista = daAba
     .filter((l) => modo === "inter" || !f || l.cor === f)
     .filter((l) => !fd || (fd === "faltando" ? l.docs.faltam > 0 : l.docs.faltam === 0))
-    .filter((l) => !t || semAcento(`${l.k.codigo} ${l.k.imovel} ${l.k.inquilino.nome} ${l.k.proprietario.nome} ${dosOutros(l.k).join(" ")}`).includes(t))
+    .filter((l) => !t || semAcento(`${l.k.codigo} ${l.k.imovel} ${l.k.inquilino.nome} ${l.k.proprietario.nome} ${l.k.matricula ?? ""} ${dosOutros(l.k).join(" ")}`).includes(t))
     .sort((a, b) => ["vermelho", "amarelo", "verde"].indexOf(a.cor) - ["vermelho", "amarelo", "verde"].indexOf(b.cor));
   const ver = linhas.find((l) => l.k.id === aberto);
 
@@ -465,6 +471,7 @@ export default function Locacao() {
         ...faltaNasFaixas(atual.faixas),
         ...faltaNosDonos(atual.coproprietarios),
         ...(intermediacao(atual) ? [] : faltaNasContas(atual)),
+        ...faltaNasOutrasPartes(atual),
         ...faltaNosOcupantes(atual.ocupantes),
       ]
     : [];
@@ -1002,6 +1009,8 @@ export default function Locacao() {
                       ...(procuradorDe(atual.proprietario) ? [["Procurador", procuradorDe(atual.proprietario)?.nome] as [string, string]] : []),
                       ...outrasPartes(atual),
                       ["Dados para pagamento", textoPagamento(atual.proprietario)],
+                      ...(atual.finalidade ? [["Finalidade", NOMES_FINALIDADE[atual.finalidade]] as [string, string]] : []),
+                      ...(atual.matricula ? [["Matrícula", [atual.matricula, atual.cartorio].filter(Boolean).join(", ")] as [string, string]] : []),
                     ]}
                   />
                 </div>
@@ -1116,8 +1125,7 @@ export default function Locacao() {
                 podeAbrir={existe && !!atual.inquilino.nome}
                 aviso={!existe ? "Salve o contrato antes de abrir o dossiê." : "Preencha o nome do inquilino para abrir o dossiê."}
                 onAbrir={() => {
-                  const partes = [parteDoNegocio("Inquilino", atual.inquilino, novoId())];
-                  if (atual.fiador?.nome) partes.push(parteDoNegocio("Fiador", atual.fiador, novoId()));
+                  const partes = partesDoDossie(atual, novoId);
                   salvar("dossies", montarDossie({ titulo: tituloDoDossie(atual), origem: "locacao", origemId: atual.id, partes }, novoId));
                   registrar("Jurídico", `abriu o dossiê do contrato ${atual.codigo}`);
                 }}
@@ -1139,7 +1147,8 @@ export default function Locacao() {
                     cep: <BuscarCep cep={atual.cep ?? ""} onAchou={(e) => setEd({ ...atual, ...e })} />,
                     ...(intermediacao(atual) ? {} : { diaVencimento: <ReguaDoContrato k={atual} onMuda={(regua) => setEd({ ...atual, regua })} /> }),
                     iptuMensal: <AluguelEscalonado key={atual.id} k={atual} onMuda={(m) => setEd({ ...atual, ...m })} />,
-                    "inquilino.email": <Ocupantes lista={atual.ocupantes} onMuda={(ocupantes) => setEd({ ...atual, ocupantes })} />,
+                    inquilino: <QuemMaisAluga k={atual} onMuda={setEd} />,
+                    fiador: <OutrosFiadores lista={atual.outrosFiadores} onMuda={(outrosFiadores) => setEd({ ...atual, outrosFiadores })} />,
                     ...(intermediacao(atual)
                       ? {}
                       : {

@@ -1,9 +1,10 @@
 "use client";
-import { Info, Plus, X } from "lucide-react";
+import { ChevronRight, Info, Plus, X } from "lucide-react";
 import { Fragment, type ReactNode, useEffect, useId, useState } from "react";
 import { brl, docValido, lerTel, lerValor, mascaraDoc, mascaraTel, soDigitos } from "@/lib/formato";
-import { NOMES_MOBILIA, temMoveis } from "@/lib/locacao";
-import type { PrazoAdministracao } from "@/lib/tipos";
+import { NOMES_FINALIDADE, NOMES_MOBILIA, temMoveis } from "@/lib/locacao";
+import { ehPJ, emFrase, ESTADOS_CIVIS, faltaNaQualificacao } from "@/lib/partes";
+import type { Pessoa, PrazoAdministracao, Qualificacao } from "@/lib/tipos";
 
 const mostrarNumero = (v: number) => (v ? v.toLocaleString("pt-BR", { maximumFractionDigits: 4 }) : "");
 import { Botao, cx } from "./ui";
@@ -11,7 +12,7 @@ import { Botao, cx } from "./ui";
 export interface CampoDef {
   k: string;
   nome: string;
-  tipo?: "texto" | "dinheiro" | "numero" | "data" | "hora" | "datahora" | "opcoes" | "area" | "doc" | "tel" | "email" | "sim";
+  tipo?: "texto" | "dinheiro" | "numero" | "data" | "hora" | "datahora" | "opcoes" | "area" | "doc" | "tel" | "email" | "sim" | "qualificacao";
   opcoes?: { id: string; nome: string }[] | string[];
   /** colunas ocupadas, de 1 a 6 */
   col?: 1 | 2 | 3 | 4 | 6;
@@ -184,6 +185,12 @@ function Campo({ def, valor, onMuda, outros, onOutros }: { def: CampoDef; valor:
   const t = def.tipo ?? "texto";
   const ops = def.opcoes?.map((o) => (typeof o === "string" ? { id: o, nome: o } : o));
   const docRuim = t === "doc" && soDigitos(valor ?? "").length >= 11 && !docValido(valor);
+  if (t === "qualificacao")
+    return (
+      <div className="col-span-6">
+        <QualificacaoDaPessoa pessoa={valor ?? {}} onMuda={onMuda} />
+      </div>
+    );
   return (
     <div className={COL[def.col ?? 3]}>
       {t !== "sim" && (
@@ -227,6 +234,39 @@ function Campo({ def, valor, onMuda, outros, onOutros }: { def: CampoDef; valor:
       )}
       {(def.dica || docRuim) && <p className={cx("mt-1 text-[12px]", docRuim ? "text-erro" : "text-cinza")}>{docRuim ? "Número inválido: confira os dígitos." : def.dica}</p>}
     </div>
+  );
+}
+
+/** RG, nacionalidade, estado civil, profissão e endereço, no contrato e na ficha da reserva */
+export const CAMPOS_QUALIFICACAO: (CampoDef & { k: keyof Qualificacao })[] = [
+  { k: "rg", nome: "RG e órgão emissor", col: 2 },
+  { k: "nacionalidade", nome: "Nacionalidade", col: 2, sugestoes: ["brasileira", "brasileiro"] },
+  { k: "estadoCivil", nome: "Estado civil", col: 2, sugestoes: ESTADOS_CIVIS },
+  { k: "profissao", nome: "Profissão", col: 2 },
+  { k: "endereco", nome: "Endereço completo", col: 4, dica: "Rua, número, bairro, cidade, UF e CEP, como sai no contrato." },
+];
+const CAMPOS_SEDE = CAMPOS_QUALIFICACAO.filter((c) => c.k === "endereco").map((c) => ({ ...c, nome: "Endereço da sede", col: 6 as const }));
+
+/**
+ * O que o contrato diz da pessoa além do nome e do CPF. Fica dobrada, com o que falta à vista: quem só
+ * quer cadastrar passa direto, e quem vai redigir vê o que pedir.
+ */
+export function QualificacaoDaPessoa<T extends Partial<Pessoa>>({ pessoa, onMuda }: { pessoa: T; onMuda: (p: T) => void }) {
+  const campos = ehPJ({ doc: pessoa.doc ?? "" }) ? CAMPOS_SEDE : CAMPOS_QUALIFICACAO;
+  const falta = faltaNaQualificacao({ ...pessoa, doc: pessoa.doc ?? "" });
+  return (
+    <details className="group rounded-xl border border-linha px-4">
+      <summary className="flex min-h-11 cursor-pointer flex-wrap items-center gap-x-2 py-2 text-[13px] focus-visible:outline-2 focus-visible:outline-carvao">
+        <ChevronRight aria-hidden className="size-4 shrink-0 text-cinza transition-transform group-open:rotate-90 motion-reduce:transition-none" />
+        <span className="font-medium">Qualificação para o contrato</span>
+        <span className="text-cinza">{falta.length ? `Falta ${emFrase(falta)}` : "Completa"}</span>
+      </summary>
+      <div className="grid grid-cols-6 gap-x-4 gap-y-4 pt-2 pb-4">
+        {campos.map((c) => (
+          <Campo key={c.k} def={c} valor={pessoa[c.k]} onMuda={(v) => onMuda({ ...pessoa, [c.k]: v })} />
+        ))}
+      </div>
+    </details>
   );
 }
 
@@ -399,6 +439,23 @@ export const CAMPOS_PESSOA = (p: string, nome = "Nome", obrigatorio = false): Ca
   { k: `${p}.email`, nome: "E-mail", tipo: "email", col: 6, varios: { k: `${p}.outrosEmails`, nome: "Outro e-mail" } },
 ];
 
+/** Quem assina o contrato: os dados da pessoa e a qualificação dela */
+export const CAMPOS_PARTE = (p: string, nome?: string, obrigatorio?: boolean): CampoDef[] => [
+  ...CAMPOS_PESSOA(p, nome, obrigatorio),
+  { k: p, nome: "Qualificação para o contrato", tipo: "qualificacao", col: 6 },
+];
+
+/** Residencial ou comercial: muda as regras da lei para o contrato */
+export const FINALIDADES = Object.entries(NOMES_FINALIDADE).map(([id, nome]) => ({ id, nome }));
+/** Matrícula e cartório do imóvel, no contrato e na ficha do funil. p é o começo do caminho, como "ficha." */
+export const camposMatricula = (p = "", se?: CampoDef["se"]): CampoDef[] =>
+  (
+    [
+      { k: `${p}matricula`, nome: "Matrícula do imóvel", col: 3, dica: "O número, como está no cartório" },
+      { k: `${p}cartorio`, nome: "Cartório de registro", col: 3, dica: "O nome e a cidade, como estão na matrícula" },
+    ] satisfies CampoDef[]
+  ).map((c) => ({ ...c, ...(se ? { se } : {}) }) as CampoDef);
+
 const comProcurador = (v: Record<string, unknown>) => !!(v.proprietario as { temProcurador?: boolean } | undefined)?.temProcurador;
 /** No grupo do proprietário: marcado, abre a seção do procurador logo abaixo */
 export const CAMPO_TEM_PROCURADOR: CampoDef = {
@@ -412,7 +469,7 @@ export const CAMPO_TEM_PROCURADOR: CampoDef = {
 export const GRUPO_PROCURADOR: GrupoDef = {
   grupo: "Procurador do proprietário",
   descricao: "Quem assina o contrato e a vistoria pelo proprietário. A procuração vai em Documentos.",
-  campos: CAMPOS_PESSOA("proprietario.procurador", "Nome do procurador", true).map((c) => ({ ...c, se: comProcurador })),
+  campos: CAMPOS_PARTE("proprietario.procurador", "Nome do procurador", true).map((c) => ({ ...c, se: comProcurador })),
 };
 /** Mobília do imóvel e, com móveis, a relação deles. p é o começo do caminho, como "ficha." */
 export const camposMobilia = (p = "", se?: CampoDef["se"]): CampoDef[] => {

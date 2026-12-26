@@ -1,5 +1,6 @@
 import { destinoDe } from "./contasPagamento";
-import { arred, mascaraDoc, soDigitos } from "./formato";
+import { arred } from "./formato";
+import { pessoaPorExtenso } from "./partes";
 import type { Coproprietario, Ocupante, ParteRepasse, Proprietario, Repasse } from "./tipos";
 
 /**
@@ -98,13 +99,12 @@ export function faltaNosDonos(cs: Coproprietario[] = []): string[] {
 }
 export const faltaNosOcupantes = (os: Ocupante[] = []) => (os.some((o) => !o.nome.trim()) ? ["nome do ocupante"] : []);
 
-const comDoc = (nome: string, doc: string) => `${nome.trim()}${soDigitos(doc) ? `, ${soDigitos(doc).length === 14 ? "CNPJ" : "CPF"} ${mascaraDoc(doc)}` : ""}`;
 /** Para o contrato e a ficha do jurídico: "Fulana, CPF 000 (50%); Sicrano, CPF 000" */
 export const textoCoproprietarios = (k: Pick<ComDonos, "coproprietarios">) =>
   coproprietariosDe(k)
-    .map((c) => `${comDoc(c.nome, c.doc)}${c.parte ? ` (${c.parte.toLocaleString("pt-BR", { maximumFractionDigits: 2 })}%)` : ""}`)
+    .map((c) => `${pessoaPorExtenso(c)}${c.parte ? ` (${c.parte.toLocaleString("pt-BR", { maximumFractionDigits: 2 })}%)` : ""}`)
     .join("; ");
 export const textoOcupantes = (k: { ocupantes?: Ocupante[] }) =>
   ocupantesDe(k)
-    .map((o) => `${comDoc(o.nome, o.doc)}${o.vinculo?.trim() ? ` (${o.vinculo.trim()})` : ""}`)
+    .map((o) => `${pessoaPorExtenso({ nome: o.nome, doc: o.doc })}${o.vinculo?.trim() ? ` (${o.vinculo.trim()})` : ""}`)
     .join("; ");
