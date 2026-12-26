@@ -765,6 +765,7 @@ export function Itens({
   anexos,
   pasta,
   onAnexos,
+  embaixo,
 }: {
   itens: { id: string; nome: string; quem?: string; doc?: boolean; obs?: boolean }[];
   check: Checklist;
@@ -775,6 +776,8 @@ export function Itens({
   anexos?: Anexos;
   pasta?: Pasta;
   onAnexos?: (a: Anexos, c: Checklist) => void;
+  /** o que fica logo abaixo de um item, como os documentos que o provam */
+  embaixo?: Record<string, ReactNode>;
 }) {
   return (
     <ul className="divide-y divide-linha">
@@ -818,6 +821,7 @@ export function Itens({
                 )}
               </div>
             )}
+            {embaixo?.[i.id] && <div className="pb-3 sm:pl-[30px]">{embaixo[i.id]}</div>}
             {i.doc && pasta && onAnexos && (
               <div className="pb-2 pl-[30px]">
                 <Anexar

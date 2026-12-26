@@ -2,24 +2,22 @@
 import { useRascunho } from "@/componentes/rascunho";
 import { Download, Forward, Plus, Trash2 } from "lucide-react";
 import Link from "next/link";
-import { useRef, useState } from "react";
-import { EnvioClickSign } from "@/componentes/assinatura";
+import { useState } from "react";
 import { AbaDossie } from "@/componentes/dossie";
 import { AluguelEscalonado, CondicoesEspeciais } from "@/componentes/condicoes";
-import { FimDoContrato, Pareceres, PastaDrive } from "@/componentes/contrato";
+import { FimDoContrato } from "@/componentes/contrato";
 import { CertidoesSoltas } from "@/componentes/certidoesSoltas";
-import { ChecklistDocumentos } from "@/componentes/documentos";
+import type { DocsDe } from "@/componentes/documentos";
 import { ContasPagamento } from "@/componentes/contasPagamento";
 import { Coproprietarios, OutrosFiadores, OutrosInquilinos, QuemMaisAluga } from "@/componentes/partesDoContrato";
-import { CAMPO_TEM_PROCURADOR, CAMPOS_PARTE, camposMatricula, camposMobilia, FINALIDADES, Formulario, GRUPO_PROCURADOR, type GrupoDef, PRAZOS_ADM } from "@/componentes/formulario";
+import { FaltaParaSalvar, Formulario } from "@/componentes/formulario";
 import { Kanban, SeletorColuna, useColunas } from "@/componentes/quadro";
 import { useBusca } from "@/componentes/busca";
-import { Abas, autoCertidoes, Botao, Busca, Cabecalho, Confirmar, Copiar, Fita, Gaveta, type ItemAuto, Itens, Nota, Selo, Vazio } from "@/componentes/ui";
+import { Abas, autoCertidoes, Botao, Busca, Cabecalho, Confirmar, Copiar, Gaveta, type ItemAuto, Nota, Selo, Vazio } from "@/componentes/ui";
 import { useParam } from "@/componentes/uso";
 import { aluguelNoFim, aluguelVigente, type Condicoes, condicoesDe } from "@/lib/condicoes";
 import { comAssinaturas } from "@/lib/assinaturas";
 import { cobrarCertidoes, comCertidoes, montarDossie } from "@/lib/certidoes";
-import { CODIGO } from "@/lib/encargos";
 import {
   atraso,
   COLUNA_ASSINATURA,
@@ -30,13 +28,10 @@ import {
   driveValido,
   encerraContrato,
   abreContrato,
-  etapasDa,
   faltaParaContrato,
   ITENS_AUTOMATICOS,
-  minutaAprovada,
   NOMES_OPERACAO,
   parecerAtual,
-  pedidoDeDocumentos,
   podeFinalizar,
   textoFicha,
 } from "@/lib/contratacao";
@@ -45,40 +40,23 @@ import { docxDeTexto } from "@/lib/docx";
 import { agora, br, brHora, hoje, maisMeses } from "@/lib/datas";
 import { dossieDe, partesDoDossie } from "@/lib/dossieLocacao";
 import { fiadoresDe, outrosFiadoresDe } from "@/lib/partes";
-import { faltaEscolher, levarParaContrato, paraPedir, type Partes, resumoDocumentos, situacaoDocumentos } from "@/lib/documentos";
-import { mobiliaDe, NOMES_GARANTIA, renovar } from "@/lib/locacao";
+import { comDocsNoCard, lugarNoFunil, porLugar } from "@/lib/docsNoChecklist";
+import { faltaEscolher, levarParaContrato, type Partes, resumoDocumentos, situacaoDocumentos } from "@/lib/documentos";
+import { mobiliaDe, renovar } from "@/lib/locacao";
 import { colunaDoCard } from "@/lib/quadro";
 import { quemPode } from "@/lib/regras";
 import { acao, useSarto } from "@/lib/store";
-import type { ContratacaoLocacao, Contrato, Feito, Operacao } from "@/lib/tipos";
+import type { Checklist, ContratacaoLocacao, Contrato, Feito, Operacao } from "@/lib/tipos";
 import { completarComJetimob, type ImovelJetimob, imovelPorCodigo } from "@/lib/jetimob";
 import { bate, daPessoa, dosOutros } from "@/lib/busca";
 import { comContas, contasDe } from "@/lib/contasPagamento";
 import { faltaNosDonos } from "@/lib/donos";
+import { CAMPOS_DO_CARD } from "./campos";
+import { ChecklistDoCard } from "./checklist";
 
-const GARANTIAS = Object.entries(NOMES_GARANTIA).map(([id, nome]) => ({ id, nome }));
-const nova = (v: Record<string, unknown>) => abreContrato(v.operacao as Operacao | undefined);
-const GRUPOS: GrupoDef[] = [
-  {
-    grupo: "Locação",
-    descricao: "O imóvel e o aluguel combinados na proposta.",
-    campos: [
-      { k: "imovel", nome: "Imóvel", col: 4, obrigatorio: true },
-      { k: "codigo", nome: "Código no JetImob", col: 2 },
-      { k: "bairro", nome: "Bairro", col: 2 },
-      { k: "ficha.inscricaoMunicipal", nome: CODIGO.iptu.nome, col: 2, se: nova, dica: `Fica ${CODIGO.iptu.onde}` },
-      { k: "aluguel", nome: "Aluguel", tipo: "dinheiro", col: 2, obrigatorio: true },
-      ...camposMatricula("ficha.", nova),
-    ],
-  },
-  { grupo: "Inquilino", descricao: "Quem vai alugar. CPF ou CNPJ vai para o contrato e para a DIMOB.", campos: CAMPOS_PARTE("inquilino") },
-  {
-    grupo: "Proprietário",
-    descricao: "Dono do imóvel, que recebe o aluguel. Se mora fora ou outra pessoa assina por ele, marque o procurador.",
-    campos: [...CAMPOS_PARTE("proprietario"), CAMPO_TEM_PROCURADOR],
-  },
-  GRUPO_PROCURADOR,
-];
+type Aba = "dados" | "checklist" | "dossie";
+/** Sem inquilino ainda há o que cadastrar; com ele, o que interessa é o que falta */
+const abaDe = (c: Pick<ContratacaoLocacao, "inquilino"> | undefined): Aba => (c?.inquilino.nome.trim() ? "checklist" : "dados");
 
 /** O contrato que o card vai virar, para o cronograma do aluguel e as condições especiais */
 const condicoesDoCard = (c: ContratacaoLocacao) => ({
@@ -90,126 +68,6 @@ const condicoesDoCard = (c: ContratacaoLocacao) => ({
   indice: c.ficha?.indice ?? "IPCA",
 });
 
-/** Ficha-resumo: o que o jurídico precisa para redigir. Nada é obrigatório; o vazio sai como "a combinar". */
-const comGarantia =
-  (...t: string[]) =>
-  (v: Record<string, unknown>) =>
-    t.includes(String((v.ficha as { garantiaTipo?: string } | undefined)?.garantiaTipo ?? ""));
-const FICHA: GrupoDef[] = [
-  {
-    grupo: "Mudança no contrato",
-    descricao: "O que muda no contrato que já existe.",
-    campos: [
-      { k: "ficha.novoFim", nome: "Novo fim", tipo: "data", col: 3, se: (v) => v.operacao === "renovacao" },
-      { k: "ficha.novoAluguel", nome: "Novo aluguel", tipo: "dinheiro", col: 3, se: (v) => v.operacao === "renovacao" },
-      { k: "ficha.saidaEm", nome: "Data de saída", tipo: "data", col: 3, se: (v) => encerraContrato(v.operacao as Operacao) },
-      { k: "ficha.honorarios", nome: "Honorários da intermediação", tipo: "dinheiro", col: 3, se: (v) => v.operacao === "intermediacao" },
-    ],
-  },
-  {
-    grupo: "Valores e prazo",
-    descricao: "Condições que vão para o contrato. Campo vazio sai como “a combinar” na ficha do jurídico.",
-    campos: [
-      {
-        k: "ficha.finalidade",
-        nome: "Finalidade",
-        tipo: "opcoes",
-        col: 2,
-        opcoes: FINALIDADES,
-        se: nova,
-      },
-      { k: "ficha.inicio", nome: "Início", tipo: "data", col: 2, se: nova },
-      { k: "ficha.meses", nome: "Prazo (meses)", tipo: "numero", col: 2, se: nova },
-      { k: "ficha.diaVencimento", nome: "Dia do vencimento", tipo: "numero", col: 2, se: nova },
-      {
-        k: "ficha.pagamento",
-        nome: "Pagamento",
-        tipo: "opcoes",
-        col: 4,
-        opcoes: [
-          { id: "vencido", nome: "Vencido: paga o mês usado" },
-          { id: "antecipado", nome: "Antecipado: 1º aluguel na assinatura" },
-        ],
-        se: nova,
-      },
-      { k: "ficha.indice", nome: "Índice de reajuste", tipo: "opcoes", col: 2, opcoes: ["IPCA", "IGP-M", "INPC"], se: nova },
-      { k: "ficha.condominio", nome: "Condomínio", tipo: "dinheiro", col: 2, se: nova },
-      { k: "ficha.iptuMensal", nome: "IPTU por mês", tipo: "dinheiro", col: 2, se: nova },
-      { k: "ficha.cep", nome: "CEP do imóvel", col: 2, se: nova, dica: "Vai para a DIMOB" },
-      {
-        k: "ficha.admPrazo",
-        nome: "Prazo da administração",
-        tipo: "opcoes",
-        col: 4,
-        opcoes: PRAZOS_ADM,
-        se: (v) => v.operacao !== "intermediacao" && nova(v),
-        dica: "Do contrato entre a Sarto e o proprietário",
-      },
-      {
-        k: "ficha.semDimob",
-        nome: "Fora da DIMOB",
-        tipo: "sim",
-        col: 4,
-        se: (v) => v.operacao !== "intermediacao" && nova(v),
-        dica: "Marque só se a Sarto não vai receber os aluguéis",
-      },
-      {
-        k: "ficha.encargos",
-        nome: "Condomínio e IPTU",
-        tipo: "opcoes",
-        col: 2,
-        opcoes: [
-          { id: "separados", nome: "O inquilino paga direto" },
-          { id: "no_boleto", nome: "Somados no boleto" },
-          { id: "inclusos", nome: "Inclusos no aluguel" },
-        ],
-        se: nova,
-      },
-    ],
-  },
-  {
-    grupo: "Garantia",
-    descricao: "Como o aluguel fica garantido se o inquilino não pagar.",
-    campos: [
-      { k: "ficha.garantiaTipo", nome: "Tipo", tipo: "opcoes", col: 3, opcoes: GARANTIAS, se: (v) => !encerraContrato(v.operacao as Operacao) },
-      { k: "ficha.garantiaValor", nome: "Valor", tipo: "dinheiro", col: 3, se: comGarantia("caucao", "titulo", "seguro_fianca", "fianca_empresa", "outra") },
-      { k: "ficha.garantiaEmpresa", nome: "Seguradora ou empresa", col: 6, se: comGarantia("seguro_fianca", "fianca_empresa", "titulo", "outra") },
-      ...CAMPOS_PARTE("ficha.fiador", "Fiador").map((c) => ({ ...c, se: comGarantia("fiador") })),
-    ],
-  },
-  {
-    grupo: "Uso do imóvel",
-    descricao: "Quem vai usar o imóvel e como.",
-    campos: [
-      // texto do card antigo; o novo lista cada ocupante junto do inquilino
-      { k: "ficha.ocupantes", nome: "Ocupantes (texto antigo)", col: 3, se: (v) => nova(v) && !!(v.ficha as { ocupantes?: string } | undefined)?.ocupantes },
-      { k: "ficha.animais", nome: "Animais", col: 3, se: nova },
-      ...camposMobilia("ficha.", nova),
-    ],
-  },
-  {
-    grupo: "Saída e cláusulas",
-    descricao: "Aviso prévio, multa por sair antes e o que mais o jurídico precisa saber.",
-    campos: [
-      { k: "ficha.avisoPrevioDias", nome: "Aviso prévio para sair (dias)", tipo: "numero", col: 2, se: nova },
-      {
-        k: "ficha.rescisoriaModo",
-        nome: "Multa rescisória",
-        tipo: "opcoes",
-        col: 2,
-        opcoes: [
-          { id: "pct_restante", nome: "% dos aluguéis que faltam" },
-          { id: "alugueis", nome: "Aluguéis proporcionais" },
-        ],
-        se: nova,
-      },
-      { k: "ficha.rescisoriaValor", nome: "% ou nº de aluguéis", tipo: "numero", col: 2, se: nova },
-      { k: "ficha.entrega", nome: "Pintura e limpeza na entrega", col: 6, dica: "Ex.: devolver pintado na mesma cor e limpo", se: nova },
-      { k: "ficha.clausulas", nome: "Cláusulas especiais", tipo: "area", col: 6, linhas: 3 },
-      { k: "obs", nome: "Observações", tipo: "area", col: 6, linhas: 3 },
-    ],
-  },
-];
 /** A documentação das partes e do imóvel, sem o que só existe depois da assinatura */
 const ANTES_DA_ASSINATURA = new Set(["proprietario", "coproprietario", "inquilino", "outro_inquilino", "ocupante", "fiador", "outro_fiador", "imovel"]);
 /** Renovação, aditivo e saída: quem assina é quem está no contrato. Na saída a garantia já não muda */
@@ -245,10 +103,11 @@ export default function FunilContrato() {
   const { salvar, remover, avisar, registrar, feito, varios } = acao();
   const pc = useParam("c");
   const pAba = useParam("aba");
-  const [aba, setAba] = useState<"proposta" | "dossie">(pAba === "dossie" ? "dossie" : "proposta");
   const colunas = useColunas("contratoLocacao");
   const cards = dados.contratacoes.map((c) => ({ ...novo(""), ...c }));
   const [ed, setEd] = useState<ContratacaoLocacao | null>(() => cards.find((c) => c.id === pc) ?? null);
+  const [aba, setAba] = useState<Aba>(() => (pAba === "dossie" || pAba === "checklist" || pAba === "dados" ? pAba : abaDe(cards.find((c) => c.id === pc))));
+  const [escolhendo, setEscolhendo] = useState(false);
   const [buscando, setBuscando] = useState(false);
   /** O imóvel pelo código, na lista do JetImob que a rota do servidor lê (a chave fica lá) */
   const buscarNoJetimob = async (c: ContratacaoLocacao) => {
@@ -309,18 +168,9 @@ export default function FunilContrato() {
         docsSelecao: ed.docsSelecao,
       }
     : null;
-  // com a escolha feita, o pedido ao cliente leva só o que ela diz e ainda falta
-  const pedidos =
-    partes && ed?.docsSelecao?.feita
-      ? { inquilino: paraPedir("inquilino", partes, dados.documentos), proprietario: paraPedir("proprietario", partes, dados.documentos) }
-      : undefined;
-  const secaoDocs = useRef<HTMLElement>(null);
-  const irAosDocs = () => {
-    secaoDocs.current?.focus({ preventScroll: true });
-    secaoDocs.current?.scrollIntoView({ block: "start" });
-  };
   // documentos das partes e do imóvel completos no painel: a etapa do Drive se marca sozinha
-  const docsAntes = partes ? situacaoDocumentos(partes, dados.documentos).filter((x) => ANTES_DA_ASSINATURA.has(x.item.dono)) : [];
+  const docs = partes ? situacaoDocumentos(partes, dados.documentos) : [];
+  const docsAntes = docs.filter((x) => ANTES_DA_ASSINATURA.has(x.item.dono));
   const docsOk: Feito | undefined =
     partes && resumoDocumentos(docsAntes).faltam === 0
       ? docsAntes
@@ -328,22 +178,21 @@ export default function FunilContrato() {
           .sort((a, b) => b.em.localeCompare(a.em))
           .map((a) => ({ por: a.por, em: a.em }))[0]
       : undefined;
-  // o que o ClickSign já fez (enviado, assinado, vistoria assinada) entra no checklist sozinho
-  const { check, doClicksign } = ed
+  // o que o ClickSign já fez (enviado, assinado, vistoria assinada) entra no checklist sozinho, e o que os documentos provam também
+  const lugares = porLugar(docs, lugarNoFunil);
+  const { check: doPainel, doClicksign } = ed
     ? comAssinaturas(
         comCertidoes(checklistDoCard(ed, docsOk), "certidoes", cert),
         dados.assinaturas.filter((a) => a.contratacaoId === ed.id),
       )
     : { check: {}, doClicksign: [] as string[] };
+  // renovação, aditivo e saída não têm documentos aqui: eles ficam no contrato
+  const { check, marcados } = ed && abreContrato(ed.operacao) ? comDocsNoCard(doPainel, lugares, ed) : { check: doPainel, marcados: [] as string[] };
   const falta = ed ? faltaParaContrato(ed, check) : [];
   const op = ed?.operacao ?? "nova";
-  const etapas = etapasDa(op);
   const alvo = ed?.contratoId ? dados.contratos.find((k) => k.id === ed.contratoId) : undefined;
   const fim = ed ? podeFinalizar(colunas, colunaDoCard(colunas, ed.coluna), falta) : { mostra: false, pode: false };
   const parecer = ed ? parecerAtual(ed) : undefined;
-  const total = etapas.reduce((a, e) => a + e.itens.length, 0);
-  const feitos = etapas.reduce((a, e) => a + e.itens.filter((i) => check[i.id]).length, 0);
-
   const auto: Record<string, ItemAuto> = ed
     ? {
         drive: {
@@ -351,7 +200,7 @@ export default function FunilContrato() {
             ? "Documentos completos no painel"
             : driveValido(ed.drive)
               ? "Pasta do Drive ligada ao card"
-              : `Faltam ${resumoDocumentos(docsAntes).faltam} documentos em Documentos, abaixo`,
+              : `Faltam ${resumoDocumentos(docsAntes).faltam} documentos nos itens acima`,
           regra: "O painel marca este item quando os documentos das partes e do imóvel estão completos aqui (ou o card tem o link de uma pasta do Drive).",
         },
         parecer: {
@@ -359,6 +208,7 @@ export default function FunilContrato() {
           regra: `O jurídico (${quemPode("parecer")}) aceita ou recusa a documentação no card.`,
         },
         certidoes: autoCertidoes(cert),
+        ...Object.fromEntries(marcados.map((id) => [id, { texto: `Marcado pelos documentos: ${check[id]?.por}, ${brHora(check[id]?.em ?? "")}` }])),
         ...Object.fromEntries(
           doClicksign.map((id) => [
             id,
@@ -373,6 +223,21 @@ export default function FunilContrato() {
   const gravar = (c: ContratacaoLocacao) => {
     salvar("contratacoes", c);
     setEd(c);
+  };
+  /** O que o painel marca sozinho não é gravado: sai dos documentos, do ClickSign e do dossiê a cada leitura */
+  const marcar = (n: Checklist) => {
+    if (!ed) return;
+    const feitoAMao = Object.entries(n).filter(([k]) => !ITENS_AUTOMATICOS.includes(k) && !doClicksign.includes(k) && (!marcados.includes(k) || ed.checklist[k]));
+    setEd({ ...ed, checklist: Object.fromEntries(feitoAMao) });
+  };
+  /** Card novo continua aberto depois de salvo, já na escolha dos documentos */
+  const salvarNovo = () => {
+    if (!ed) return;
+    gravar(ed);
+    const escolher = abreContrato(op) && faltaEscolher(ed);
+    avisar(escolher ? "Card salvo. Agora escolha os documentos." : "Card salvo");
+    setEscolhendo(escolher);
+    setAba("checklist");
   };
   const mover = (c: ContratacaoLocacao, coluna: string) => {
     const n = { ...c, coluna, entrouEm: agora() };
@@ -523,6 +388,17 @@ export default function FunilContrato() {
     registrar("Jurídico", `abriu o dossiê de ${ed.inquilino.nome}`);
   };
 
+  const faltaSalvar = ed ? [...(ed.imovel.trim() ? [] : ["imóvel"]), ...faltaNosDonos(ed.coproprietarios)] : [];
+  const podeSalvar = faltaSalvar.length === 0;
+  const de: DocsDe | undefined = partes
+    ? {
+        partes,
+        // antes de salvar, a escolha fica com o resto do que foi digitado
+        onEscolha: (e) => ed && (existe ? gravar({ ...ed, ...e }) : setEd({ ...ed, ...e })),
+        semSalvar: !existe,
+        onDados: () => setAba("dados"),
+      }
+    : undefined;
   const avisoRascunho = useRascunho("contratacao", ed, setEd, cards);
   return (
     <>
@@ -537,7 +413,8 @@ export default function FunilContrato() {
         <Botao
           tom="cheio"
           onClick={() => {
-            setAba("proposta");
+            setAba("dados");
+            setEscolhendo(false);
             // só o card novo espera a escolha dos documentos
             setEd({ ...novo(colunas[0]?.id ?? ""), docsSelecao: {} });
           }}
@@ -561,7 +438,8 @@ export default function FunilContrato() {
         onMover={mover}
         onVoltar={voltar}
         onAbrir={(c) => {
-          setAba("proposta");
+          setAba(abaDe(c));
+          setEscolhendo(false);
           setEd(c);
         }}
       >
@@ -590,6 +468,7 @@ export default function FunilContrato() {
       </Kanban>
 
       <Gaveta
+        larga
         aberta={!!ed}
         titulo={ed?.imovel || "Nova proposta"}
         sub={ed && nomeColuna(ed.coluna)}
@@ -602,11 +481,12 @@ export default function FunilContrato() {
                   Excluir
                 </Botao>
               )}
+              <FaltaParaSalvar falta={faltaSalvar} onDados={() => setAba("dados")} />
               <Botao
                 tom="cheio"
-                disabled={!ed.imovel || faltaNosDonos(ed.coproprietarios).length > 0}
-                title={faltaNosDonos(ed.coproprietarios).length ? `Falta corrigir: ${faltaNosDonos(ed.coproprietarios).join(", ")}` : undefined}
+                disabled={!podeSalvar}
                 onClick={() => {
+                  if (!existe) return salvarNovo();
                   salvar("contratacoes", ed);
                   avisar("Salvo");
                   setEd(null);
@@ -622,7 +502,8 @@ export default function FunilContrato() {
         {ed && (
           <Abas
             itens={[
-              { id: "proposta", nome: "Proposta" },
+              { id: "dados", nome: "Dados" },
+              { id: "checklist", nome: "Checklist e documentos" },
               { id: "dossie", nome: "Dossiê" },
             ]}
             atual={aba}
@@ -646,58 +527,31 @@ export default function FunilContrato() {
             }}
           />
         )}
-        {ed && aba === "proposta" && (
-          <div className="space-y-6">
+        {ed && de && aba === "checklist" && (
+          <ChecklistDoCard
+            key={ed.id}
+            card={ed}
+            existe={existe}
+            check={check}
+            auto={auto}
+            docs={docs}
+            lugares={lugares}
+            de={de}
+            escolhendo={escolhendo}
+            onEscolhendo={setEscolhendo}
+            onCheck={marcar}
+            onDossie={() => setAba("dossie")}
+            onDrive={ligarDrive}
+            onParecer={parecerDo}
+            onSalvar={podeSalvar ? salvarNovo : undefined}
+            alvo={alvo}
+          >
             <SeletorColuna quadro="contratoLocacao" valor={ed.coluna} onMuda={(coluna) => (existe ? mover(ed, coluna) : setEd({ ...ed, coluna }))} />
             {atraso(ed, regras.prazoAnaliseHoras) !== null && (
               <Nota tom="erro">
                 {nomeColuna(ed.coluna)} passou do prazo de {regras.prazoAnaliseHoras}h (entrou em {brHora(ed.entrouEm)}).
               </Nota>
             )}
-            <div className="grid grid-cols-6 gap-x-4 gap-y-4">
-              <label className="col-span-6 text-[12px] font-medium sm:col-span-3">
-                Operação
-                <select
-                  className="campo mt-1"
-                  value={op}
-                  onChange={(e) => setEd({ ...ed, operacao: e.target.value as typeof op, contratoId: abreContrato(e.target.value as Operacao) ? undefined : ed.contratoId })}
-                >
-                  {Object.entries(NOMES_OPERACAO).map(([id, nome]) => (
-                    <option key={id} value={id}>
-                      {nome}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              {!abreContrato(op) && (
-                <label className="col-span-6 text-[12px] font-medium sm:col-span-3">
-                  Contrato que muda
-                  <select
-                    className="campo mt-1"
-                    value={ed.contratoId ?? ""}
-                    onChange={(e) => {
-                      const k = dados.contratos.find((x) => x.id === e.target.value);
-                      setEd({
-                        ...ed,
-                        contratoId: e.target.value || undefined,
-                        ...(k && !ed.imovel ? { imovel: k.imovel, bairro: k.bairro, codigo: ed.codigo || k.codigo, aluguel: aluguelVigente(k, hoje()) } : {}),
-                        // todos do contrato assinam a mudança também
-                        ...(k && !ed.inquilino.nome ? partesDaMudanca(ed, k) : {}),
-                      });
-                    }}
-                  >
-                    <option value="">Escolha</option>
-                    {dados.contratos
-                      .filter((k) => k.status !== "encerrado")
-                      .map((k) => (
-                        <option key={k.id} value={k.id}>
-                          {k.codigo}, {k.imovel}, {k.inquilino.nome}
-                        </option>
-                      ))}
-                  </select>
-                </label>
-              )}
-            </div>
             {existe && (
               <FimDoContrato
                 {...fim}
@@ -717,135 +571,135 @@ export default function FunilContrato() {
                 onFinalizar={ativar}
               />
             )}
-            <Fita parte={feitos} total={total} rotulo="Checklist" />
-            {etapas.map((e) => (
-              <div key={e.id}>
-                <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-[13px] font-semibold uppercase tracking-wide">{e.nome}</h3>
-                  {e.id === "documentacao" && (
-                    <span className="flex flex-wrap gap-2">
-                      {abreContrato(op) && faltaEscolher(ed) ? (
-                        // sem a escolha, o pedido sairia com a lista inteira
-                        <Botao pequeno tom="cheio" disabled={!existe} title={!existe ? "Salve o card antes" : undefined} onClick={irAosDocs}>
-                          Escolher documentos
-                        </Botao>
-                      ) : (
-                        <>
-                          <Copiar
-                            texto={pedidoDeDocumentos(
-                              "inquilino",
-                              ed.inquilino.nome,
-                              ed.imovel,
-                              ed.ficha?.garantiaTipo ? NOMES_GARANTIA[ed.ficha.garantiaTipo] : ed.garantia,
-                              pedidos?.inquilino,
-                            )}
-                          >
-                            Copiar pedido ao inquilino
-                          </Copiar>
-                          <Copiar texto={pedidoDeDocumentos("proprietario", ed.proprietario.nome, ed.imovel, "", pedidos?.proprietario)}>Copiar pedido ao proprietário</Copiar>
-                        </>
-                      )}
-                      <Botao pequeno disabled={!existe} title={!existe ? "Salve o card antes" : undefined} onClick={() => setAba("dossie")}>
-                        Consultas e certidões
+          </ChecklistDoCard>
+        )}
+        {ed && aba === "dados" && (
+          <Formulario
+            grupos={CAMPOS_DO_CARD}
+            valor={ed}
+            onMuda={setEd}
+            indice
+            dicas
+            extras={[
+              {
+                nome: "Operação",
+                descricao: "Locação nova e intermediação abrem um contrato. As outras mudam um que já existe.",
+                conteudo: (
+                  <div className="grid grid-cols-6 gap-x-4 gap-y-4">
+                    <label className="col-span-6 text-[12px] font-medium sm:col-span-3">
+                      Tipo de operação
+                      <select
+                        className="campo mt-1"
+                        value={op}
+                        onChange={(e) => setEd({ ...ed, operacao: e.target.value as typeof op, contratoId: abreContrato(e.target.value as Operacao) ? undefined : ed.contratoId })}
+                      >
+                        {Object.entries(NOMES_OPERACAO).map(([id, nome]) => (
+                          <option key={id} value={id}>
+                            {nome}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    {!abreContrato(op) && (
+                      <label className="col-span-6 text-[12px] font-medium sm:col-span-3">
+                        Contrato que muda
+                        <select
+                          className="campo mt-1"
+                          value={ed.contratoId ?? ""}
+                          onChange={(e) => {
+                            const k = dados.contratos.find((x) => x.id === e.target.value);
+                            setEd({
+                              ...ed,
+                              contratoId: e.target.value || undefined,
+                              ...(k && !ed.imovel ? { imovel: k.imovel, bairro: k.bairro, codigo: ed.codigo || k.codigo, aluguel: aluguelVigente(k, hoje()) } : {}),
+                              // todos do contrato assinam a mudança também
+                              ...(k && !ed.inquilino.nome ? partesDaMudanca(ed, k) : {}),
+                            });
+                          }}
+                        >
+                          <option value="">Escolha</option>
+                          {dados.contratos
+                            .filter((k) => k.status !== "encerrado")
+                            .map((k) => (
+                              <option key={k.id} value={k.id}>
+                                {k.codigo}, {k.imovel}, {k.inquilino.nome}
+                              </option>
+                            ))}
+                        </select>
+                      </label>
+                    )}
+                  </div>
+                ),
+              },
+              ...(abreContrato(op)
+                ? [
+                    {
+                      nome: "Condições especiais",
+                      apos: "Saída e multas",
+                      semTitulo: true,
+                      conteudo: <CondicoesEspeciais semAviso k={condicoesDoCard(ed)} onMuda={mudarCondicoes} />,
+                    },
+                  ]
+                : []),
+              {
+                nome: "Ficha para o jurídico",
+                descricao: "Um resumo do que foi preenchido acima, para redigir o contrato. Campo vazio sai como “a combinar”.",
+                apos: "Cláusulas e observações",
+                conteudo: (
+                  <div className="space-y-3">
+                    {ed.ficha?.enviada && (
+                      <p className="text-[13px] text-cinza">
+                        Encaminhada por {ed.ficha.enviada.por}, {brHora(ed.ficha.enviada.em)}
+                      </p>
+                    )}
+                    <div className="flex flex-wrap gap-2">
+                      <Botao pequeno tom="cheio" disabled={!existe || !ed.imovel} title={!existe ? "Salve o card antes" : undefined} onClick={encaminhar} icone={Forward}>
+                        Encaminhar ao jurídico
                       </Botao>
-                    </span>
-                  )}
+                      <Copiar texto={textoFicha(ed)}>Copiar ficha</Copiar>
+                      <Botao pequeno onClick={async () => baixarArquivo(`ficha-${ed.codigo || "locacao"}.docx`, await docxDeTexto(textoFicha(ed)))} icone={Download}>
+                        Baixar ficha (.docx)
+                      </Botao>
+                    </div>
+                    {!existe && <p className="text-[12px] text-cinza">Salve o card para encaminhar.</p>}
+                  </div>
+                ),
+              },
+            ]}
+            depois={{
+              codigo: (
+                <div className="flex flex-wrap items-center gap-3">
+                  <Botao pequeno disabled={!ed.codigo.trim() || buscando} onClick={() => buscarNoJetimob(ed)}>
+                    {buscando ? "Buscando no JetImob…" : "Buscar no JetImob pelo código"}
+                  </Botao>
+                  <span className="text-[12px] text-cinza">Preenche imóvel, bairro e aluguel que estiverem vazios.</span>
                 </div>
-                <Itens
-                  itens={e.itens}
-                  check={check}
-                  auto={auto}
-                  onMuda={(n) => {
-                    setEd({ ...ed, checklist: Object.fromEntries(Object.entries(n).filter(([k]) => !ITENS_AUTOMATICOS.includes(k) && !doClicksign.includes(k))) });
-                  }}
+              ),
+              ...(op === "intermediacao"
+                ? {}
+                : {
+                    "proprietario.email": (
+                      <ContasPagamento contas={contasDe(ed.proprietario)} onMuda={(contas) => setEd({ ...ed, proprietario: comContas(ed.proprietario, contas) })} />
+                    ),
+                  }),
+              ...(abreContrato(op) ? { aluguel: <AluguelEscalonado key={ed.id} k={condicoesDoCard(ed)} onMuda={mudarCondicoes} /> } : {}),
+              inquilino: abreContrato(op) ? (
+                <QuemMaisAluga k={ed} onMuda={setEd} />
+              ) : (
+                <OutrosInquilinos lista={ed.outrosInquilinos} onMuda={(outrosInquilinos) => setEd({ ...ed, outrosInquilinos })} />
+              ),
+              "ficha.fiador": <OutrosFiadores lista={ed.ficha?.outrosFiadores} onMuda={(outrosFiadores) => setEd({ ...ed, ficha: { ...ed.ficha, outrosFiadores } })} />,
+              "proprietario.temProcurador": (
+                <Coproprietarios
+                  lista={ed.coproprietarios}
+                  principal={ed.proprietario.nome}
+                  // a mudança no contrato não mexe na divisão do repasse
+                  comRepasse={abreContrato(op) && op !== "intermediacao"}
+                  onMuda={(coproprietarios) => setEd({ ...ed, coproprietarios })}
                 />
-                {e.id === "drive" && <PastaDrive link={ed.drive} onLigar={ligarDrive} />}
-                {e.id === "analise" && <Pareceres pareceres={ed.pareceres} onParecer={parecerDo} />}
-                {existe && e.id === "assinatura" && <EnvioClickSign card={ed} doc="contrato" aguardaMinuta={!minutaAprovada(check)} />}
-                {existe && e.id === "vistoria_assinatura" && <EnvioClickSign card={ed} doc="vistoria" />}
-              </div>
-            ))}
-            <Formulario
-              grupos={GRUPOS}
-              valor={ed}
-              onMuda={setEd}
-              dicas
-              depois={{
-                ...(op === "intermediacao"
-                  ? {}
-                  : {
-                      "proprietario.email": (
-                        <ContasPagamento contas={contasDe(ed.proprietario)} onMuda={(contas) => setEd({ ...ed, proprietario: comContas(ed.proprietario, contas) })} />
-                      ),
-                    }),
-                ...(abreContrato(op) ? { aluguel: <AluguelEscalonado key={ed.id} k={condicoesDoCard(ed)} onMuda={mudarCondicoes} /> } : {}),
-                inquilino: abreContrato(op) ? (
-                  <QuemMaisAluga k={ed} onMuda={setEd} />
-                ) : (
-                  <OutrosInquilinos lista={ed.outrosInquilinos} onMuda={(outrosInquilinos) => setEd({ ...ed, outrosInquilinos })} />
-                ),
-                "proprietario.temProcurador": (
-                  <Coproprietarios
-                    lista={ed.coproprietarios}
-                    principal={ed.proprietario.nome}
-                    // a mudança no contrato não mexe na divisão do repasse
-                    comRepasse={abreContrato(op) && op !== "intermediacao"}
-                    onMuda={(coproprietarios) => setEd({ ...ed, coproprietarios })}
-                  />
-                ),
-              }}
-            />
-            <section className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-[13px] font-semibold uppercase tracking-wide">Ficha-resumo para o jurídico</h3>
-                {ed.ficha?.enviada && (
-                  <span className="text-[12px] text-cinza">
-                    Encaminhada por {ed.ficha.enviada.por}, {brHora(ed.ficha.enviada.em)}
-                  </span>
-                )}
-              </div>
-              <Formulario
-                grupos={FICHA}
-                valor={ed}
-                onMuda={setEd}
-                dicas
-                depois={{
-                  "ficha.fiador": <OutrosFiadores lista={ed.ficha?.outrosFiadores} onMuda={(outrosFiadores) => setEd({ ...ed, ficha: { ...ed.ficha, outrosFiadores } })} />,
-                }}
-              />
-              {abreContrato(op) && <CondicoesEspeciais semAviso k={condicoesDoCard(ed)} onMuda={mudarCondicoes} />}
-              <div className="flex flex-wrap gap-2">
-                <Botao pequeno tom="cheio" disabled={!existe || !ed.imovel} title={!existe ? "Salve o card antes" : undefined} onClick={encaminhar} icone={Forward}>
-                  Encaminhar ao jurídico
-                </Botao>
-                <Copiar texto={textoFicha(ed)}>Copiar ficha</Copiar>
-                <Botao pequeno onClick={async () => baixarArquivo(`ficha-${ed.codigo || "locacao"}.docx`, await docxDeTexto(textoFicha(ed)))} icone={Download}>
-                  Baixar ficha (.docx)
-                </Botao>
-              </div>
-            </section>
-            {partes && abreContrato(op) && (
-              <section ref={secaoDocs} tabIndex={-1} className="scroll-mt-6 outline-none" aria-label="Documentos">
-                <h3 className="mb-2 text-[13px] font-semibold uppercase tracking-wide">Documentos</h3>
-                {existe ? <ChecklistDocumentos partes={partes} onEscolha={(e) => gravar({ ...ed, ...e })} /> : <Nota>Salve o card para anexar os documentos.</Nota>}
-              </section>
-            )}
-            {!abreContrato(op) && alvo && (
-              <Nota>
-                Os documentos ficam no contrato {alvo.codigo}. Anexe lá o termo assinado, ou{" "}
-                <Link className="underline underline-offset-4" href={`/locacao?c=${alvo.id}`}>
-                  abra o contrato
-                </Link>
-                .
-              </Nota>
-            )}
-            <div className="flex flex-wrap items-center gap-3">
-              <Botao pequeno disabled={!ed.codigo.trim() || buscando} onClick={() => buscarNoJetimob(ed)}>
-                {buscando ? "Buscando no JetImob…" : "Buscar no JetImob pelo código"}
-              </Botao>
-              <span className="text-[12px] text-cinza">Preenche imóvel, bairro e aluguel que estiverem vazios.</span>
-            </div>
-          </div>
+              ),
+            }}
+          />
         )}
       </Gaveta>
       <Confirmar

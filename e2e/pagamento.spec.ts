@@ -117,6 +117,7 @@ test("funil: inscrição municipal e dados para pagamento ficam no card e seguem
   });
   await page.goto("/locacao/contratacao?c=ctl_pg");
   const g = page.getByRole("dialog");
+  await g.getByRole("tab", { name: "Dados", exact: true }).click();
   await g.getByLabel("Inscrição municipal").fill("000.333.0444.000");
   const contas = g.getByRole("region", { name: "Dados para pagamento" });
   await contas.getByRole("button", { name: "Conta ou chave Pix" }).click();
@@ -127,8 +128,9 @@ test("funil: inscrição municipal e dados para pagamento ficam no card e seguem
   await semRolagem(page);
   await g.getByRole("button", { name: "Salvar", exact: true }).click();
 
-  await page.goto("/locacao/contratacao?c=ctl_pg");
+  await page.goto("/locacao/contratacao?c=ctl_pg&aba=dados");
   await expect(contas.getByLabel(/^Chave Pix/)).toHaveValue("(62) 99999-0000");
+  await g.getByRole("tab", { name: "Checklist e documentos" }).click();
   await g.getByRole("button", { name: /^Ativar contrato/ }).click();
   await expect(page.getByText(/^Contrato ativo em Contratos/)).toBeVisible();
   await page.goto("/locacao?busca=Casa do funil");

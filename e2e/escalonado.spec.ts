@@ -66,15 +66,16 @@ test("funil: o card leva os valores do aluguel e o prazo da administração para
   });
   await page.goto("/locacao/contratacao?c=ctl_esc");
   const g = page.getByRole("dialog");
+  await g.getByRole("tab", { name: "Dados", exact: true }).click();
   await escolher(g);
   await g.getByLabel("2º valor do aluguel", { exact: true }).fill("2100");
   await expect(g.getByRole("listitem").filter({ hasText: /^Aluguéis nº 13 a 30/ })).toContainText("2.100,00");
   await g.getByLabel("Prazo da administração").selectOption({ label: "Indeterminado" });
   // aditivo não abre contrato: não pergunta nada disso
-  await g.getByLabel("Operação").selectOption({ label: "Aditivo" });
+  await g.getByRole("combobox", { name: /^Tipo de operação/ }).selectOption({ label: "Aditivo" });
   await expect(g.getByRole("radio", { name: "Um valor só" })).toHaveCount(0);
   await expect(g.getByLabel("Prazo da administração")).toHaveCount(0);
-  await g.getByLabel("Operação").selectOption({ label: "Nova locação" });
+  await g.getByRole("combobox", { name: /^Tipo de operação/ }).selectOption({ label: "Nova locação" });
   await expect(g.getByLabel("2º valor do aluguel", { exact: true })).toHaveValue(/2\.100,00/);
   await semRolagemLateral(page);
 });

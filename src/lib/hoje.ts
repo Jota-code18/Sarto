@@ -5,6 +5,7 @@ import { atraso, ETAPAS_CONTRATO } from "./contratacao";
 import { agora, br, competencia, diasEntre, hoje, maisComp, maisDias, prazo } from "./datas";
 import { pendenciasDosCasos } from "./acordo";
 import { paraNotificar, prazosAbertos } from "./despejo";
+import { comDocsNoContrato } from "./docsNoChecklist";
 import { mudouDepoisDeAprovar } from "./donos";
 import { situacaoEmissao } from "./fatura";
 import { aDescontar, DESCONTAR_DE, nomeConta } from "./financeiro";
@@ -126,14 +127,14 @@ function pendencias(d: Dados, r: Regras): Pend[] {
 
   /* Locação */
   for (const k of d.contratos.filter((x) => !intermediacao(x)))
-    for (const [i, a] of alertasContrato(k, d.cobrancas, d.contasInquilino, r).entries())
+    for (const [i, a] of alertasContrato(comDocsNoContrato(k, d.documentos ?? []).k, d.cobrancas, d.contasInquilino, r).entries())
       if (a.cor === "vermelho")
         add({
           id: `loc${k.id}${i}`,
           area: "Locação",
           texto: a.texto,
           detalhe: `${k.imovel}, ${k.inquilino.nome}`,
-          href: `/locacao?c=${k.id}${a.tipo === "conta" ? "&aba=contas" : ""}`,
+          href: `/locacao?c=${k.id}${a.tipo === "conta" ? "&aba=contas" : a.tipo === "checklist" ? "&aba=documentos" : ""}`,
           grave: a.tipo === "pagamento" || a.tipo === "conta",
           perfis: ["locacao", "socios"],
         });

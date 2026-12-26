@@ -47,15 +47,16 @@ export interface ItemDoc {
   dado?: (p: Partes) => boolean;
 }
 
+/** Na ordem do cadastro: o imóvel, quem aluga, a garantia e o dono */
 export const GRUPOS_DOC: Record<Dono, string> = {
-  proprietario: "Proprietário",
-  coproprietario: "Coproprietários",
   imovel: "Imóvel",
   inquilino: "Inquilino",
   outro_inquilino: "Outros inquilinos",
   ocupante: "Ocupantes autorizados",
   fiador: "Garantia",
   outro_fiador: "Outros fiadores",
+  proprietario: "Proprietário",
+  coproprietario: "Coproprietários",
   contrato: "Contrato",
   saida: "Saída",
 };
@@ -231,10 +232,15 @@ const chaveImovel = (imovel: string) => semAcento(imovel).replace(/\s+/g, " ").t
 const ANEXO_ANTIGO: Record<string, [keyof Pick<Partes, "anexos" | "anexosSaida">, string]> = {
   "contrato:vistoria_entrada": ["anexos", "vistoria"],
   "contrato:seguro_incendio": ["anexos", "seguro"],
+  // o anexo da garantia valia para qualquer tipo; com fiador, os documentos são dele
+  ...Object.fromEntries(Object.values(DA_GARANTIA).map(([tipo]) => [`fiador:${tipo}`, ["anexos", "garantia"] as ["anexos", string]])),
   "saida:aviso_saida": ["anexosSaida", "aviso"],
   "saida:vistoria_saida": ["anexosSaida", "vistoria"],
   "saida:distrato": ["anexosSaida", "distrato"],
 };
+
+/** Onde o contrato guardava o arquivo deste documento, antes de ele ir para a coleção de documentos */
+export const anexoAntigoDe = (id: string) => ANEXO_ANTIGO[id];
 
 const doMesmoCard = (d: Documento, p: Partes) => (!!p.contratoId && d.contratoId === p.contratoId) || (!!p.contratacaoId && d.contratacaoId === p.contratacaoId);
 

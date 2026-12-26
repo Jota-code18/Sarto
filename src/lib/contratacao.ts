@@ -105,7 +105,8 @@ export const ETAPAS_CONTRATO: EtapaContrato[] = [
 /** Até aqui tudo precisa estar pronto para virar contrato; o resto vai para o checklist do contrato */
 export const COLUNA_ASSINATURA = "assinatura";
 const ATE_ASSINATURA = ETAPAS_CONTRATO.slice(0, ETAPAS_CONTRATO.findIndex((e) => e.id === COLUNA_ASSINATURA) + 1);
-const ITENS_VISTORIA = ETAPAS_CONTRATO.filter((e) => e.id === "vistoria" || e.id === "vistoria_assinatura").flatMap((e) => e.itens.map((i) => i.id));
+/** Da vistoria agendada ao laudo assinado por todos */
+export const ITENS_DA_VISTORIA = ETAPAS_CONTRATO.filter((e) => e.id === "vistoria" || e.id === "vistoria_assinatura").flatMap((e) => e.itens.map((i) => i.id));
 
 /**
  * O contrato só vai para assinatura com a minuta aprovada pelo proprietário (decisão do dono em
@@ -140,7 +141,7 @@ export function checklistDoCard(c: CardContrato, docs?: Feito): Checklist {
   return n;
 }
 
-const vistoriaAssinada = (check: Checklist) => ITENS_VISTORIA.every((i) => !!check[i]);
+const vistoriaAssinada = (check: Checklist) => ITENS_DA_VISTORIA.every((i) => !!check[i]);
 /** Chaves só com contrato assinado e vistoria assinada por todos */
 export const chavesLiberadas = (check: Checklist) => !!check.assinado && vistoriaAssinada(check);
 
