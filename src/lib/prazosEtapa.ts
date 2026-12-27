@@ -1,4 +1,4 @@
-import { atraso, ETAPAS_CONTRATO, etapasDa } from "./contratacao";
+import { atraso, ETAPAS_CONTRATO, etapasDoCard } from "./contratacao";
 import { br, type Dia, diasEntre } from "./datas";
 import { PERMISSOES } from "./permissao";
 import type { Checklist, ContratacaoLocacao, Documento, EtapaCombinada, Perfil } from "./tipos";
@@ -60,7 +60,7 @@ export function avisosDoCard(
   check: Checklist,
   o: { horas: number; diasParado: number; hoje: Dia; agora?: number; docs: Documento[]; nomeColuna?: string },
 ): AvisoEtapa[] {
-  const etapas = etapasDa(c.operacao);
+  const etapas = etapasDoCard(c);
   const daColuna = ETAPAS_CONTRATO.find((e) => e.id === c.coluna);
   const nome = o.nomeColuna || daColuna?.nome || "Contrato";
   const avisos: AvisoEtapa[] = [];

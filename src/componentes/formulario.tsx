@@ -528,7 +528,7 @@ export const GRUPO_PROCURADOR: GrupoDef = {
   descricao: "Quem assina o contrato e a vistoria pelo proprietário. A procuração vai em Documentos.",
   campos: CAMPOS_PARTE("proprietario.procurador", "Nome do procurador", true).map((c) => ({ ...c, se: comProcurador })),
 };
-/** Mobília do imóvel e, com móveis, a relação deles. p é o começo do caminho, como "ficha." */
+/** Mobília do imóvel, a relação dos móveis (se tem) e as regras do proprietário. p é o começo do caminho, como "ficha." */
 export const camposMobilia = (p = "", se?: CampoDef["se"]): CampoDef[] => {
   // o objeto que tem a mobília: o próprio valor ou a ficha dentro dele
   const dono = (v: Record<string, unknown>) => (p ? lerCaminho(v, p.slice(0, -1)) : v) ?? {};
@@ -537,7 +537,7 @@ export const camposMobilia = (p = "", se?: CampoDef["se"]): CampoDef[] => {
       k: `${p}mobilia`,
       nome: "Mobília",
       tipo: "opcoes",
-      col: 2,
+      col: 3,
       opcoes: Object.entries(NOMES_MOBILIA).map(([id, nome]) => ({ id, nome })),
       ...(se ? { se } : {}),
     },
@@ -549,6 +549,15 @@ export const camposMobilia = (p = "", se?: CampoDef["se"]): CampoDef[] => {
       linhas: 3,
       dica: "Vai para o contrato e para a vistoria",
       se: (v) => (!se || se(v)) && temMoveis(dono(v)),
+    },
+    {
+      k: `${p}regrasDono`,
+      nome: "Regras do proprietário",
+      tipo: "area",
+      col: 6,
+      linhas: 3,
+      dica: "Ex.: não aceita animais, não furar as paredes, pintura só com autorização. Sem regra nenhuma, escreva “nenhuma”.",
+      ...(se ? { se } : {}),
     },
   ];
 };

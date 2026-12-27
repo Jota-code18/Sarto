@@ -195,6 +195,16 @@ describe("documentos no painel", () => {
     expect(moveis({ mobilia: "sem", mobiliado: true })).toBe(false);
   });
 
+  it("com os móveis escritos, o papel deixa de ser cobrado, menos no contrato antigo, sem escolha de documentos", () => {
+    const opcional = (x: Partial<Contrato>, contratoId?: string) =>
+      !!documentosExigidos({ ...partes(contrato({ mobilia: "total", moveis: "Sofá e geladeira", ...x })), contratoId }).find((i) => i.id === "imovel:moveis")?.opcional;
+    const feita = { por: "Verônica", em: "2026-12-01T10:00:00.000Z" };
+    expect(opcional({}, undefined)).toBe(true);
+    expect(opcional({ docsSelecao: { feita } }, "k1")).toBe(true);
+    expect(opcional({}, "k1")).toBe(false);
+    expect(opcional({ moveis: "  " }, undefined)).toBe(false);
+  });
+
   it("proprietário com procurador: a procuração e o documento do procurador entram; o contato pode ser só um e-mail a mais", () => {
     const ids = (x: Partial<Contrato>) => documentosExigidos(partes(contrato(x))).map((i) => i.id);
     expect(ids({})).not.toContain("proprietario:procuracao_procurador");

@@ -1,4 +1,4 @@
-import { chavesLiberadas, ITENS_DA_VISTORIA } from "./contratacao";
+import { chavesLiberadas, faltaNoImovel, ITENS_DA_VISTORIA } from "./contratacao";
 import { hoje } from "./datas";
 import { type ItemDoc, resumoDocumentos, type SituacaoDoc, situacaoDocumentos } from "./documentos";
 import { ehPJ } from "./partes";
@@ -12,7 +12,15 @@ import type { Checklist, ContratacaoLocacao, Contrato, Documento, Feito } from "
  */
 type Lugar = Pick<ItemDoc, "dono" | "tipo">;
 
-const RENDA = new Set(["imposto_renda", "renda", "atividade"]);
+const DA_RENDA: Record<string, string> = { imposto_renda: "ir_inquilino", renda: "comprovantes_inquilino", atividade: "atividade_inquilino" };
+const DO_IMOVEL: Record<string, string> = {
+  matricula: "matricula_imovel",
+  iptu: "iptu_imovel",
+  endereco_imovel: "endereco_imovel",
+  talao_agua: "agua_imovel",
+  talao_energia: "energia_imovel",
+  moveis: "regras_imovel",
+};
 const ADMINISTRACAO = new Set(["contrato_adm", "procuracao", "aditivo_adm"]);
 /** A garantia que é um papel só (apólice, depósito, título); a do fiador são os documentos dele */
 const DA_GARANTIA = new Set(["apolice_fianca", "certificado_fianca", "comprovante_caucao", "titulo", "garantia"]);
@@ -22,12 +30,12 @@ export const naEtapa = (id: string) => `etapa:${id}`;
 
 /** O item do funil a que o documento pertence. Sem lugar, ele fica em Outros documentos. */
 export function lugarNoFunil({ dono, tipo }: Lugar): string | undefined {
-  if (dono === "inquilino" || dono === "outro_inquilino") return RENDA.has(tipo) ? "renda_inquilino" : "docs_inquilino";
+  if (dono === "inquilino" || dono === "outro_inquilino") return DA_RENDA[tipo] ?? "docs_inquilino";
   if (dono === "ocupante") return "docs_inquilino";
   if (dono === "fiador" || dono === "outro_fiador") return "docs_garantia";
   if (dono === "proprietario") return tipo === "pix" ? "banco_proprietario" : "docs_proprietario";
   if (dono === "coproprietario") return "docs_proprietario";
-  if (dono === "imovel") return ADMINISTRACAO.has(tipo) ? "adm_assinado" : "docs_imovel";
+  if (dono === "imovel") return ADMINISTRACAO.has(tipo) ? "adm_assinado" : (DO_IMOVEL[tipo] ?? "outros_imovel");
   if (tipo === "contrato_locacao") return "assinado";
   if (tipo === "vistoria_entrada") return naEtapa("vistoria_assinatura");
   if (tipo === "seguro_incendio") return naEtapa("garantia");
@@ -82,17 +90,27 @@ export function porLugar(s: SituacaoDoc[], lugar: (x: Lugar) => string | undefin
   return { lugares, soltos };
 }
 
+/** O autor da marca que não veio de arquivo nenhum, e sim do que está escrito no cadastro */
+export const PELOS_DADOS = "Painel, pelos dados";
+
 /** Quem anexou o último arquivo e quando. Sem arquivo (só dado do cadastro), a marca é do painel. */
 function ultimoArquivo(docs: SituacaoDoc[], quando: string): Feito {
   const a = docs
     .flatMap((x) => (x.estado !== "ok" ? [] : [x.doc?.arquivo ?? x.anexo]))
     .flatMap((x) => (x ? [x] : []))
     .sort((x, y) => y.em.localeCompare(x.em))[0];
-  return a ? { por: a.por, em: a.em } : { por: "Painel, pelos dados", em: quando };
+  return a ? { por: a.por, em: a.em } : { por: PELOS_DADOS, em: quando };
 }
 
 /** Itens que são só reunir papel: sem nenhum documento escolhido, não há o que esperar */
-const SO_DOCUMENTOS = ["docs_inquilino", "renda_inquilino", "docs_garantia", "docs_proprietario", "docs_imovel", "adm_assinado"];
+const SO_DOCUMENTOS = [
+  "docs_inquilino",
+  ...Object.values(DA_RENDA),
+  "docs_garantia",
+  "docs_proprietario",
+  ...Object.values(DO_IMOVEL).filter((id) => id !== "regras_imovel"),
+  "adm_assinado",
+];
 
 /** O que falta ao proprietário para o item da profissão e do banco, além da conta */
 const faltaProfissao = (c: Pick<ContratacaoLocacao, "proprietario">) => !ehPJ(c.proprietario) && !c.proprietario.profissao?.trim();
@@ -104,7 +122,7 @@ const faltaProfissao = (c: Pick<ContratacaoLocacao, "proprietario">) => !ehPJ(c.
 export function comDocsNoCard(
   check: Checklist,
   { lugares }: DocsPorLugar,
-  c: Pick<ContratacaoLocacao, "docsSelecao" | "proprietario">,
+  c: Pick<ContratacaoLocacao, "docsSelecao" | "proprietario"> & Partial<Pick<ContratacaoLocacao, "aluguel" | "ficha">>,
   quando: string = hoje(),
 ): { check: Checklist; marcados: string[] } {
   const n: Checklist = { ...check };
@@ -124,7 +142,12 @@ export function comDocsNoCard(
     pronto(id);
     if (feita && !lugares[id]?.total) marca([id], feita);
   }
+  // este só existe no card que pediu algo a mais do imóvel
+  pronto("outros_imovel");
   if (!faltaProfissao(c)) pronto("banco_proprietario");
+  // o que o proprietário combinou está escrito, com os móveis na lista ou no papel anexado
+  const moveis = lugares.regras_imovel;
+  if (!faltaNoImovel(c, !!moveis?.completos).length && (!moveis?.total || moveis.completos)) marca(["regras_imovel"], ultimoArquivo(moveis?.docs ?? [], quando));
   // apólice, depósito ou título no painel: a garantia está formalizada. Com fiador, quem formaliza é o contrato
   const papel = lugares.docs_garantia?.docs.filter((x) => DA_GARANTIA.has(x.item.tipo)) ?? [];
   if (papel.length > 0 && papel.every((x) => x.estado === "ok")) marca(["garantia"], ultimoArquivo(papel, quando));

@@ -400,6 +400,8 @@ export interface Contrato {
   /** antigo, antes da escolha de mobília: lido por mobiliaDe */
   mobiliado?: boolean;
   moveis?: string;
+  /** o que o proprietário pede: animais, obras, uso do imóvel */
+  regrasDono?: string;
   renovacoes?: Renovacao[];
   /** documentos do checklist que não se aplicam a este contrato */
   docsDispensados?: Checklist;
@@ -714,6 +716,8 @@ interface FichaLocacao {
   mobilia?: Mobilia;
   mobiliado?: boolean;
   moveis?: string;
+  /** o que o proprietário pede: animais, obras, uso do imóvel */
+  regrasDono?: string;
   avisoPrevioDias?: number;
   rescisoriaModo?: "pct_restante" | "alugueis";
   rescisoriaValor?: number;

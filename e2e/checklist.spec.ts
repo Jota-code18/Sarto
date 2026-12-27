@@ -81,7 +81,10 @@ test("funil: card novo escolhe os documentos, e o arquivo marca o item do checkl
   const linha = g.getByRole("listitem").filter({ has: page.getByRole("checkbox", { name: /^Inquilino: documento/ }) });
   await linha.getByLabel(FOTO).setInputFiles(pdf("rg-lia.pdf"));
   await expect(item).toBeChecked();
-  await expect(item).toBeDisabled();
+  // o painel é quem marca: o clique só diz de onde veio a marca
+  await item.click();
+  await expect(item).toBeChecked();
+  await expect(page.locator("[popover][aria-live]").getByText(/^Marcado pelos documentos: /)).toBeVisible();
   await expect(linha.getByText(/^Marcado pelos documentos: /)).toBeVisible();
   await semRolagem(page);
 
@@ -138,10 +141,10 @@ test("contrato: anexar o seguro marca o item, e a lista de contratos conta", asy
   await expect(seguro).toBeChecked();
   await expect(g.getByRole("button", { name: "apolice.pdf" })).toBeVisible();
   // as chaves esperam o laudo, que mora no item da vistoria
-  await expect(g.getByRole("checkbox", { name: "Chaves entregues" })).toBeDisabled();
+  await expect(g.getByRole("checkbox", { name: "Chaves entregues" })).toHaveAttribute("aria-readonly", "true");
   await g.getByRole("region", { name: "Vistoria de entrada" }).locator('input[type="file"]').setInputFiles(pdf("laudo.pdf"));
   await expect(g.getByRole("checkbox", { name: "Vistoria de entrada com laudo" })).toBeChecked();
-  await expect(g.getByRole("checkbox", { name: "Chaves entregues" })).toBeEnabled();
+  await expect(g.getByRole("checkbox", { name: "Chaves entregues" })).not.toHaveAttribute("aria-readonly");
   await semRolagem(page);
 
   // a visão geral diz o que falta e leva ao checklist
@@ -152,4 +155,95 @@ test("contrato: anexar o seguro marca o item, e a lista de contratos conta", asy
   await expect(seguro).toBeChecked();
   await g.getByRole("button", { name: "Fechar" }).click();
   await expect(page.getByRole("row").filter({ hasText: "Casa do seguro" })).toContainText("2 de 7");
+});
+
+test("funil: item do painel diz o que falta ao clicar e leva até o documento", async ({ page }) => {
+  await comExemplos(page, "locacao", (d) => {
+    const c = d.contratacoes[0];
+    d.contratacoes.push({
+      ...c,
+      id: "ctl_falta",
+      imovel: "Casa do clique",
+      operacao: undefined,
+      contratoId: undefined,
+      drive: "",
+      driveEm: undefined,
+      pareceres: [],
+      checklist: {},
+      ficha: undefined,
+      inquilino: pessoa("Lia Teste"),
+      docsSelecao: { feita: { por: "Verônica", em: "2026-12-01T10:00:00.000Z" } },
+    });
+  });
+  await page.goto("/locacao/contratacao?c=ctl_falta");
+  const g = page.getByRole("dialog");
+  const aviso = page.locator("[popover][aria-live]");
+
+  // cada documento é um item, com o arquivo dele embaixo
+  for (const nome of ["declaração de imposto de renda", "últimos 3 comprovantes de renda", "comprovante de atividade profissional"])
+    await expect(g.getByRole("checkbox", { name: `Inquilino: ${nome}` })).toBeVisible();
+  for (const nome of ["matrícula atualizada", "IPTU", "comprovante de endereço", "talão de água", "talão de energia"])
+    await expect(g.getByRole("checkbox", { name: `Imóvel: ${nome}` })).toBeVisible();
+  const iptu = g.getByRole("listitem").filter({ has: page.getByRole("checkbox", { name: "Imóvel: IPTU" }) });
+  await iptu.getByLabel("Anexar IPTU").setInputFiles(pdf("iptu.pdf"));
+  await expect(g.getByRole("checkbox", { name: "Imóvel: IPTU" })).toBeChecked();
+  await expect(g.getByRole("checkbox", { name: "Imóvel: matrícula atualizada" })).not.toBeChecked();
+
+  // documentação: o clique diz o que falta pelo nome e leva ao primeiro
+  const docs = g.getByRole("checkbox", { name: /no painel \(ou pasta do Drive\)/ });
+  await docs.click();
+  await expect(docs).not.toBeChecked();
+  await expect(aviso.getByText(/^Falta: .+\(.+\)/)).toBeVisible();
+  await expect(g.locator("[data-doc]:focus")).toBeInViewport();
+  await docs.scrollIntoViewIfNeeded();
+  await g.getByRole("button", { name: "Ir para o que falta" }).click();
+  await expect(g.locator("[data-doc]:focus")).toBeInViewport();
+
+  // parecer: diz de quem é a vez
+  const parecer = g.getByRole("checkbox", { name: "Documentação aceita pelo jurídico" });
+  await parecer.click();
+  await expect(parecer).not.toBeChecked();
+  await expect(aviso.getByText(/^Falta o parecer\. Quem aceita ou recusa é o jurídico/)).toBeVisible();
+  await semRolagem(page);
+});
+
+test("funil: mobília e regras do proprietário são escritas embaixo do item delas", async ({ page }) => {
+  await comExemplos(page, "locacao", (d) => {
+    const c = d.contratacoes[0];
+    d.contratacoes.push({
+      ...c,
+      id: "ctl_regras",
+      imovel: "Casa das regras",
+      operacao: undefined,
+      contratoId: undefined,
+      checklist: {},
+      aluguel: 2000,
+      ficha: undefined,
+      inquilino: pessoa("Lia Teste"),
+      docsSelecao: { feita: { por: "Verônica", em: "2026-12-01T10:00:00.000Z" } },
+    });
+  });
+  await page.goto("/locacao/contratacao?c=ctl_regras");
+  const g = page.getByRole("dialog");
+  const item = g.getByRole("checkbox", { name: "Imóvel: valores, mobília e regras do proprietário" });
+  await expect(item).not.toBeChecked();
+  await expect(g.getByText("Falta escrever: mobília, regras do proprietário")).toBeVisible();
+  await g.getByLabel("Mobília", { exact: true }).selectOption({ label: "100% mobiliado" });
+  await expect(g.getByText("Falta escrever: relação de móveis, regras do proprietário")).toBeVisible();
+  // os móveis escritos dispensam o arquivo com a mesma lista
+  await expect(g.getByLabel("Anexar Relação de móveis")).toBeAttached();
+  await g.getByRole("textbox", { name: "Relação de móveis" }).fill("Sofá e geladeira");
+  await expect(g.getByLabel("Anexar Relação de móveis")).toHaveCount(0);
+  await expect(item).not.toBeChecked();
+  await g.getByRole("textbox", { name: "Regras do proprietário" }).fill("Não aceita animais.");
+  // completo, o item se marca e o campo continua aberto para quem ainda escreve
+  await expect(item).toBeChecked();
+  await expect(g.getByRole("textbox", { name: "Regras do proprietário" })).toBeFocused();
+  await semRolagem(page);
+
+  // é o mesmo campo da aba Dados
+  await g.getByRole("button", { name: "Salvar", exact: true }).click();
+  await page.goto("/locacao/contratacao?c=ctl_regras");
+  await g.getByRole("tab", { name: "Dados", exact: true }).click();
+  await expect(g.getByRole("textbox", { name: "Regras do proprietário" })).toHaveValue("Não aceita animais.");
 });

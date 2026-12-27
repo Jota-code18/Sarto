@@ -81,6 +81,8 @@ export interface Partes {
   mobilia?: Mobilia;
   /** contrato antigo, antes da escolha de mobília */
   mobiliado?: boolean;
+  /** os móveis escritos no cadastro: valem pela relação em papel */
+  moveis?: string;
   adm?: { anterior?: string };
   /** intermediação: sem contrato de administração, procuração nem Pix do repasse */
   modalidade?: Contrato["modalidade"];
@@ -173,6 +175,9 @@ const DA_GARANTIA: Partial<Record<TipoGarantia, [string, string]>> = {
   outra: ["garantia", "Documento da garantia"],
 };
 
+/** Com os móveis escritos, o papel fica se quiser. O contrato antigo, sem escolha de documentos, segue com a lista inteira */
+const moveisEscritos = (p: Partes) => !!p.moveis?.trim() && (!p.contratoId || !!p.docsSelecao?.feita);
+
 /** A lista do que o contrato (ou o card do funil) precisa ter */
 export function documentosExigidos(p: Partes): ItemDoc[] {
   const it = (dono: Dono, tipo: string, nome: string, extra: Partial<ItemDoc> = {}): ItemDoc => ({ id: `${dono}:${tipo}`, tipo, nome, dono, ...extra });
@@ -192,7 +197,7 @@ export function documentosExigidos(p: Partes): ItemDoc[] {
     // o proprietário manda os talões: mostram o código do imóvel na Saneago e na Equatorial e se há conta em aberto
     it("imovel", "talao_agua", "Talão de água, enviado pelo proprietário"),
     it("imovel", "talao_energia", "Talão de energia, enviado pelo proprietário"),
-    ...(temMoveis(p) ? [it("imovel", "moveis", "Relação de móveis")] : []),
+    ...(temMoveis(p) ? [it("imovel", "moveis", "Relação de móveis", moveisEscritos(p) ? { opcional: true } : {})] : []),
     ...(p.modalidade === "intermediacao"
       ? []
       : [

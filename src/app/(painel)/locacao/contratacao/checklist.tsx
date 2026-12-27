@@ -9,15 +9,16 @@ import { ComDocumentoAoLado } from "@/componentes/documentoAoLado";
 import { ComIndice, irPara, SecaoComTitulo } from "@/componentes/indice";
 import { ReceberArquivos } from "@/componentes/receberArquivos";
 import { Botao, Copiar, Fita, type ItemAuto, Itens, Nota } from "@/componentes/ui";
-import { abreContrato, etapasDa, minutaAprovada, pedidoDeDocumentos } from "@/lib/contratacao";
+import { abreContrato, etapasDoCard, minutaAprovada, pedidoDeDocumentos } from "@/lib/contratacao";
 import { type DocsPorLugar, naEtapa } from "@/lib/docsNoChecklist";
 import { faltaEscolher, paraPedir, type SituacaoDoc } from "@/lib/documentos";
 import { NOMES_GARANTIA } from "@/lib/locacao";
 import { useSarto } from "@/lib/store";
 import type { Checklist, ContratacaoLocacao, Contrato } from "@/lib/tipos";
 import { CombinadoDaEtapa } from "./combinado";
+import { CombinadoDoImovel } from "./imovel";
 
-const ancora = (etapa: string) => `etapa-${etapa}`;
+export const ancora = (etapa: string) => `etapa-${etapa}`;
 const ANCORA_OUTROS = "etapa-outros";
 
 /** Copia a mensagem que pede ao cliente os documentos dele */
@@ -58,6 +59,7 @@ export function ChecklistDoCard({
   onEscolher,
   onCheck,
   onEtapas,
+  onCard,
   onDossie,
   onDrive,
   onParecer,
@@ -77,6 +79,8 @@ export function ChecklistDoCard({
   onCheck: (c: Checklist) => void;
   /** responsáveis e prazo de cada etapa */
   onEtapas: (e: ContratacaoLocacao["etapas"]) => void;
+  /** os valores, a mobília e as regras escritos embaixo do item deles */
+  onCard: (c: ContratacaoLocacao) => void;
   onDossie: () => void;
   onDrive: (url: string) => void;
   onParecer: (aceita: boolean, obs: string) => boolean;
@@ -86,9 +90,8 @@ export function ChecklistDoCard({
   /** a situação do card, antes das etapas */
   children?: ReactNode;
 }) {
-  const op = card.operacao ?? "nova";
-  const etapas = etapasDa(op);
-  const comDocumentos = abreContrato(op);
+  const etapas = etapasDoCard(card);
+  const comDocumentos = abreContrato(card.operacao);
   const porEscolher = comDocumentos && faltaEscolher(card);
   // antes da escolha a lista ainda não disse o que pedir; na mudança de contrato, os documentos ficam nele
   const mostraDocs = comDocumentos && !porEscolher;
@@ -100,6 +103,12 @@ export function ChecklistDoCard({
 
   const embaixo: Record<string, ReactNode> = {
     ...Object.fromEntries(Object.entries(mostraDocs ? lugares.lugares : {}).map(([id, d]) => [id, <DocsNoItem key={id} do={d} {...de} />])),
+    regras_imovel: (
+      <div className="space-y-2">
+        <CombinadoDoImovel card={card} relacaoAnexada={!!lugares.lugares.regras_imovel?.completos} onMuda={onCard} />
+        {mostraDocs && <DocsNoItem do={lugares.lugares.regras_imovel} {...de} />}
+      </div>
+    ),
     certidoes: (
       <Botao pequeno onClick={onDossie}>
         Consultas e certidões

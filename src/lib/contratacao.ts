@@ -4,7 +4,7 @@ import { brl, mascaraDoc, mascaraTel, semAcento } from "./formato";
 import { faltaNasContas, textoPagamento } from "./contasPagamento";
 import { emailsDe, procuradorDe, telsDe } from "./contatos";
 import { coproprietariosDe, faltaNosDonos, faltaNosOcupantes, textoOcupantes } from "./donos";
-import { faltaNasOutrasPartes, outrosFiadoresDe, outrosInquilinosDe, resumoQualificacao } from "./partes";
+import { ehPJ, faltaNasOutrasPartes, outrosFiadoresDe, outrosInquilinosDe, resumoQualificacao } from "./partes";
 import { mobiliaDe, NOMES_GARANTIA, NOMES_MOBILIA, temMoveis, tipoGarantia } from "./locacao";
 import type { Checklist, ColunaQuadro, ContratacaoLocacao, Feito, Operacao, Parecer, Pessoa } from "./tipos";
 
@@ -19,8 +19,13 @@ export interface EtapaContrato {
   nome: string;
   /** prazo da coluna em horas, contado da entrada do card nela */
   prazo?: "analise";
-  itens: { id: string; nome: string; doc?: boolean }[];
+  /** `se`: o item só aparece no card em que ele faz sentido */
+  itens: { id: string; nome: string; doc?: boolean; se?: (c: DoCard) => boolean }[];
 }
+type DoCard = Partial<Pick<ContratacaoLocacao, "operacao" | "inquilino" | "outrosInquilinos" | "docsSelecao">>;
+
+/** Imposto de renda e atividade profissional são de pessoa física; a empresa entrega só o faturamento */
+const alugaPessoaFisica = (c: DoCard) => !c.inquilino || [c.inquilino, ...outrosInquilinosDe(c)].some((p) => !ehPJ(p));
 
 /** O que os dois funis de contrato têm em comum: checklist, pasta do Drive e pareceres */
 interface CardContrato {
@@ -51,11 +56,18 @@ export const ETAPAS_CONTRATO: EtapaContrato[] = [
     nome: "Documentação completa",
     itens: [
       { id: "docs_inquilino", nome: "Inquilino: documento com foto, estado civil e comprovante de residência" },
-      { id: "renda_inquilino", nome: "Inquilino: imposto de renda, 3 comprovantes de renda e atividade profissional" },
+      { id: "ir_inquilino", nome: "Inquilino: declaração de imposto de renda", se: alugaPessoaFisica },
+      { id: "comprovantes_inquilino", nome: "Inquilino: últimos 3 comprovantes de renda" },
+      { id: "atividade_inquilino", nome: "Inquilino: comprovante de atividade profissional", se: alugaPessoaFisica },
       { id: "docs_garantia", nome: "Garantia: documentos da garantia escolhida" },
       { id: "docs_proprietario", nome: "Proprietário: documento com foto, estado civil e comprovante de residência" },
       { id: "banco_proprietario", nome: "Proprietário: profissão e dados bancários com Pix" },
-      { id: "docs_imovel", nome: "Imóvel: matrícula atualizada, IPTU, comprovante de endereço e talões de água e energia" },
+      { id: "matricula_imovel", nome: "Imóvel: matrícula atualizada" },
+      { id: "iptu_imovel", nome: "Imóvel: IPTU" },
+      { id: "endereco_imovel", nome: "Imóvel: comprovante de endereço" },
+      { id: "agua_imovel", nome: "Imóvel: talão de água" },
+      { id: "energia_imovel", nome: "Imóvel: talão de energia" },
+      { id: "outros_imovel", nome: "Imóvel: outros documentos pedidos", se: (c) => !!c.docsSelecao?.extras?.some((x) => x.dono === "imovel") },
       { id: "regras_imovel", nome: "Imóvel: valores, mobília e regras do proprietário" },
       { id: "adm_assinado", nome: "Proprietário: contrato de administração e procuração assinados (ou aditivo)" },
       { id: "certidoes", nome: "Certidões e consultas em dia" },
@@ -102,9 +114,28 @@ export const ETAPAS_CONTRATO: EtapaContrato[] = [
   { id: "chaves", nome: "Termo de entrega de chaves", itens: [{ id: "chaves", nome: "Termo de entrega de chaves assinado na entrega" }] },
 ];
 
+/**
+ * Itens que juntavam vários documentos e viraram um por documento. A marca feita no antigo vale para
+ * todos os que saíram dele.
+ */
+const ITENS_SEPARADOS: Record<string, string[]> = {
+  renda_inquilino: ["ir_inquilino", "comprovantes_inquilino", "atividade_inquilino"],
+  docs_imovel: ["matricula_imovel", "iptu_imovel", "endereco_imovel", "agua_imovel", "energia_imovel", "outros_imovel"],
+};
+export function separarItens(check: Checklist): Checklist {
+  const n = { ...check };
+  for (const [antigo, novos] of Object.entries(ITENS_SEPARADOS)) {
+    const f = n[antigo];
+    if (!f) continue;
+    for (const id of novos) n[id] ??= f;
+    delete n[antigo];
+  }
+  return n;
+}
+
 /** Até aqui tudo precisa estar pronto para virar contrato; o resto vai para o checklist do contrato */
 export const COLUNA_ASSINATURA = "assinatura";
-const ATE_ASSINATURA = ETAPAS_CONTRATO.slice(0, ETAPAS_CONTRATO.findIndex((e) => e.id === COLUNA_ASSINATURA) + 1);
+const ATE_ASSINATURA = new Set(ETAPAS_CONTRATO.slice(0, ETAPAS_CONTRATO.findIndex((e) => e.id === COLUNA_ASSINATURA) + 1).map((e) => e.id));
 /** Da vistoria agendada ao laudo assinado por todos */
 export const ITENS_DA_VISTORIA = ETAPAS_CONTRATO.filter((e) => e.id === "vistoria" || e.id === "vistoria_assinatura").flatMap((e) => e.itens.map((i) => i.id));
 
@@ -140,6 +171,9 @@ export function checklistDoCard(c: CardContrato, docs?: Feito): Checklist {
   if (p?.aceita) n.parecer = { por: p.por, em: p.em };
   return n;
 }
+
+/** O mesmo, no card da locação: a marca antiga de vários documentos vale para cada um */
+export const checklistDaLocacao = (c: ContratacaoLocacao, docs?: Feito) => checklistDoCard({ ...c, checklist: separarItens(c.checklist) }, docs);
 
 const vistoriaAssinada = (check: Checklist) => ITENS_DA_VISTORIA.every((i) => !!check[i]);
 /** Chaves só com contrato assinado e vistoria assinada por todos */
@@ -177,8 +211,22 @@ export const etapasDa = (op: Operacao = "nova") => {
   return ids ? ETAPAS_CONTRATO.filter((e) => ids.includes(e.id)) : ETAPAS_CONTRATO;
 };
 
+/** As etapas deste card, só com os itens que ele tem */
+export const etapasDoCard = (c: DoCard) => etapasDa(c.operacao).map((e) => ({ ...e, itens: e.itens.filter((i) => !i.se || i.se(c)) }));
+
+/** O que falta escrever em "valores, mobília e regras do proprietário". Com a relação de móveis anexada, não precisa listar. */
+export function faltaNoImovel(c: Partial<Pick<ContratacaoLocacao, "aluguel" | "ficha">>, relacaoAnexada = false): string[] {
+  const f = c.ficha ?? {};
+  return [
+    ...((c.aluguel ?? 0) > 0 ? [] : ["aluguel"]),
+    ...(mobiliaDe(f) ? [] : ["mobília"]),
+    ...(temMoveis(f) && !relacaoAnexada && !f.moveis?.trim() ? ["relação de móveis"] : []),
+    ...(f.regrasDono?.trim() ? [] : ["regras do proprietário"]),
+  ];
+}
+
 /** O que falta para virar contrato (ou para aplicar a mudança): as partes, o valor e tudo até a assinatura */
-export function faltaParaContrato(c: ContratacaoLocacao, check: Checklist = checklistDoCard(c)): string[] {
+export function faltaParaContrato(c: ContratacaoLocacao, check: Checklist = checklistDaLocacao(c)): string[] {
   const f: string[] = [];
   const op = c.operacao ?? "nova";
   if (!abreContrato(op) && !c.contratoId) f.push("Contrato que vai mudar");
@@ -194,8 +242,8 @@ export function faltaParaContrato(c: ContratacaoLocacao, check: Checklist = chec
     // escalonado: o contrato só nasce com todos os valores
     for (const x of faltaNasFaixas(c.ficha?.faixas)) f.push(x.charAt(0).toUpperCase() + x.slice(1));
   }
-  const ids = new Set(etapasDa(op).map((e) => e.id));
-  for (const e of ATE_ASSINATURA.filter((x) => ids.has(x.id))) for (const i of e.itens) if (i.id === ITEM_MINUTA_APROVADA ? !minutaAprovada(check) : !check[i.id]) f.push(i.nome);
+  for (const e of etapasDoCard(c).filter((x) => ATE_ASSINATURA.has(x.id)))
+    for (const i of e.itens) if (i.id === ITEM_MINUTA_APROVADA ? !minutaAprovada(check) : !check[i.id]) f.push(i.nome);
   return f;
 }
 
@@ -265,6 +313,7 @@ export function textoFicha(c: ContratacaoLocacao): string {
     `Ocupantes autorizados: ${v([textoOcupantes(c), f.ocupantes].filter(Boolean).join("; "))}`,
     `Animais: ${v(f.animais)}`,
     `Mobília: ${mobiliaDe(f) ? NOMES_MOBILIA[mobiliaDe(f) as keyof typeof NOMES_MOBILIA] : "a combinar"}${temMoveis(f) ? `. Móveis: ${v(f.moveis)}` : ""}`,
+    `Regras do proprietário: ${v(f.regrasDono?.trim())}`,
     `Aviso prévio para sair: ${v(f.avisoPrevioDias)} dias`,
     `Multa rescisória: ${resc}`,
     ...(f.admPrazo && op !== "intermediacao" ? [`Contrato de administração: ${f.admPrazo === "indeterminado" ? "prazo indeterminado" : "com prazo"}`] : []),
@@ -303,7 +352,7 @@ export function darParecer<T extends Pick<CardContrato, "pareceres">>(c: T, acei
  * Checklist do contrato a partir do card: documentação já veio completa; vistoria, garantia e
  * chaves entram marcadas só se foram feitas no funil. O que faltar fica para o contrato.
  */
-export function checklistDoContrato(c: ContratacaoLocacao, quem: Feito, doCard: Checklist = checklistDoCard(c)): Checklist {
+export function checklistDoContrato(c: ContratacaoLocacao, quem: Feito, doCard: Checklist = checklistDaLocacao(c)): Checklist {
   const check = doCard;
   const n: Checklist = { documentos: check.docs_inquilino ?? quem };
   if (vistoriaAssinada(check)) n.vistoria = check.vistoria_feita ?? quem;

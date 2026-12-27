@@ -163,6 +163,7 @@ describe("funil de contrato de locação", () => {
     expect(fora).toContain("Mobília: 100% mobiliado. Móveis: Sofá e geladeira");
     expect(textoFicha(card({ ficha: { mobilia: "sem", moveis: "sobrou de antes" } }))).toContain("Mobília: Sem mobília\n");
     expect(textoFicha(card())).toContain("Mobília: a combinar");
+    expect(textoFicha(card({ ficha: { regrasDono: " Não aceita animais " } }))).toContain("Regras do proprietário: Não aceita animais\n");
     // inscrição municipal: a da locação nova vai na ficha; na renovação, o contrato já tem
     expect(textoFicha(card({ ficha: { inscricaoMunicipal: " 000.000.0000 " } }))).toContain("Inscrição municipal: 000.000.0000\n");
     expect(textoFicha(card())).toContain("Inscrição municipal: a informar");
