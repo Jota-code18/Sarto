@@ -3,7 +3,7 @@ import { dadosVazios } from "./base";
 import { novoDespejo } from "./despejo";
 import { pendenciasDe } from "./hoje";
 import { REGRAS } from "./regras";
-import type { Boleto, Cobranca, Contrato, Dados, Despejo, EmailEnviado, Perfil, Repasse } from "./tipos";
+import type { Boleto, Cobranca, ContratacaoLocacao, Contrato, Dados, Despejo, EmailEnviado, Perfil, Repasse } from "./tipos";
 
 beforeEach(() => void vi.useFakeTimers({ now: new Date("2026-05-31T10:00:00-03:00"), toFake: ["Date"] }));
 afterEach(() => void vi.useRealTimers());
@@ -120,5 +120,51 @@ describe("alertas do despejo", () => {
     expect(com("2026-06-01")[0]).toMatchObject({ texto: "Audiência: amanhã", grave: true });
     expect(com("2026-05-30")[0]).toMatchObject({ texto: "Audiência: venceu há 1 dia", grave: true });
     expect(com("2026-05-30", { cumpridos: { a: { em: "", por: "Gabi" } } })).toEqual([]);
+  });
+});
+
+describe("lembretes do funil de contrato", () => {
+  // agora é 31/05/2026, 10h
+  const card = (x: Partial<ContratacaoLocacao> = {}) =>
+    ({
+      id: "c1",
+      imovel: "Casa do funil",
+      proprietario: { nome: "Ana Teste", doc: "", tel: "", email: "" },
+      inquilino: { nome: "Lia Teste", doc: "", tel: "", email: "" },
+      coluna: "proposta",
+      entrouEm: "2026-05-31T09:00:00.000Z",
+      criadoEm: "2026-05-31",
+      checklist: {},
+      ...x,
+    }) as unknown as ContratacaoLocacao;
+  const de = (perfil: Perfil, c: ContratacaoLocacao, r = REGRAS) =>
+    pendenciasDe(perfil, { ...dadosVazios(), contratacoes: [c] } as Dados, r)
+      .filter((x) => x.id.startsWith("ctl"))
+      .map((x) => [x.texto, x.grave]);
+
+  it("prazo vencido vai a todos os responsáveis da etapa e aos sócios, e a mais ninguém", () => {
+    const c = card({ etapas: { completa: { responsaveis: ["comercial", "juridico"], prazo: "2026-05-29" } } });
+    for (const p of ["comercial", "juridico", "socios"] as const) {
+      expect(de(p, c)).toHaveLength(1);
+      expect(de(p, c)[0][0]).toContain("prazo venceu em 29/05/2026: Casa do funil");
+      expect(de(p, c)[0][1]).toBe(true);
+    }
+    expect(de("locacao", c)).toEqual([]);
+  });
+  it("as 24h da análise continuam indo à locação, ao jurídico e aos sócios", () => {
+    const c = card({ coluna: "analise", entrouEm: "2026-05-29T09:00:00.000Z" });
+    for (const p of ["locacao", "juridico", "socios"] as const) expect(de(p, c)).toHaveLength(1);
+    expect(de("comercial", c)).toEqual([]);
+  });
+  it("com responsável escolhido na análise, as 24h vão só a ele e aos sócios", () => {
+    const c = card({ coluna: "analise", entrouEm: "2026-05-29T09:00:00.000Z", etapas: { analise: { responsaveis: ["comercial"] } } });
+    expect(de("comercial", c)).toHaveLength(1);
+    expect(de("juridico", c)).toEqual([]);
+  });
+  it("parado lembra quem cuida da etapa, sem ser grave, pelo número de dias da configuração", () => {
+    const c = card({ entrouEm: "2026-05-24T09:00:00.000Z", criadoEm: "2026-05-24" });
+    expect(de("locacao", c)).toEqual([[expect.stringContaining("Parado há 7 dias"), false]]);
+    expect(de("socios", c)).toEqual([]);
+    expect(de("locacao", c, { ...REGRAS, contratoParadoDias: 0 })).toEqual([]);
   });
 });

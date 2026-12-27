@@ -21,7 +21,7 @@ test("contrato novo: a equipe escolhe os documentos antes de salvar", async ({ p
   await g.getByLabel(/^Nome/).first().fill("Dono da casa");
   await g.getByRole("button", { name: "Continuar para documentos" }).click();
 
-  await expect(g.getByText("Etapa 6 de 7")).toBeVisible();
+  await expect(g.getByText("Etapa 6 de 8")).toBeVisible();
   const inquilino = g.getByRole("group", { name: /^Inquilino/ });
   await expect(inquilino.getByRole("checkbox", { name: /imposto de renda/ })).toBeChecked();
   // "se aplicável" só entra quando alguém marca
@@ -39,6 +39,7 @@ test("contrato novo: a equipe escolhe os documentos antes de salvar", async ({ p
   await expect(page.getByText("Certidão é escolhida na aba Dossiê, não aqui.")).toBeVisible();
   await semRolagem(page);
 
+  await g.getByRole("button", { name: "Continuar para certidões" }).click();
   await g.getByRole("button", { name: "Continuar para conferir" }).click();
   await expect(g.getByRole("region", { name: "Documentos" })).toContainText("A obter");
   await g.getByRole("button", { name: "Salvar contrato" }).click();
@@ -110,7 +111,7 @@ test("card do funil: o pedido ao cliente sai com o que foi escolhido", async ({ 
     .getByRole("group", { name: /^Inquilino/ })
     .getByRole("checkbox", { name: /comprovantes de renda/ })
     .uncheck();
-  await g.getByRole("button", { name: /^Concluir: \d+ a obter$/ }).click();
+  await g.getByRole("button", { name: /^Concluir sem certidões: \d+ a obter$/ }).click();
   await g.getByRole("button", { name: "Copiar pedido ao inquilino" }).click();
   await expect(g.getByRole("button", { name: "Copiado" })).toBeVisible();
   const texto = await page.evaluate(() => navigator.clipboard.readText());

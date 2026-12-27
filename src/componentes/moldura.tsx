@@ -56,7 +56,7 @@ import type { Perfil, Sessao } from "@/lib/tipos";
 import { BuscaGeral } from "./busca";
 import { Logo } from "./logo";
 import { TrocarSenha } from "./senha";
-import { Botao, Confirmar, cx, useNasce } from "./ui";
+import { avisarQueVai, Botao, Confirmar, cx, useNasce } from "./ui";
 
 const SEM_ACESSO: string[] = [];
 
@@ -119,7 +119,10 @@ function Navegacao({ onIr }: { onIr?: () => void }) {
                   <li key={i.href}>
                     <Link
                       href={i.href}
-                      onClick={onIr}
+                      onClick={() => {
+                        onIr?.();
+                        if (on) avisarQueVai();
+                      }}
                       aria-current={on ? "page" : undefined}
                       className={cx(
                         "-mx-2 flex min-h-11 items-center justify-between gap-2 rounded-xl px-3 transition-colors lg:min-h-9",
@@ -483,7 +486,7 @@ export function Moldura({ children }: { children: React.ReactNode }) {
   }, []);
 
   return (
-    <div className="min-h-dvh lg:pl-[252px]">
+    <div className="moldura min-h-dvh lg:pl-[252px]">
       <aside className="escuro nao-imprime fixed inset-y-0 left-0 hidden w-[252px] flex-col bg-carvao text-papel lg:flex">
         <Link href="/" className="block px-5 pb-1 pt-6" aria-label="Painel Sarto, início">
           <Logo className="h-9" />

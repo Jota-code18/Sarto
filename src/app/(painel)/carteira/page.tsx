@@ -474,7 +474,7 @@ export default function Carteira() {
               <Botao
                 className="mt-3"
                 pequeno
-                disabled={!novo.nota && !novo.motivo.trim()}
+                falta={[!novo.nota && !novo.motivo.trim() && "nota ou motivo"]}
                 onClick={() => {
                   const n: NotaPortal = {
                     id: idNota(atual.cod, novo.portal),

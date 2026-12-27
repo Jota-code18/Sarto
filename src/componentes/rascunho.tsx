@@ -46,6 +46,12 @@ export function useRascunho<T extends { id: string }>(tipo: string, ed: T | null
   // foi salvo (mesmo que a gaveta tenha fechado junto): o rascunho cumpriu o papel
   useEffect(() => {
     if (!idAlvo || gravado.current.id !== idAlvo || mesmoConteudo(salvo, gravado.current.valor)) return;
+    // gravou só uma parte (o card mudou de coluna na lista, outra pessoa salvou): o que está na tela ainda é rascunho
+    if (ed && ed.id === idAlvo && salvo && gravado.current.valor && !mesmoConteudo(ed, salvo)) {
+      gravado.current = { id: idAlvo, valor: salvo };
+      guardarRascunho(localStorage, chaveRascunho(tipo, idAlvo), ed, Date.now());
+      return;
+    }
     apagarRascunho(localStorage, chaveRascunho(tipo, idAlvo));
     if (!gravado.current.valor) apagarRascunho(localStorage, chaveRascunho(tipo, NOVO));
     gravado.current = { id: idAlvo, valor: salvo };

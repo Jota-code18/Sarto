@@ -23,7 +23,7 @@ import {
   totalAcordo,
 } from "@/lib/acordo";
 import { abrir } from "@/lib/arquivos";
-import { faltaNoAssinante } from "@/lib/assinaturas";
+import { faltaNosAssinantes } from "@/lib/assinaturas";
 import { br, brHora, hoje, maisMeses } from "@/lib/datas";
 import { debitoDoContrato } from "@/lib/despejo";
 import { brl, novoId } from "@/lib/formato";
@@ -206,7 +206,7 @@ export function Acordo({
             Dívida até {br(a.calculadoEm || hoje())}: <span className="tabular-nums">{brl(devido)}</span>, com multa e juros do contrato.
           </p>
           {faltaPlano && <p className="text-[13px] text-erro">{faltaPlano}</p>}
-          <Botao icone={ListChecks} disabled={!!faltaPlano} onClick={() => mudaParcelas(montarParcelas(a.plano, novoId))}>
+          <Botao icone={ListChecks} falta={faltaPlano} onClick={() => mudaParcelas(montarParcelas(a.plano, novoId))}>
             {a.parcelas.length ? "Montar as parcelas de novo" : "Montar as parcelas"}
           </Botao>
         </div>
@@ -302,7 +302,7 @@ export function Acordo({
               <Botao tom="texto" onClick={() => setAssinantes(null)}>
                 Cancelar
               </Botao>
-              <Botao tom="cheio" disabled={!!faltaQuem || !assinantes.length || assinantes.some(faltaNoAssinante)} carregando={indo} onClick={mandar}>
+              <Botao tom="cheio" falta={faltaQuem || faltaNosAssinantes(assinantes)} carregando={indo} onClick={mandar}>
                 {`Enviar para ${assinantes.length} ${assinantes.length === 1 ? "assinante" : "assinantes"}`}
               </Botao>
             </div>

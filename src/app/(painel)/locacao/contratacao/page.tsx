@@ -8,6 +8,8 @@ import { AluguelEscalonado, CondicoesEspeciais } from "@/componentes/condicoes";
 import { FimDoContrato } from "@/componentes/contrato";
 import { CertidoesSoltas } from "@/componentes/certidoesSoltas";
 import type { DocsDe } from "@/componentes/documentos";
+import { type ComDossieNovo, EscolhaDoContrato, gravarDossieNovo, semDossieNovo, useEscolhaDoContrato } from "@/componentes/escolhaDoContrato";
+import { usePosso } from "@/componentes/ficha";
 import { ContasPagamento } from "@/componentes/contasPagamento";
 import { Coproprietarios, OutrosFiadores, OutrosInquilinos, QuemMaisAluga } from "@/componentes/partesDoContrato";
 import { FaltaParaSalvar, Formulario } from "@/componentes/formulario";
@@ -16,13 +18,11 @@ import { useBusca } from "@/componentes/busca";
 import { Abas, autoCertidoes, Botao, Busca, Cabecalho, Confirmar, Copiar, Gaveta, type ItemAuto, Nota, Selo, Vazio } from "@/componentes/ui";
 import { useParam } from "@/componentes/uso";
 import { aluguelNoFim, aluguelVigente, type Condicoes, condicoesDe } from "@/lib/condicoes";
-import { comAssinaturas } from "@/lib/assinaturas";
-import { cobrarCertidoes, comCertidoes, montarDossie } from "@/lib/certidoes";
+import { certidoesPorEscolher, montarDossie } from "@/lib/certidoes";
 import {
   atraso,
   COLUNA_ASSINATURA,
   chavesLiberadas,
-  checklistDoCard,
   checklistDoContrato,
   darParecer,
   driveValido,
@@ -40,13 +40,14 @@ import { docxDeTexto } from "@/lib/docx";
 import { agora, br, brHora, hoje, maisMeses } from "@/lib/datas";
 import { dossieDe, partesDoDossie } from "@/lib/dossieLocacao";
 import { fiadoresDe, outrosFiadoresDe } from "@/lib/partes";
-import { comDocsNoCard, lugarNoFunil, porLugar } from "@/lib/docsNoChecklist";
-import { faltaEscolher, levarParaContrato, type Partes, resumoDocumentos, situacaoDocumentos } from "@/lib/documentos";
+import { faltaEscolher, levarParaContrato } from "@/lib/documentos";
 import { mobiliaDe, renovar } from "@/lib/locacao";
+import { lerCard, partesDoCard } from "@/lib/cardDaLocacao";
+import { avisosDoCard } from "@/lib/prazosEtapa";
 import { colunaDoCard } from "@/lib/quadro";
 import { quemPode } from "@/lib/regras";
 import { acao, useSarto } from "@/lib/store";
-import type { Checklist, ContratacaoLocacao, Contrato, Feito, Operacao } from "@/lib/tipos";
+import type { Checklist, ContratacaoLocacao, Contrato, Operacao } from "@/lib/tipos";
 import { completarComJetimob, type ImovelJetimob, imovelPorCodigo } from "@/lib/jetimob";
 import { bate, daPessoa, dosOutros } from "@/lib/busca";
 import { comContas, contasDe } from "@/lib/contasPagamento";
@@ -68,8 +69,6 @@ const condicoesDoCard = (c: ContratacaoLocacao) => ({
   indice: c.ficha?.indice ?? "IPCA",
 });
 
-/** A documentação das partes e do imóvel, sem o que só existe depois da assinatura */
-const ANTES_DA_ASSINATURA = new Set(["proprietario", "coproprietario", "inquilino", "outro_inquilino", "ocupante", "fiador", "outro_fiador", "imovel"]);
 /** Renovação, aditivo e saída: quem assina é quem está no contrato. Na saída a garantia já não muda */
 const partesDaMudanca = (c: ContratacaoLocacao, k: Contrato): Partial<ContratacaoLocacao> => ({
   proprietario: k.proprietario,
@@ -97,17 +96,20 @@ const novo = (coluna: string): ContratacaoLocacao => ({
   criadoEm: hoje(),
 });
 
+/** O card na tela, com o dossiê que ainda está sendo escolhido */
+type CardNovo = ComDossieNovo<ContratacaoLocacao>;
+
 /** Funil de contrato de locação: da proposta fechada à entrega das chaves */
 export default function FunilContrato() {
   const { dados, regras } = useSarto();
   const { salvar, remover, avisar, registrar, feito, varios } = acao();
+  const gravaDossie = usePosso("dossies", true);
   const pc = useParam("c");
   const pAba = useParam("aba");
   const colunas = useColunas("contratoLocacao");
   const cards = dados.contratacoes.map((c) => ({ ...novo(""), ...c }));
-  const [ed, setEd] = useState<ContratacaoLocacao | null>(() => cards.find((c) => c.id === pc) ?? null);
+  const [ed, setEd] = useState<CardNovo | null>(() => cards.find((c) => c.id === pc) ?? null);
   const [aba, setAba] = useState<Aba>(() => (pAba === "dossie" || pAba === "checklist" || pAba === "dados" ? pAba : abaDe(cards.find((c) => c.id === pc))));
-  const [escolhendo, setEscolhendo] = useState(false);
   const [buscando, setBuscando] = useState(false);
   /** O imóvel pelo código, na lista do JetImob que a rota do servidor lê (a chave fica lá) */
   const buscarNoJetimob = async (c: ContratacaoLocacao) => {
@@ -146,101 +148,69 @@ export default function FunilContrato() {
 
   // consultas e certidões do inquilino ficam no dossiê ligado ao card
   const doss = ed ? dossieDe(dados.dossies, ed.id) : undefined;
-  // as certidões são cobradas pelo dossiê, não por um clique
-  const cert = cobrarCertidoes(doss);
-  const partes: Partes | null = ed
-    ? {
-        contratacaoId: ed.id,
-        imovel: ed.imovel,
-        proprietario: ed.proprietario,
-        coproprietarios: ed.coproprietarios,
-        inquilino: ed.inquilino,
-        outrosInquilinos: ed.outrosInquilinos,
-        ocupantes: ed.ocupantes,
-        fiador: ed.ficha?.fiador,
-        outrosFiadores: ed.ficha?.outrosFiadores,
-        garantia: ed.garantia,
-        garantiaTipo: ed.ficha?.garantiaTipo,
-        mobilia: mobiliaDe(ed.ficha ?? {}),
-        // intermediação: sem contrato de administração, procuração nem Pix do repasse
-        ...(ed.operacao === "intermediacao" ? { modalidade: "intermediacao" as const } : {}),
-        docsDispensados: ed.docsDispensados,
-        docsSelecao: ed.docsSelecao,
-      }
-    : null;
-  // documentos das partes e do imóvel completos no painel: a etapa do Drive se marca sozinha
-  const docs = partes ? situacaoDocumentos(partes, dados.documentos) : [];
-  const docsAntes = docs.filter((x) => ANTES_DA_ASSINATURA.has(x.item.dono));
-  const docsOk: Feito | undefined =
-    partes && resumoDocumentos(docsAntes).faltam === 0
-      ? docsAntes
-          .flatMap((x) => (x.doc ? [x.doc.arquivo] : []))
-          .sort((a, b) => b.em.localeCompare(a.em))
-          .map((a) => ({ por: a.por, em: a.em }))[0]
-      : undefined;
-  // o que o ClickSign já fez (enviado, assinado, vistoria assinada) entra no checklist sozinho, e o que os documentos provam também
-  const lugares = porLugar(docs, lugarNoFunil);
-  const { check: doPainel, doClicksign } = ed
-    ? comAssinaturas(
-        comCertidoes(checklistDoCard(ed, docsOk), "certidoes", cert),
-        dados.assinaturas.filter((a) => a.contratacaoId === ed.id),
-      )
-    : { check: {}, doClicksign: [] as string[] };
-  // renovação, aditivo e saída não têm documentos aqui: eles ficam no contrato
-  const { check, marcados } = ed && abreContrato(ed.operacao) ? comDocsNoCard(doPainel, lugares, ed) : { check: doPainel, marcados: [] as string[] };
+  const partes = ed ? partesDoCard(ed) : null;
+  // o que o painel marca sozinho: documentos, certidões do dossiê e ClickSign
+  const lido = ed ? lerCard(ed, dados) : undefined;
+  const check = lido?.check ?? {};
+  const escolha = useEscolhaDoContrato<ContratacaoLocacao>(ed, setEd, { partes, existe, doss });
+  // dossiê novo: a escolha das certidões também ocupa a tela, até alguém concluir ou deixar para depois
+  const passo = escolha.passo ?? (aba === "dossie" && gravaDossie && doss && certidoesPorEscolher(doss) ? "certidoes" : null);
   const falta = ed ? faltaParaContrato(ed, check) : [];
   const op = ed?.operacao ?? "nova";
   const alvo = ed?.contratoId ? dados.contratos.find((k) => k.id === ed.contratoId) : undefined;
   const fim = ed ? podeFinalizar(colunas, colunaDoCard(colunas, ed.coluna), falta) : { mostra: false, pode: false };
   const parecer = ed ? parecerAtual(ed) : undefined;
-  const auto: Record<string, ItemAuto> = ed
-    ? {
-        drive: {
-          texto: docsOk
-            ? "Documentos completos no painel"
-            : driveValido(ed.drive)
-              ? "Pasta do Drive ligada ao card"
-              : `Faltam ${resumoDocumentos(docsAntes).faltam} documentos nos itens acima`,
-          regra: "O painel marca este item quando os documentos das partes e do imóvel estão completos aqui (ou o card tem o link de uma pasta do Drive).",
-        },
-        parecer: {
-          texto: parecer ? (parecer.aceita ? `Aceita por ${parecer.por}` : `Recusada por ${parecer.por}`) : "Parecer do jurídico pendente",
-          regra: `O jurídico (${quemPode("parecer")}) aceita ou recusa a documentação no card.`,
-        },
-        certidoes: autoCertidoes(cert),
-        ...Object.fromEntries(marcados.map((id) => [id, { texto: `Marcado pelos documentos: ${check[id]?.por}, ${brHora(check[id]?.em ?? "")}` }])),
-        ...Object.fromEntries(
-          doClicksign.map((id) => [
-            id,
-            { texto: `Marcado pelo ClickSign em ${brHora(check[id]?.em ?? "")}`, regra: "O painel marca quando o envelope sai e quando todos assinam." },
-          ]),
-        ),
-        ...(chavesLiberadas(check) ? {} : { chaves: { texto: "Travado: as chaves só saem com o contrato assinado e a vistoria assinada por todos." } }),
-      }
-    : {};
+  const auto: Record<string, ItemAuto> =
+    ed && lido
+      ? {
+          drive: {
+            texto: lido.docsOk
+              ? "Documentos completos no painel"
+              : driveValido(ed.drive)
+                ? "Pasta do Drive ligada ao card"
+                : `Faltam ${lido.faltamAntes} documentos nos itens acima`,
+            regra: "O painel marca este item quando os documentos das partes e do imóvel estão completos aqui (ou o card tem o link de uma pasta do Drive).",
+          },
+          parecer: {
+            texto: parecer ? (parecer.aceita ? `Aceita por ${parecer.por}` : `Recusada por ${parecer.por}`) : "Parecer do jurídico pendente",
+            regra: `O jurídico (${quemPode("parecer")}) aceita ou recusa a documentação no card.`,
+          },
+          certidoes: autoCertidoes(lido.cert),
+          ...Object.fromEntries(lido.marcados.map((id) => [id, { texto: `Marcado pelos documentos: ${check[id]?.por}, ${brHora(check[id]?.em ?? "")}` }])),
+          ...Object.fromEntries(
+            lido.doClicksign.map((id) => [
+              id,
+              { texto: `Marcado pelo ClickSign em ${brHora(check[id]?.em ?? "")}`, regra: "O painel marca quando o envelope sai e quando todos assinam." },
+            ]),
+          ),
+          ...(chavesLiberadas(check) ? {} : { chaves: { texto: "Travado: as chaves só saem com o contrato assinado e a vistoria assinada por todos." } }),
+        }
+      : {};
 
   const mudarCondicoes = (m: Condicoes) => ed && setEd({ ...ed, ficha: { ...ed.ficha, ...m } });
-  const gravar = (c: ContratacaoLocacao) => {
-    salvar("contratacoes", c);
+  const gravar = (c: CardNovo) => {
+    salvar("contratacoes", semDossieNovo(c));
     setEd(c);
   };
   /** O que o painel marca sozinho não é gravado: sai dos documentos, do ClickSign e do dossiê a cada leitura */
   const marcar = (n: Checklist) => {
-    if (!ed) return;
+    if (!ed || !lido) return;
+    const { doClicksign, marcados } = lido;
     const feitoAMao = Object.entries(n).filter(([k]) => !ITENS_AUTOMATICOS.includes(k) && !doClicksign.includes(k) && (!marcados.includes(k) || ed.checklist[k]));
     setEd({ ...ed, checklist: Object.fromEntries(feitoAMao) });
   };
   /** Card novo continua aberto depois de salvo, já na escolha dos documentos */
   const salvarNovo = () => {
-    if (!ed) return;
-    gravar(ed);
+    if (!ed || !partes) return;
+    gravar(semDossieNovo(ed));
+    gravarDossieNovo(ed, partes);
     const escolher = abreContrato(op) && faltaEscolher(ed);
     avisar(escolher ? "Card salvo. Agora escolha os documentos." : "Card salvo");
-    setEscolhendo(escolher);
     setAba("checklist");
+    if (escolher) escolha.abrir("documentos");
   };
-  const mover = (c: ContratacaoLocacao, coluna: string) => {
-    const n = { ...c, coluna, entrouEm: agora() };
+  const mover = (c: CardNovo, coluna: string) => {
+    const n = { ...semDossieNovo(c), coluna, entrouEm: agora() };
     salvar("contratacoes", n);
     if (ed?.id === c.id) setEd({ ...ed, coluna, entrouEm: n.entrouEm });
     registrar("Locação", `${c.imovel} foi para ${nomeColuna(coluna).toLowerCase()}`);
@@ -414,7 +384,7 @@ export default function FunilContrato() {
           tom="cheio"
           onClick={() => {
             setAba("dados");
-            setEscolhendo(false);
+            escolha.fechar();
             // só o card novo espera a escolha dos documentos
             setEd({ ...novo(colunas[0]?.id ?? ""), docsSelecao: {} });
           }}
@@ -439,12 +409,18 @@ export default function FunilContrato() {
         onVoltar={voltar}
         onAbrir={(c) => {
           setAba(abaDe(c));
-          setEscolhendo(false);
+          escolha.fechar();
           setEd(c);
         }}
       >
         {(c) => {
-          const h = atraso(c, regras.prazoAnaliseHoras);
+          const avisos = avisosDoCard(c, lerCard(c, dados).check, {
+            horas: regras.prazoAnaliseHoras,
+            diasParado: regras.contratoParadoDias,
+            hoje: hoje(),
+            docs: dados.documentos,
+            nomeColuna: nomeColuna(c.coluna),
+          });
           const p = parecerAtual(c);
           return (
             <>
@@ -458,7 +434,11 @@ export default function FunilContrato() {
                 {c.operacao && c.operacao !== "nova" && <Selo>{NOMES_OPERACAO[c.operacao]}</Selo>}
                 {c.ficha?.enviada && <Selo>Ficha no jurídico</Selo>}
                 {abreContrato(c.operacao) && faltaEscolher(c) && <Selo tom="alerta">Documentos a escolher</Selo>}
-                {h !== null && <Selo tom="erro">Passou {regras.prazoAnaliseHoras}h</Selo>}
+                {avisos.map((a) => (
+                  <Selo key={`${a.tipo}:${a.etapa}`} tom={a.grave ? "erro" : "alerta"}>
+                    {a.selo}
+                  </Selo>
+                ))}
                 {p && !p.aceita && <Selo tom="erro">Recusada pelo jurídico</Selo>}
                 {p?.aceita && <Selo tom="ok">Docs aceitas</Selo>}
               </span>
@@ -468,13 +448,16 @@ export default function FunilContrato() {
       </Kanban>
 
       <Gaveta
+        tela={passo ? "inteira" : true}
         larga
+        chave={ed?.id}
         aberta={!!ed}
         titulo={ed?.imovel || "Nova proposta"}
         sub={ed && nomeColuna(ed.coluna)}
         onFecha={() => setEd(null)}
         rodape={
-          ed && (
+          ed &&
+          !passo && (
             <>
               {existe && (
                 <Botao tom="texto" onClick={() => setApaga(true)} icone={Trash2}>
@@ -484,10 +467,11 @@ export default function FunilContrato() {
               <FaltaParaSalvar falta={faltaSalvar} onDados={() => setAba("dados")} />
               <Botao
                 tom="cheio"
-                disabled={!podeSalvar}
+                falta={faltaSalvar}
+                aoFaltar={() => setAba("dados")}
                 onClick={() => {
                   if (!existe) return salvarNovo();
-                  salvar("contratacoes", ed);
+                  salvar("contratacoes", semDossieNovo(ed));
                   avisar("Salvo");
                   setEd(null);
                 }}
@@ -499,7 +483,19 @@ export default function FunilContrato() {
         }
       >
         {avisoRascunho && <div className="mb-5">{avisoRascunho}</div>}
-        {ed && (
+        {partes && de && passo && (
+          <EscolhaDoContrato
+            {...escolha.tela}
+            passo={passo}
+            partes={partes}
+            onEscolha={de.onEscolha}
+            onPasso={(p) => {
+              escolha.tela.onPasso(p);
+              if (!p && aba === "dossie") setAba("checklist");
+            }}
+          />
+        )}
+        {ed && !passo && (
           <Abas
             itens={[
               { id: "dados", nome: "Dados" },
@@ -510,12 +506,12 @@ export default function FunilContrato() {
             onMuda={setAba}
           />
         )}
-        {partes && existe && aba === "dossie" && (
+        {partes && existe && !passo && aba === "dossie" && (
           <div className="mb-5">
             <CertidoesSoltas partes={partes} />
           </div>
         )}
-        {ed && aba === "dossie" && (
+        {ed && !passo && aba === "dossie" && (
           <AbaDossie
             ds={doss}
             podeAbrir={existe && !!ed.inquilino.nome}
@@ -527,19 +523,19 @@ export default function FunilContrato() {
             }}
           />
         )}
-        {ed && de && aba === "checklist" && (
+        {ed && lido && de && !passo && aba === "checklist" && (
           <ChecklistDoCard
             key={ed.id}
             card={ed}
             existe={existe}
             check={check}
             auto={auto}
-            docs={docs}
-            lugares={lugares}
+            docs={lido.docs}
+            lugares={lido.lugares}
             de={de}
-            escolhendo={escolhendo}
-            onEscolhendo={setEscolhendo}
+            onEscolher={() => escolha.abrir("documentos")}
             onCheck={marcar}
+            onEtapas={(etapas) => setEd({ ...ed, etapas })}
             onDossie={() => setAba("dossie")}
             onDrive={ligarDrive}
             onParecer={parecerDo}
@@ -573,7 +569,7 @@ export default function FunilContrato() {
             )}
           </ChecklistDoCard>
         )}
-        {ed && aba === "dados" && (
+        {ed && !passo && aba === "dados" && (
           <Formulario
             grupos={CAMPOS_DO_CARD}
             valor={ed}
@@ -653,7 +649,7 @@ export default function FunilContrato() {
                       </p>
                     )}
                     <div className="flex flex-wrap gap-2">
-                      <Botao pequeno tom="cheio" disabled={!existe || !ed.imovel} title={!existe ? "Salve o card antes" : undefined} onClick={encaminhar} icone={Forward}>
+                      <Botao pequeno tom="cheio" falta={existe ? [!ed.imovel && "imóvel"] : "Salve o card antes de encaminhar."} onClick={encaminhar} icone={Forward}>
                         Encaminhar ao jurídico
                       </Botao>
                       <Copiar texto={textoFicha(ed)}>Copiar ficha</Copiar>
@@ -669,8 +665,8 @@ export default function FunilContrato() {
             depois={{
               codigo: (
                 <div className="flex flex-wrap items-center gap-3">
-                  <Botao pequeno disabled={!ed.codigo.trim() || buscando} onClick={() => buscarNoJetimob(ed)}>
-                    {buscando ? "Buscando no JetImob…" : "Buscar no JetImob pelo código"}
+                  <Botao pequeno carregando={buscando} falta={[!ed.codigo.trim() && "código"]} onClick={() => buscarNoJetimob(ed)}>
+                    Buscar no JetImob pelo código
                   </Botao>
                   <span className="text-[12px] text-cinza">Preenche imóvel, bairro e aluguel que estiverem vazios.</span>
                 </div>

@@ -1,4 +1,4 @@
-import { hoje } from "./datas";
+import { hoje, hojeNoBrasil } from "./datas";
 import { semAcento, soDigitos } from "./formato";
 import { contasAtivas } from "./contasPagamento";
 import { procuradorDe } from "./contatos";
@@ -19,6 +19,7 @@ import type {
   OutraParte,
   Pessoa,
   Proprietario,
+  Ressalva,
   SelecaoDocs,
   TipoGarantia,
 } from "./tipos";
@@ -262,10 +263,25 @@ function serve(d: Documento, item: ItemDoc, p: Partes): boolean {
   return mesmo;
 }
 
+/** Aceita o documento com uma pendência escrita: ele conta como entregue, e o motivo continua à vista. Sem motivo, não aceita. */
+export function aceitarComRessalva(d: Documento, motivo: string, quem: Feito): Documento | null {
+  const texto = motivo.trim();
+  return texto ? { ...d, ressalva: { motivo: texto, ...quem } } : null;
+}
+export function semRessalva(d: Documento): Documento {
+  const { ressalva: _, ...resto } = d;
+  return resto;
+}
+
+/** Vale se não venceu ou se alguém o aceitou já vencido. Ressalva dada antes de vencer não cobre o vencimento. */
+const emDia = (d: Documento, ref: string) => !d.validade || d.validade >= ref || (!!d.ressalva && hojeNoBrasil(new Date(d.ressalva.em)) > d.validade);
+
 type EstadoDoc = "ok" | "vencido" | "falta" | "opcional" | "dispensado";
 export interface SituacaoDoc {
   item: ItemDoc;
   estado: EstadoDoc;
+  /** aceito com pendência: conta como ok, mas a tela mostra o motivo */
+  ressalva?: Ressalva;
   doc?: Documento;
   /** anexo antigo do checklist do contrato */
   anexo?: Anexos[string];
@@ -275,17 +291,17 @@ export interface SituacaoDoc {
 export function situacaoDocumentos(p: Partes, docs: Documento[], ref = hoje()): SituacaoDoc[] {
   return documentosExigidos(p).map((item) => {
     const achados = docs.filter((d) => serve(d, item, p)).sort((a, b) => (b.arquivo.em ?? "").localeCompare(a.arquivo.em ?? ""));
-    const doc = achados.find((d) => !d.validade || d.validade >= ref) ?? achados[0];
+    const doc = achados.find((d) => emDia(d, ref)) ?? achados[0];
     const antigo = ANEXO_ANTIGO[item.id];
     const anexo = antigo ? p[antigo[0]]?.[antigo[1]] : undefined;
     let estado: EstadoDoc;
-    if (doc && (!doc.validade || doc.validade >= ref)) estado = "ok";
+    if (doc && emDia(doc, ref)) estado = "ok";
     else if (anexo) estado = "ok";
     else if (item.dado?.(p)) estado = "ok";
     else if (p.docsDispensados?.[item.id]) estado = "dispensado";
     else if (doc) estado = "vencido";
     else estado = item.opcional && !p.docsSelecao?.pedidos?.includes(item.id) ? "opcional" : "falta";
-    return { item, estado, doc, anexo };
+    return { item, estado, doc, anexo, ...(estado === "ok" && doc?.ressalva ? { ressalva: doc.ressalva } : {}) };
   });
 }
 
@@ -340,11 +356,17 @@ export function paraPedir(papel: "inquilino" | "proprietario", p: Partes, docs: 
   };
 }
 
-/** Contagem para a lista de contratos: quantos faltam (vencido conta como falta) */
+/** Contagem para a lista de contratos: quantos faltam (vencido conta como falta) e quantos entraram com ressalva */
 export function resumoDocumentos(s: SituacaoDoc[]) {
   const conta = s.filter((x) => x.estado !== "opcional" && x.estado !== "dispensado");
   const ok = conta.filter((x) => x.estado === "ok").length;
-  return { ok, total: conta.length, faltam: conta.length - ok, nomes: conta.filter((x) => x.estado !== "ok").map((x) => x.item.nome) };
+  return {
+    ok,
+    total: conta.length,
+    faltam: conta.length - ok,
+    ressalvas: conta.filter((x) => x.ressalva).length,
+    nomes: conta.filter((x) => x.estado !== "ok").map((x) => x.item.nome),
+  };
 }
 
 /** Documento novo ligado a quem ele pertence: a pessoa do item, o imóvel e o contrato ou card */

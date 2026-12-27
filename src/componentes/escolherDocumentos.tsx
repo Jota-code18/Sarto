@@ -6,7 +6,7 @@ import { certidaoPeloNome } from "@/lib/dossieLocacao";
 import { novoId } from "@/lib/formato";
 import { acao, useSarto } from "@/lib/store";
 import type { DocExtra } from "@/lib/tipos";
-import { GrupoDeEscolha } from "./escolhas";
+import { ColunasDeEscolha, GrupoDeEscolha } from "./escolhas";
 import { Botao } from "./ui";
 
 const DONOS_EXTRA: DocExtra["dono"][] = ["inquilino", "proprietario", "imovel", "fiador", "contrato"];
@@ -34,7 +34,7 @@ export function EscolherDocumentos({ partes, onMuda }: { partes: Partes; onMuda:
   };
 
   return (
-    <div className="space-y-6">
+    <ColunasDeEscolha grupos={grupos.length + 1}>
       {grupos.map((g) => {
         const doGrupo = s.filter((x) => x.item.dono === g);
         return (
@@ -60,24 +60,29 @@ export function EscolherDocumentos({ partes, onMuda }: { partes: Partes; onMuda:
           />
         );
       })}
-      <section className="space-y-2">
-        <h4 className="text-[13px] font-semibold uppercase tracking-wide">Fora da lista</h4>
+      <section>
+        <h4 className="flex min-h-8 items-center border-b border-linha text-[13px] font-semibold uppercase tracking-wide">Fora da lista</h4>
         {extras.length > 0 && (
-          <ul className="divide-y divide-linha border-y border-linha">
+          <ul>
             {extras.map((x) => (
-              <li key={x.id} className="flex min-h-11 items-center gap-3">
+              <li key={x.id} className="flex items-center gap-3 text-[13px]">
                 <span className="min-w-0 flex-1">
                   {x.nome} <span className="text-[12px] text-cinza">({GRUPOS_DOC[x.dono]})</span>
                 </span>
-                <button type="button" aria-label={`Tirar ${x.nome}`} className="grid size-11 place-items-center hover:bg-linho" onClick={() => onMuda(tirarExtra(partes, x.id))}>
-                  <X size={16} />
+                <button
+                  type="button"
+                  aria-label={`Tirar ${x.nome}`}
+                  className="grid size-8 place-items-center rounded-full hover:bg-linho pointer-coarse:size-11"
+                  onClick={() => onMuda(tirarExtra(partes, x.id))}
+                >
+                  <X size={15} />
                 </button>
               </li>
             ))}
           </ul>
         )}
-        <div className="flex flex-wrap items-end gap-3">
-          <label className="min-w-40 flex-1 text-[12px] font-medium">
+        <div className="mt-2 flex flex-wrap items-end gap-2">
+          <label className="w-full text-[12px] font-medium">
             Documento só deste contrato
             <input
               className="campo mt-1"
@@ -92,7 +97,7 @@ export function EscolherDocumentos({ partes, onMuda }: { partes: Partes; onMuda:
               }}
             />
           </label>
-          <label className="min-w-32 text-[12px] font-medium">
+          <label className="min-w-32 flex-1 text-[12px] font-medium">
             De quem
             <select className="campo mt-1" value={dono} onChange={(e) => setDono(e.target.value as DocExtra["dono"])}>
               {DONOS_EXTRA.map((d) => (
@@ -102,11 +107,11 @@ export function EscolherDocumentos({ partes, onMuda }: { partes: Partes; onMuda:
               ))}
             </select>
           </label>
-          <Botao icone={Plus} disabled={!nome.trim()} onClick={incluir}>
+          <Botao icone={Plus} falta={[!nome.trim() && "documento só deste contrato"]} onClick={incluir}>
             Incluir
           </Botao>
         </div>
       </section>
-    </div>
+    </ColunasDeEscolha>
   );
 }

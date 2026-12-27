@@ -1042,7 +1042,8 @@ test.describe("funil de contrato de locação", () => {
     // escalonado sem o valor trava a ativação
     await g.getByRole("radio", { name: "Escalonado (mais de um valor)" }).check();
     await g.getByRole("tab", { name: "Checklist e documentos" }).click();
-    await expect(g.getByRole("button", { name: "Ativar contrato" })).toBeDisabled();
+    await g.getByRole("button", { name: "Ativar contrato" }).click();
+    await expect(page.getByText(/^Falta: /).last()).toBeVisible();
     await g.getByRole("tab", { name: "Dados", exact: true }).click();
     await g.getByLabel("2º valor do aluguel", { exact: true }).fill("3500");
     await g.getByLabel("Prazo da administração").selectOption({ label: "Indeterminado" });
@@ -1108,7 +1109,9 @@ test.describe("funil de contrato de venda", () => {
     let g = page.getByRole("dialog");
     await g.getByLabel("Coluna").selectOption({ label: "Proposta" });
     await expect(g.getByText("Para finalizar falta:")).toBeVisible();
-    await expect(g.getByRole("button", { name: "Venda fechada" })).toBeDisabled();
+    await g.getByRole("button", { name: "Venda fechada" }).click();
+    await expect(page.getByText(/^Falta: /).last()).toBeVisible();
+    await expect(page).toHaveURL(/\/pos-venda$/);
     await g.getByRole("tab", { name: "Negociação" }).click();
     await g.getByRole("group", { name: "Comprador" }).getByRole("textbox", { name: /^Nome/ }).fill("Gilda Compradora");
     await g.getByLabel("Valor da venda").fill("650000");
@@ -1275,7 +1278,8 @@ test.describe("quadros", () => {
     await expect(page.getByText(/^Ativar contrato aparece a partir da coluna Contrato enviado para assinatura/)).toBeVisible();
     await page.getByRole("dialog").getByLabel("Coluna").selectOption({ label: "Contrato enviado para assinatura" });
     await expect(page.getByText("Para ativar o contrato falta:")).toBeVisible();
-    await expect(page.getByRole("dialog").getByRole("button", { name: "Ativar contrato" })).toBeDisabled();
+    await page.getByRole("dialog").getByRole("button", { name: "Ativar contrato" }).click();
+    await expect(page.getByText(/^Falta: /).last()).toBeVisible();
     await fechar();
     const assinatura = coluna("Contrato enviado para assinatura");
     await expect(assinatura.getByRole("button", { name: /Ap\. 703/ })).toBeVisible();
@@ -1305,7 +1309,8 @@ test.describe("quadros", () => {
     await page.getByRole("button", { name: /Casa Residencial Exemplo/ }).click();
     await expect(page.getByText(/^Finalizar venda aparece a partir da coluna Contrato enviado para assinatura/)).toBeVisible();
     await page.getByRole("dialog").getByLabel("Coluna").selectOption({ label: "Contrato enviado para assinatura" });
-    await expect(page.getByRole("dialog").getByRole("button", { name: "Finalizar venda" })).toBeDisabled();
+    await page.getByRole("dialog").getByRole("button", { name: "Finalizar venda" }).click();
+    await expect(page.getByText(/^Falta: /).last()).toBeVisible();
     await expect(page.getByRole("dialog").getByText("Comprador", { exact: true })).toHaveCount(0);
     await expect(page.getByRole("dialog").getByText("Nenhuma minuta liberada pela Gabi")).toBeVisible();
     await page.goto("/vendidos");

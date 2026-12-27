@@ -138,7 +138,7 @@ function Centros() {
               ))}
             </select>
           </div>
-          <Botao type="submit" disabled={!limpo || repetido}>
+          <Botao type="submit" falta={repetido ? "Já existe um centro com esse nome." : [!limpo && "novo centro de custo"]}>
             <Plus size={16} /> Adicionar
           </Botao>
           {repetido && <p className="w-full text-[12px] text-erro">Já existe um centro com esse nome.</p>}

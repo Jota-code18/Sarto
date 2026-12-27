@@ -304,8 +304,8 @@ export default function Usuarios() {
         onFecha={() => abrir(null)}
         rodape={
           f && (
-            <Botao tom="cheio" disabled={indo || !f.nome.trim() || (!f.id && !emailValido(f.email.trim().toLowerCase()))} onClick={salvar}>
-              {indo ? "Salvando…" : f.id ? "Salvar conta" : "Criar conta"}
+            <Botao tom="cheio" carregando={indo} falta={[!f.nome.trim() && "nome", !f.id && !emailValido(f.email.trim().toLowerCase()) && "e-mail válido"]} onClick={salvar}>
+              {f.id ? "Salvar conta" : "Criar conta"}
             </Botao>
           )
         }

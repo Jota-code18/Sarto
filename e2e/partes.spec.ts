@@ -64,6 +64,7 @@ test("contrato novo: matrícula, finalidade, qualificação, dois inquilinos e d
   // cada um entrega os seus
   await expect(g.getByRole("group", { name: /^Outros inquilinos/ }).getByRole("checkbox", { name: "Documento com foto de Bia Junto" })).toBeChecked();
   await expect(g.getByRole("group", { name: /^Outros fiadores/ }).getByRole("checkbox", { name: "Documento com foto de Eva Fiadora" })).toBeChecked();
+  await g.getByRole("button", { name: "Continuar para certidões" }).click();
   await g.getByRole("button", { name: "Continuar para conferir" }).click();
   await expect(g.getByText("98.765, Registro de Imóveis de Teste")).toBeVisible();
   await expect(g.getByText("Fiador: Ivo Fiador, Eva Fiadora")).toBeVisible();

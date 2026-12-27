@@ -270,13 +270,11 @@ export default function Corretores() {
               </Copiar>
               <Botao
                 tom="cheio"
-                disabled={!ed.nome}
+                falta={obrigatoriosVazios(
+                  GRUPOS.flatMap((g) => g.campos),
+                  ed,
+                )}
                 onClick={() => {
-                  const falta = obrigatoriosVazios(
-                    GRUPOS.flatMap((g) => g.campos),
-                    ed,
-                  );
-                  if (falta.length) return avisar(`Falta: ${falta.join(", ")}`, "erro");
                   const antes = dados.corretores.find((c) => c.id === ed.id);
                   const completo = todos.every((i) => ed.checklist[i.id]);
                   const status = ed.status === "entrando" && completo ? "ativo" : ed.status;

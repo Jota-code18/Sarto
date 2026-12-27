@@ -469,6 +469,9 @@ export const foraDoDossie = (ds: Pick<Dossie, "certidoes">, p: Pick<Parte, "id" 
     .map((o) => o.nome);
 };
 
+/** Dossiê novo em que ninguém concluiu a escolha das certidões */
+export const certidoesPorEscolher = (ds: Pick<Dossie, "selecao">) => !!ds.selecao && !ds.selecao.feita;
+
 /** Dossiê novo: traz as certidões de uso comum de cada parte e espera a equipe escolher quais ficam */
 export function montarDossie(
   b: { titulo: string; origem: Dossie["origem"]; origemId?: string; partes: Parte[]; comCondominio?: boolean },

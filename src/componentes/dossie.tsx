@@ -1,23 +1,23 @@
 "use client";
 import { ExternalLink, FileUp, Pencil, Plus, Printer, Trash2 } from "lucide-react";
 import { useState } from "react";
-import { GrupoDeEscolha } from "./escolhas";
+import { BarraDaEscolha } from "./escolhas";
+import { EscolherCertidoes } from "./escolherCertidoes";
 import { usePosso } from "./ficha";
 import { Formulario, type GrupoDef } from "./formulario";
 import { Botao, Confirmar, Copiar, cx, estiloBotao, Fita, Gaveta, Nota, Selo, type Tom } from "./ui";
 import { abrir, apagar, conferir, guardar, pegar, textoDoPdf } from "@/lib/arquivos";
 import {
   certidoesPadrao,
+  certidoesPorEscolher,
   comLeitura,
   conferirLeitura,
   diasValidade,
-  escolherCertidoes,
   foraDoDossie,
   type Leitura,
   lerCertidao,
   NOME_RESULTADO,
   nomeCertidao,
-  opcoesDaParte,
   resumoDossie,
   type SituacaoCert,
   situacaoCert,
@@ -112,9 +112,9 @@ function SefazDireto({ p }: { p: Parte }) {
       <input type="hidden" name="Certidao.NumeroDocumento" value={d} />
       <input type="hidden" name={pj ? "Certidao.NumeroDocumentoCNPJ" : "Certidao.NumeroDocumentoCPF"} value={mascaraDoc(d)} />
       <input type="hidden" name="Certidao.Espolio" value="N" />
-      <button type="submit" className={estiloBotao("cheio", true)} disabled={!d}>
+      <Botao type="submit" tom="cheio" pequeno falta={!d && `Falta o CPF ou CNPJ de ${p.nome || "quem é desta parte"}.`}>
         Abrir preenchida
-      </button>
+      </Botao>
     </form>
   );
 }
@@ -170,7 +170,6 @@ function FichaCert({ ds, c, onFecha }: { ds: Dossie; c: Certidao; onFecha: () =>
     }
   };
 
-  const completo = !!f.emitidaEm && !!f.resultado;
   return (
     <Gaveta
       aberta
@@ -210,8 +209,7 @@ function FichaCert({ ds, c, onFecha }: { ds: Dossie; c: Certidao; onFecha: () =>
           </Botao>
           <Botao
             tom="cheio"
-            disabled={!completo || !visto}
-            title={!completo ? "Informe emissão e resultado" : !visto ? "Marque que abriu e leu o documento" : undefined}
+            falta={[!f.emitidaEm && "emitida em", !f.resultado && "resultado", !visto && "marcar que abriu e leu o documento"]}
             onClick={() => {
               gravar({ ...f, status: "emitida", alertas, conferida: feito() });
               registrar("Certidões", `conferiu ${t?.nome} de ${p.nome}: ${f.resultado && NOME_RESULTADO[f.resultado].toLowerCase()}`);
@@ -360,34 +358,23 @@ const PAPEIS_DA_ORIGEM: Record<Dossie["origem"], string[]> = {
   avulso: ["Vendedor", "Comprador", "Proprietário", "Inquilino", "Imóvel"],
 };
 
+export const SEM_CERTIDAO = "Marque ao menos uma certidão. Se este negócio não precisa de nenhuma, exclua o dossiê.";
 /** Quais certidões este dossiê precisa, parte por parte. Cada marca vai direto para o dossiê. */
-function EscolherCertidoes({ ds, onConcluir }: { ds: Dossie; onConcluir: () => void }) {
-  const { salvar } = acao();
+function EscolhaDasCertidoes({ ds, onConcluir }: { ds: Dossie; onConcluir: () => void }) {
+  const { salvar, avisar } = acao();
   const aEmitir = resumoDossie(ds.certidoes).pendentes;
   return (
-    <div className="space-y-6">
-      <div>
+    <div>
+      <div className="mb-4">
         <h3 className="text-[16px] font-semibold">Quais certidões este dossiê precisa?</h3>
         <p className="mt-1 text-[13px] text-cinza">Já vêm marcadas as de uso comum. Desmarque o que não vai pedir. O que ficar de fora aparece no dossiê para quem dá o parecer.</p>
       </div>
-      {ds.partes.map((p) => (
-        <GrupoDeEscolha
-          key={p.id}
-          titulo={p.papel}
-          sub={p.nome || "Sem nome"}
-          opcoes={opcoesDaParte(ds, p).map((o) => ({
-            id: o.tipo,
-            nome: o.nome,
-            detalhe: o.orgao,
-            marcada: o.marcada,
-            ...(o.travada ? { travada: "Já solicitada ou com arquivo" } : {}),
-          }))}
-          onMuda={(tipos, sim) => salvar("dossies", escolherCertidoes(ds, p, tipos, sim, novoId))}
-        />
-      ))}
-      <Botao tom="cheio" disabled={!ds.certidoes.length} title={!ds.certidoes.length ? "Marque ao menos uma certidão" : undefined} onClick={onConcluir}>
-        Concluir: {aEmitir} a emitir
-      </Botao>
+      <EscolherCertidoes ds={ds} onMuda={(d) => salvar("dossies", d)} />
+      <BarraDaEscolha>
+        <Botao tom="cheio" className="max-sm:flex-1" onClick={() => (ds.certidoes.length ? onConcluir() : avisar(SEM_CERTIDAO, "erro"))}>
+          Concluir: {aEmitir} a emitir
+        </Botao>
+      </BarraDaEscolha>
     </div>
   );
 }
@@ -405,7 +392,7 @@ function PainelDossie({ ds, leitura, onExcluido }: { ds: Dossie; leitura?: boole
   const [apaga, setApaga] = useState(false);
   const [parecer, setParecer] = useState(ds.parecer);
   const [mudando, setMudando] = useState(false);
-  const porEscolher = !!ds.selecao && !ds.selecao.feita;
+  const porEscolher = certidoesPorEscolher(ds);
   const r = resumoDossie(ds.certidoes);
   const c = leitura ? undefined : ds.certidoes.find((x) => x.id === ce);
   const pronto = r.pendentes === 0 && r.vencidas === 0 && r.semConferencia === 0;
@@ -471,6 +458,12 @@ function PainelDossie({ ds, leitura, onExcluido }: { ds: Dossie; leitura?: boole
     setPt(null);
   };
 
+  /** Liberar exige tudo em dia, conferido e sem positiva; os outros exigem texto */
+  const faltaPara = (risco: Dossie["risco"]) => {
+    if (risco !== "liberado") return parecer.trim() ? "" : "Escreva o parecer antes: com ressalva e travado exigem texto.";
+    if (!pronto) return "Há certidão pendente, vencida ou sem conferência.";
+    return r.positivas > 0 ? "Há certidão positiva: use com ressalva ou travado, com o parecer escrito." : "";
+  };
   const decidir = (risco: Dossie["risco"]) => {
     const f = feito();
     salvar("dossies", { ...ds, parecer, risco, revisao: f });
@@ -505,7 +498,7 @@ function PainelDossie({ ds, leitura, onExcluido }: { ds: Dossie; leitura?: boole
 
   if (!leitura && (porEscolher || mudando))
     return (
-      <EscolherCertidoes
+      <EscolhaDasCertidoes
         ds={ds}
         onConcluir={() => {
           salvar("dossies", { ...ds, selecao: { feita: feito() } });
@@ -646,16 +639,10 @@ function PainelDossie({ ds, leitura, onExcluido }: { ds: Dossie; leitura?: boole
                   <button
                     key={x}
                     type="button"
-                    disabled={!pode(perfil, "parecer") || (x === "liberado" && (!pronto || r.positivas > 0)) || (x !== "liberado" && !parecer.trim())}
-                    title={
-                      !pode(perfil, "parecer")
-                        ? `Quem decide: ${quemPode("parecer")}`
-                        : x === "liberado" && !pronto
-                          ? "Há certidão pendente, vencida ou sem conferência"
-                          : undefined
-                    }
+                    disabled={!pode(perfil, "parecer")}
+                    title={pode(perfil, "parecer") ? undefined : `Quem decide: ${quemPode("parecer")}`}
                     className={cx("min-h-11 border px-3 disabled:opacity-40", ds.risco === x ? "border-papel bg-papel text-carvao" : "border-nevoa hover:bg-tecido")}
-                    onClick={() => decidir(x)}
+                    onClick={() => (faltaPara(x) ? avisar(faltaPara(x), "erro") : decidir(x))}
                   >
                     {RISCO[x].nome}
                   </button>
@@ -687,7 +674,7 @@ function PainelDossie({ ds, leitura, onExcluido }: { ds: Dossie; leitura?: boole
         titulo={pt?.nome || pt?.papel || ""}
         onFecha={() => setPt(null)}
         rodape={
-          <Botao tom="cheio" disabled={!pt?.nome} onClick={salvarParte}>
+          <Botao tom="cheio" falta={[!pt?.nome && "nome"]} onClick={salvarParte}>
             Salvar parte
           </Botao>
         }
@@ -749,7 +736,7 @@ export function AbaDossie({ ds, podeAbrir, aviso, onAbrir, onLigar }: { ds?: Dos
   return (
     <div className="space-y-4">
       <p className="text-[14px]">Nenhum dossiê de certidões aberto. Ele nasce com as partes do negócio, e você escolhe quais certidões cada uma precisa.</p>
-      <Botao tom="cheio" disabled={!podeAbrir} title={!podeAbrir ? aviso : undefined} onClick={onAbrir}>
+      <Botao tom="cheio" falta={!podeAbrir && (aviso || "Ainda não dá para abrir o dossiê.")} onClick={onAbrir}>
         <Plus size={16} /> Abrir dossiê
       </Botao>
       {!podeAbrir && aviso && <p className="text-[13px] text-cinza">{aviso}</p>}
@@ -767,7 +754,7 @@ export function AbaDossie({ ds, podeAbrir, aviso, onAbrir, onLigar }: { ds?: Dos
             </select>
           </label>
           <Botao
-            disabled={!ligar}
+            falta={[!ligar && "o dossiê avulso"]}
             onClick={() => {
               const d = avulsos.find((x) => x.id === ligar);
               if (d) onLigar(d);

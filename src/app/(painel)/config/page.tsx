@@ -36,6 +36,7 @@ const GRUPOS: GrupoDef[] = [
       c("taxaReduzidaAcima", "Reduzida acima de", "dinheiro"),
       c("taxaReduzidaImoveis", "Ou com quantos imóveis", "numero"),
       c("prazoAnaliseHoras", "Prazo de análise (h)", "numero"),
+      c("contratoParadoDias", "Lembrar do contrato parado no funil há (dias)", "numero"),
       c("prazoTitularidadeDias", "Prazo água e energia (dias)", "numero"),
       c("garantiaAvisoDias", "Acionar a garantia: conta atrasada há (dias)", "numero"),
       c("notificarDias", "Notificar o inquilino: aluguel atrasado há (dias)", "numero"),

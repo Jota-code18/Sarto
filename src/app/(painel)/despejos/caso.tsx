@@ -466,7 +466,7 @@ export function GavetaCaso({ ed, setEd }: { ed: Despejo | null; setEd: Dispatch<
                 Ver contrato
               </Link>
             )}
-            <Botao tom="cheio" disabled={!ed.contratoId || !grava} onClick={gravar}>
+            <Botao tom="cheio" disabled={!grava} falta={[!ed.contratoId && "contrato"]} onClick={gravar}>
               Salvar caso
             </Botao>
           </>

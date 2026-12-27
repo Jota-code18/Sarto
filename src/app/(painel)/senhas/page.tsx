@@ -185,7 +185,12 @@ export default function Senhas() {
   const vis = lista ? filtrarSenhas(lista, { q, tipo, dono }) : [];
   const donos = lista ? donosNaLista(lista) : [];
   const nova = () => setEd({ nome: "", tipo: "", donoTipo: "sarto", dono: "", login: "", senha: "", obs: "" });
-  const completa = (f: Ficha) => !!f.nome.trim() && !!f.tipo && (f.donoTipo === "sarto" || !!f.dono.trim()) && (!!f.id || !!f.senha);
+  const faltaNa = (f: Ficha) => [
+    !f.nome.trim() && "a que se refere",
+    !f.tipo && "tipo",
+    f.donoTipo !== "sarto" && !f.dono.trim() && (f.donoTipo === "setor" ? "setor" : "pessoa"),
+    !f.id && !f.senha && "senha",
+  ];
 
   return (
     <>
@@ -311,7 +316,7 @@ export default function Senhas() {
                   Apagar
                 </Segurar>
               )}
-              <Botao tom="cheio" carregando={salvando} disabled={!completa(ed)} onClick={salvar}>
+              <Botao tom="cheio" carregando={salvando} falta={faltaNa(ed)} onClick={salvar}>
                 Salvar
               </Botao>
             </>

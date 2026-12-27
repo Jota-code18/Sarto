@@ -580,7 +580,7 @@ export default function Varredura() {
               )}
               <Botao
                 tom="cheio"
-                disabled={!ed.titulo || !ed.preco}
+                falta={[!ed.titulo && "título", !ed.preco && "preço"]}
                 onClick={() => {
                   salvar("anuncios", ed);
                   avisar("Anúncio salvo");

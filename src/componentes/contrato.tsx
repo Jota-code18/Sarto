@@ -32,7 +32,7 @@ export function PastaDrive({ link, onLigar }: { link?: string; onLigar: (url: st
       </label>
       <div className="flex flex-wrap gap-2">
         <input id={id} className="campo min-w-0 flex-1" inputMode="url" placeholder="https://drive.google.com/..." value={drive} onChange={(x) => setDrive(x.target.value)} />
-        <Botao pequeno disabled={!drive.trim()} onClick={ligar}>
+        <Botao pequeno falta={[!drive.trim() && "link da pasta"]} onClick={ligar}>
           Ligar pasta
         </Botao>
       </div>
@@ -110,7 +110,7 @@ export function FimDoContrato({
     return (
       <p className="text-[13px] text-cinza">
         {nome} aparece a partir da coluna {coluna || "de assinatura"}, com o contrato assinado.
-        {falta.length > 0 && ` Até lá falta ${falta.length === 1 ? "1 item" : `${falta.length} itens`}.`}
+        {falta.length > 0 && ` Até lá ${falta.length === 1 ? "falta 1 item" : `faltam ${falta.length} itens`}.`}
       </p>
     );
   return (
@@ -127,7 +127,7 @@ export function FimDoContrato({
           </ul>
         </div>
       )}
-      <Botao tom="cheio" disabled={!liberado} onClick={onFinalizar}>
+      <Botao tom="cheio" falta={liberado ? undefined : falta.length ? falta : "O contrato ainda não chegou à assinatura."} onClick={onFinalizar}>
         {nome}
       </Botao>
     </div>

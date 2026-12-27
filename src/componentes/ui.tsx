@@ -1,9 +1,13 @@
 "use client";
-import { AlertTriangle, Check, CircleAlert, Copy, type LucideIcon, Paperclip, X } from "lucide-react";
-import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { AlertTriangle, Check, CircleAlert, Copy, type LucideIcon, Maximize2, PanelRight, Paperclip, X } from "lucide-react";
+import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 import { brHora } from "@/lib/datas";
 import type { CobrancaCert } from "@/lib/certidoes";
-import { abrir, apagar, conferir, guardar } from "@/lib/arquivos";
+import { abrir, apagar, conferir, guardar, pegar } from "@/lib/arquivos";
+import { type Falta, nomesDaFalta, textoDaFalta } from "@/lib/falta";
+import { irAoQueFalta } from "./irAoQueFalta";
+import { useVerAoLado } from "./verAoLado";
 import { arquivosDe, juntarArquivos } from "@/lib/anexos";
 import type { Anexo, Anexos, Arquivo, Checklist } from "@/lib/tipos";
 import { acao } from "@/lib/store";
@@ -38,8 +42,25 @@ type BotaoProps = React.ButtonHTMLAttributes<HTMLButtonElement> & {
    * O texto fica no lugar (transparente), então o botão não muda de tamanho nem empurra a tela.
    */
   carregando?: boolean;
+  /**
+   * O que falta para a ação valer. O botão continua clicável: o clique não faz a ação, diz o que falta e
+   * leva ao campo. Travar (disabled) fica para quem não tem permissão ou não tem nada a fazer.
+   */
+  falta?: Falta;
+  /** abre a aba onde está o que falta */
+  aoFaltar?: () => void;
 };
-export function Botao({ tom = "linha", pequeno, className, type = "button", icone: Icone, carregando, children, onClick, ...p }: BotaoProps) {
+export function Botao({ tom = "linha", pequeno, className, type = "button", icone: Icone, carregando, falta, aoFaltar, children, onClick, ...p }: BotaoProps) {
+  const oQueFalta = textoDaFalta(falta);
+  const clicar = (e: React.MouseEvent<HTMLButtonElement>) => {
+    if (carregando) return e.preventDefault();
+    if (!oQueFalta) return onClick?.(e);
+    // também segura o envio do formulário
+    e.preventDefault();
+    acao().avisar(oQueFalta, "erro");
+    aoFaltar?.();
+    irAoQueFalta(nomesDaFalta(falta), e.currentTarget);
+  };
   return (
     <button
       type={type}
@@ -47,7 +68,7 @@ export function Botao({ tom = "linha", pequeno, className, type = "button", icon
       // aria-disabled, e não disabled: o foco do teclado fica no botão enquanto a ação anda
       aria-disabled={carregando || p["aria-disabled"] || undefined}
       aria-busy={carregando || undefined}
-      onClick={carregando ? (e) => e.preventDefault() : onClick}
+      onClick={clicar}
       className={cx(estiloBotao(tom, pequeno), "relative", className)}
     >
       {Icone && <Icone aria-hidden className="size-4 shrink-0" />}
@@ -282,7 +303,10 @@ export function Numero({ valor, nome, nota, href }: { valor: ReactNode; nome: st
 
 export function Numeros({ children }: { children: ReactNode }) {
   return (
-    <div className="mb-7 grid grid-cols-2 gap-x-4 gap-y-6 rounded-[var(--radius-painel)] bg-giz px-5 py-5 shadow-[var(--shadow-suave)] sm:px-7 md:grid-cols-4">{children}</div>
+    // pela largura do bloco, não da janela: com um cadastro aberto ao lado, a lista fica estreita
+    <div className="@container mb-7">
+      <div className="grid grid-cols-2 gap-x-4 gap-y-6 rounded-[var(--radius-painel)] bg-giz px-5 py-5 shadow-[var(--shadow-suave)] sm:px-7 @2xl:grid-cols-4">{children}</div>
+    </div>
   );
 }
 
@@ -477,10 +501,11 @@ function nascerDe(el: HTMLElement, p: { x: number; y: number } | null) {
   const r = el.getBoundingClientRect();
   el.style.transformOrigin = p ? `${Math.round(p.x - r.left)}px ${Math.round(p.y - r.top)}px` : "";
 }
-/** Abre o diálogo crescendo a partir do botão que o chamou */
-function abrirDialogo(d: HTMLDialogElement) {
+/** Abre o diálogo crescendo a partir do botão que o chamou. Fora do modal, o resto da página segue vivo. */
+function abrirDialogo(d: HTMLDialogElement, modal = true) {
   const p = pontoDeOrigem();
-  d.showModal();
+  if (modal) d.showModal();
+  else d.show();
   nascerDe(d, p);
 }
 /** Para camada que não é diálogo (o menu do celular): nasce do botão que a abriu */
@@ -491,6 +516,55 @@ export function useNasce(ref: React.RefObject<HTMLElement | null>, aberto: boole
   }, [aberto, ref]);
 }
 
+/** Do tamanho em que o menu lateral fica fixo: a partir daí a gaveta de tela divide o espaço com ele */
+const COM_MENU = "(min-width: 1024px)";
+/** Abaixo disso, a lista e o painel lado a lado ficam apertados demais para ler */
+const CABE_AO_LADO = "(min-width: 1280px)";
+function ouvirLargura(aviso: () => void) {
+  const ms = [COM_MENU, CABE_AO_LADO].map((q) => matchMedia(q));
+  for (const m of ms) m.addEventListener("change", aviso);
+  return () => {
+    for (const m of ms) m.removeEventListener("change", aviso);
+  };
+}
+
+type Janela = "cheia" | "lado";
+const CHAVE_JANELA = "sarto-janela";
+/** Tela cheia ou painel ao lado: a última escolha vale para as próximas, neste aparelho */
+function useJanela(tela: boolean | "inteira" | undefined): [Janela | null, ((j: Janela) => void) | null] {
+  const espaco = useSyncExternalStore(
+    ouvirLargura,
+    () => (matchMedia(CABE_AO_LADO).matches ? 2 : matchMedia(COM_MENU).matches ? 1 : 0),
+    () => 0,
+  );
+  const [janela, setJanela] = useState<Janela>(() => {
+    try {
+      return localStorage.getItem(CHAVE_JANELA) === "lado" ? "lado" : "cheia";
+    } catch {
+      return "cheia";
+    }
+  });
+  const mudar = (j: Janela) => {
+    setJanela(j);
+    try {
+      localStorage.setItem(CHAVE_JANELA, j);
+    } catch {
+      // aparelho sem espaço ou em modo privado: vale só para agora
+    }
+  };
+  if (!tela || !espaco) return [null, null];
+  return tela === "inteira" || espaco === 1 ? ["cheia", null] : [janela, mudar];
+}
+
+const IR = "sarto-ir";
+/** O menu e a busca geral levam a uma seção: se ela é a mesma da tela cheia aberta, a tela sai da frente */
+export const avisarQueVai = () => window.dispatchEvent(new Event(IR));
+
+/**
+ * `tela`: para o cadastro grande. No computador ocupa tudo ao lado do menu e pode ser reduzida a um
+ * painel à direita, com a lista visível e em uso atrás. No celular, abre por cima como as outras.
+ * `chave`: o que está aberto. Com a lista em uso, dá para trocar de cadastro sem fechar: o miolo recomeça.
+ */
 export function Gaveta({
   aberta,
   titulo,
@@ -499,6 +573,8 @@ export function Gaveta({
   children,
   rodape,
   larga,
+  tela,
+  chave,
 }: {
   aberta: boolean;
   titulo: string;
@@ -507,21 +583,63 @@ export function Gaveta({
   children: ReactNode;
   rodape?: ReactNode;
   larga?: boolean;
+  /** "inteira": uma escolha que precisa da tela toda; ignora o painel ao lado enquanto dura */
+  tela?: boolean | "inteira";
+  chave?: string;
 }) {
   const r = useRef<HTMLDialogElement>(null);
+  const miolo = useRef<HTMLDivElement>(null);
   const id = useId();
+  const [janela, setJanela] = useJanela(tela);
+  const fecha = useRef(onFecha);
+  useEffect(() => {
+    fecha.current = onFecha;
+  });
   useEffect(ouvirToques, []);
   useEffect(() => {
     const d = r.current;
     if (!d) return;
-    if (aberta && !d.open) abrirDialogo(d);
-    if (!aberta && d.open) d.close();
-  }, [aberta]);
-  return (
+    if (!aberta) {
+      if (d.open) d.close();
+      return;
+    }
+    if (!d.open) return abrirDialogo(d, !janela);
+    if (d.matches(":modal") === !janela) return;
+    // a janela mudou de tamanho com a gaveta aberta (o tablet virou): reabre do outro jeito, no mesmo ponto
+    const foco = document.activeElement;
+    const rolagem = miolo.current?.scrollTop ?? 0;
+    d.close();
+    abrirDialogo(d, !janela);
+    if (foco instanceof HTMLElement && d.contains(foco)) foco.focus({ preventScroll: true });
+    miolo.current?.scrollTo({ top: rolagem });
+  }, [aberta, janela]);
+
+  // fora do modal, o navegador não fecha com Esc nem tira a página de trás do caminho do teclado
+  useEffect(() => {
+    if (!aberta || !janela) return;
+    const pagina = janela === "cheia" ? document.querySelector("main") : null;
+    if (pagina) pagina.inert = true;
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || document.querySelector("dialog:modal")) return;
+      // com a lista em uso ao lado, o Esc de quem escreve na busca ou num filtro dela não fecha o contrato
+      const foco = document.activeElement;
+      if (r.current?.contains(foco) || !foco?.closest("input, select, textarea, [aria-expanded='true']")) fecha.current();
+    };
+    const ir = () => janela === "cheia" && fecha.current();
+    window.addEventListener("keydown", esc);
+    window.addEventListener(IR, ir);
+    return () => {
+      if (pagina) pagina.inert = false;
+      window.removeEventListener("keydown", esc);
+      window.removeEventListener(IR, ir);
+    };
+  }, [aberta, janela]);
+
+  const dialogo = (
     <dialog
       ref={r}
       aria-labelledby={id}
-      className={cx("gaveta", larga && "larga")}
+      className={cx("gaveta", larga && "larga", janela)}
       onCancel={(e) => {
         // o "cancel" de um campo de arquivo (escolha cancelada) sobe até aqui: só o Esc da própria gaveta fecha
         if (e.target !== r.current) return;
@@ -536,18 +654,33 @@ export function Gaveta({
     >
       {aberta && (
         <div className="flex h-full flex-col">
-          <div className="escuro flex items-start justify-between gap-4 bg-carvao px-5 py-4 text-papel sm:px-7 sm:py-5">
+          <div className={cx("escuro flex justify-between gap-4 bg-carvao px-5 text-papel sm:px-7", janela ? "items-center py-2.5" : "items-start py-4 sm:py-5")}>
             <div className="min-w-0">
               <h2 id={id} className="text-[18px] font-semibold leading-snug">
                 {titulo}
               </h2>
               {sub && <div className="mt-0.5 text-[13px] text-nevoa">{sub}</div>}
             </div>
-            <button type="button" onClick={onFecha} aria-label="Fechar" className="-mr-2 grid size-11 shrink-0 place-items-center rounded-full transition-colors hover:bg-tecido">
-              <X size={20} />
-            </button>
+            <div className="-mr-2 flex shrink-0 items-center gap-1">
+              {setJanela && (
+                <button
+                  type="button"
+                  className="flex min-h-11 items-center gap-2 rounded-full px-3 text-[13px] transition-colors hover:bg-tecido"
+                  title={janela === "cheia" ? "Deixar ao lado, com a lista à vista" : "Ocupar a tela toda"}
+                  onClick={() => setJanela(janela === "cheia" ? "lado" : "cheia")}
+                >
+                  {janela === "cheia" ? <PanelRight size={18} aria-hidden /> : <Maximize2 size={16} aria-hidden />}
+                  {janela === "cheia" ? "Reduzir" : "Tela cheia"}
+                </button>
+              )}
+              <button type="button" onClick={onFecha} aria-label="Fechar" className="grid size-11 place-items-center rounded-full transition-colors hover:bg-tecido">
+                <X size={20} />
+              </button>
+            </div>
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-6 sm:px-7">{children}</div>
+          <div key={chave} ref={miolo} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-6 sm:px-7">
+            {janela ? <div className="mx-auto max-w-[1400px]">{children}</div> : children}
+          </div>
           {rodape && (
             <div className="flex flex-wrap justify-end gap-2 border-t border-linha/70 bg-giz px-5 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] max-sm:*:flex-auto sm:px-7">
               {rodape}
@@ -557,6 +690,8 @@ export function Gaveta({
       )}
     </dialog>
   );
+  // fora do <main>: na tela cheia ele fica inerte, e a gaveta não pode ficar junto
+  return tela && typeof document !== "undefined" ? createPortal(dialogo, document.body) : dialogo;
 }
 
 export function Confirmar({
@@ -679,7 +814,12 @@ export function Anexar({
       if (novos.length) onMuda(juntarArquivos([...lista, ...novos], anexo?.obs));
     }
   };
-  const ver = async (x: Arquivo) => {
+  const aoLado = useVerAoLado();
+  const ver = (x: Arquivo) => {
+    const fora = () => void abrirFora(x);
+    if (!aoLado?.({ chave: x.chave, nome: x.nome, ler: () => pegar(x.chave), abrir: fora })) fora();
+  };
+  const abrirFora = async (x: Arquivo) => {
     if (!(await abrir(x.chave, x.nome).catch(() => false))) acao().avisar("Não consegui abrir: o arquivo é de quem vê RH ou não está neste aparelho.", "erro");
   };
   const tirar = (x: Arquivo) => {
@@ -697,7 +837,7 @@ export function Anexar({
         <div className="flex flex-wrap items-center gap-2">
           {lista.map((x) => (
             <span key={x.chave} className="flex items-center gap-1">
-              <button type="button" className={estiloBotao("linha", true)} onClick={() => void ver(x)} title={`${x.por}, ${brHora(x.em)}`}>
+              <button type="button" className={estiloBotao("linha", true)} onClick={() => ver(x)} title={`${x.por}, ${brHora(x.em)}`}>
                 <Paperclip size={14} aria-hidden /> <span className="max-w-48 truncate">{x.nome}</span>
               </button>
               {!travado && (

@@ -288,7 +288,7 @@ export default function Marketing() {
               )}
               <Botao
                 tom="cheio"
-                disabled={!ed.titulo}
+                falta={[!ed.titulo && "título"]}
                 onClick={() => {
                   salvar("posts", ed);
                   avisar("Post salvo");
@@ -320,7 +320,7 @@ export default function Marketing() {
           me && (
             <Botao
               tom="cheio"
-              disabled={!/^\d{4}-\d{2}$/.test(me.comp)}
+              falta={[!/^\d{4}-\d{2}$/.test(me.comp) && "mês (aaaa-mm)"]}
               onClick={() => {
                 salvar("metricas", me);
                 setMe(null);

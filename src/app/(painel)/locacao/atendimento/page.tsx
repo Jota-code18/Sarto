@@ -196,7 +196,7 @@ export default function Atendimento() {
               )}
               <Botao
                 tom="cheio"
-                disabled={!ch.contratoId || !ch.titulo}
+                falta={[!ch.contratoId && "contrato", !ch.titulo && "problema"]}
                 onClick={() => {
                   salvar("chamados", ch);
                   avisar("Chamado salvo");
@@ -219,7 +219,7 @@ export default function Atendimento() {
           mu && (
             <Botao
               tom="cheio"
-              disabled={!mu.contratoId || !mu.motivo || !mu.clausula || !mu.valor}
+              falta={[!mu.contratoId && "contrato", !mu.motivo && "regra quebrada", !mu.clausula && "cláusula", !mu.valor && "valor"]}
               onClick={() => {
                 salvar("multas", mu);
                 registrar("Locação", `propôs multa de ${brl(mu.valor)} (${k(mu.contratoId)?.imovel})`);

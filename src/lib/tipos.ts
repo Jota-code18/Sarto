@@ -649,6 +649,12 @@ export interface Parecer extends Feito {
 /** "intermediacao": locação nova em que a Sarto só faz o contrato; o proprietário cuida da cobrança e do repasse */
 export type Operacao = "nova" | "intermediacao" | "renovacao" | "aditivo" | "distrato" | "cancelamento";
 
+/** O que a equipe combinou para uma etapa: quem cuida e até quando. Ausente: vale o padrão da etapa. */
+export interface EtapaCombinada {
+  responsaveis?: Perfil[];
+  prazo?: Dia;
+}
+
 export interface ContratacaoLocacao {
   id: string;
   /** ausente: locação nova */
@@ -669,6 +675,8 @@ export interface ContratacaoLocacao {
   coluna: string;
   /** quando o card entrou na coluna, para o prazo de 24h */
   entrouEm: string;
+  /** responsáveis e prazo por etapa do checklist */
+  etapas?: Record<string, EtapaCombinada>;
   checklist: Checklist;
   /** pasta do Drive com a documentação, só https */
   drive: string;
@@ -757,8 +765,14 @@ export interface Documento {
   contratacaoId?: string;
   /** comprovante de residência, certidão, apólice: depois disso pede outro */
   validade?: Dia;
+  /** aceito mesmo com uma pendência, que continua à vista até alguém resolver */
+  ressalva?: Ressalva;
   obs?: string;
   criadoEm: Dia;
+}
+/** Por que o documento foi aceito com pendência, quem aceitou e quando */
+export interface Ressalva extends Feito {
+  motivo: string;
 }
 
 /** Quem assina no ClickSign e por onde recebe o pedido */
@@ -1495,6 +1509,8 @@ export interface Regras {
   prazoMinutaHoras: number;
   prazoPixHoras: number;
   prazoAnaliseHoras: number;
+  /** card do funil de contrato sem nenhum movimento há quantos dias vira lembrete; zero desliga */
+  contratoParadoDias: number;
   prazoTitularidadeDias: number;
   /** conta do imóvel em atraso há quantos dias pede o acionamento da garantia */
   garantiaAvisoDias: number;

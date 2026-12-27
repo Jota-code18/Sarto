@@ -99,7 +99,12 @@ export function AbaCaixa({ comp, podeMexer }: { comp: string; podeMexer: boolean
                 <input id={idObs} className="campo" value={tr.obs} onChange={(e) => setTr({ ...tr, obs: e.target.value })} />
               </div>
               <div className="sm:col-span-2">
-                <Botao tom="cheio" disabled={!tr.valor || tr.de === tr.para} onClick={fazer} icone={ArrowLeftRight}>
+                <Botao
+                  tom="cheio"
+                  falta={tr.valor ? tr.de === tr.para && "Escolha bancos diferentes: um de onde sai e outro para onde vai." : ["valor"]}
+                  onClick={fazer}
+                  icone={ArrowLeftRight}
+                >
                   Transferir
                 </Botao>
               </div>

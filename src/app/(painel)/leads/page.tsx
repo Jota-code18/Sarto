@@ -257,8 +257,7 @@ export default function Leads() {
               )}
               <Botao
                 tom="cheio"
-                disabled={faltam.length > 0}
-                title={faltam.length ? `Falta: ${faltam.join(", ")}` : undefined}
+                falta={faltam}
                 onClick={() => {
                   const antes = dados.leads.find((l) => l.id === ed.id);
                   salvar("leads", { ...ed, atualizadoEm: hoje() });

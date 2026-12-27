@@ -5,7 +5,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { buscarTudo } from "@/lib/busca";
 import { useSarto } from "@/lib/store";
 import { podeVer } from "@/lib/telas";
-import { Gaveta, Vazio } from "./ui";
+import { avisarQueVai, Gaveta, Vazio } from "./ui";
 
 /**
  * O termo da busca geral passa para a tela escolhida pela memória da página, não pelo endereço:
@@ -85,6 +85,7 @@ function Painel({ onFecha }: { onFecha: () => void }) {
   const ir = (href: string) => {
     pendente = { href, termo: termo.trim() };
     onFecha();
+    avisarQueVai();
     router.push(href);
   };
 

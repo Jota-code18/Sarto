@@ -4,12 +4,17 @@ import { type ReactNode, type RefObject, useEffect, useRef } from "react";
 import { BuscarCep } from "@/componentes/cep";
 import { AluguelEscalonado } from "@/componentes/condicoes";
 import { ContasPagamento } from "@/componentes/contasPagamento";
+import { type ComDossieNovo, comDossieNovo } from "@/componentes/escolhaDoContrato";
+import { BarraDaEscolha } from "@/componentes/escolhas";
+import { EscolherCertidoes } from "@/componentes/escolherCertidoes";
 import { EscolherDocumentos } from "@/componentes/escolherDocumentos";
 import { ReguaDoContrato } from "@/componentes/emails";
 import { Formulario, type GrupoDef, obrigatoriosVazios } from "@/componentes/formulario";
+import { usePosso } from "@/componentes/ficha";
 import { type LigacaoEmail, useLigacao } from "@/componentes/ligacoes";
 import { Coproprietarios, OutrosFiadores, QuemMaisAluga } from "@/componentes/partesDoContrato";
 import { Botao, cx, ListaInfo, Nota } from "@/componentes/ui";
+import { certidoesPorEscolher, resumoDossie } from "@/lib/certidoes";
 import { faltaNasFaixas } from "@/lib/condicoes";
 import { comContas, contasDe, faltaNasContas } from "@/lib/contasPagamento";
 import { procuradorDe } from "@/lib/contatos";
@@ -40,6 +45,9 @@ function secao(nome: string, ks?: string[]): GrupoDef {
   return ks ? { ...g, campos: ks.flatMap((k) => g.campos.filter((c) => c.k === k)) } : g;
 }
 
+/** O contrato em cadastro, com o dossiê que nasce junto dele */
+export type ContratoNovo = ComDossieNovo<Contrato>;
+
 interface Etapa {
   id: string;
   nome: string;
@@ -47,7 +55,7 @@ interface Etapa {
   /** sem isto o contrato não é salvo */
   falta?: (k: Contrato) => string[];
   /** ainda por fazer nesta etapa, sem segurar o contrato */
-  aberto?: (k: Contrato) => boolean;
+  aberto?: (k: ContratoNovo) => boolean;
 }
 const ETAPAS: Etapa[] = [
   {
@@ -94,10 +102,25 @@ const ETAPAS: Etapa[] = [
   },
   // depois das partes e da garantia: são elas que dizem o que a lista sugere
   { id: "documentos", nome: "Documentos", grupos: [], aberto: faltaEscolher },
+  { id: "certidoes", nome: "Certidões", grupos: [], aberto: (k) => !k.dossieNovo || certidoesPorEscolher(k.dossieNovo) },
   { id: "conferir", nome: "Conferir", grupos: [] },
 ];
 /** Na intermediação não há cobrança nem repasse: some a etapa das mensagens */
-const etapasDe = (k: Contrato) => (intermediacao(k) ? ETAPAS.filter((e) => e.id !== "mensagens").map((e) => (e.id === "repasse" ? { ...e, nome: "Proprietário" } : e)) : ETAPAS);
+const etapasDe = (k: Contrato, comDossie: boolean) => {
+  // quem não monta dossiê não vê a etapa das certidões
+  const lista = comDossie ? ETAPAS : ETAPAS.filter((e) => e.id !== "certidoes");
+  return intermediacao(k) ? lista.filter((e) => e.id !== "mensagens").map((e) => (e.id === "repasse" ? { ...e, nome: "Proprietário" } : e)) : lista;
+};
+/** As duas escolhas ocupam a tela: sem texto sobrando, para caber sem rolar */
+const DE_ESCOLHA: Record<string, string> = {
+  documentos: "Já vem marcado pelo caso: garantia, mobília e pessoa física ou empresa. Desmarque o que não vai pedir.",
+  certidoes: "Já vêm marcadas as de uso comum. Desmarque o que não vai pedir. Sem nenhuma, o contrato nasce sem dossiê.",
+};
+/** A escolha dos documentos e a das certidões pedem a tela inteira, sem o modo ao lado */
+export const etapaDeEscolha = (k: Contrato, etapa: number, comDossie: boolean) => {
+  const etapas = etapasDe(k, comDossie);
+  return !!DE_ESCOLHA[etapas[Math.min(etapa, etapas.length - 1)].id];
+};
 const faltaNa = (e: Etapa, k: Contrato) => [
   ...obrigatoriosVazios(
     e.grupos.flatMap((g) => g.campos),
@@ -105,7 +128,7 @@ const faltaNa = (e: Etapa, k: Contrato) => [
   ),
   ...(e.falta?.(k) ?? []),
 ];
-const completa = (e: Etapa, k: Contrato) => !faltaNa(e, k).length && !e.aberto?.(k);
+const completa = (e: Etapa, k: ContratoNovo) => !faltaNa(e, k).length && !e.aberto?.(k);
 
 function Mensagens({ k, onMuda }: { k: Contrato; onMuda: (k: Contrato) => void }) {
   const cfg = useLigacao<LigacaoEmail>("/api/emails");
@@ -138,7 +161,7 @@ const qualificacoes = (ps: Pessoa[]) =>
     .flatMap((p) => (faltaNaQualificacao(p).length ? [`${p.nome}: falta ${emFrase(faltaNaQualificacao(p))}`] : []))
     .join("; ") || "completa";
 
-function Conferir({ k, etapas, onIr, resumoDoQueFalta }: { k: Contrato; etapas: Etapa[]; onIr: (i: number) => void; resumoDoQueFalta: RefObject<HTMLElement | null> }) {
+function Conferir({ k, etapas, onIr, resumoDoQueFalta }: { k: ContratoNovo; etapas: Etapa[]; onIr: (i: number) => void; resumoDoQueFalta: RefObject<HTMLElement | null> }) {
   const regras = useSarto((s) => s.regras);
   const documentos = useSarto((s) => s.dados.documentos);
   const s = situacaoDocumentos({ ...k, contratoId: k.id }, documentos);
@@ -186,6 +209,13 @@ function Conferir({ k, etapas, onIr, resumoDoQueFalta }: { k: Contrato; etapas: 
       ["Já no painel", String(docs.ok)],
       ["Fora da seleção", String(s.filter((x) => x.estado === "dispensado" || x.estado === "opcional").length)],
     ],
+    certidoes: k.dossieNovo?.certidoes.length
+      ? [
+          ...(certidoesPorEscolher(k.dossieNovo) ? ([["Escolha", "a concluir; o contrato pode ser salvo antes dela"]] as [string, string][]) : []),
+          ["A emitir", String(resumoDossie(k.dossieNovo.certidoes).pendentes)],
+          ["De quem", nomes(k.dossieNovo.partes)],
+        ]
+      : [["Dossiê", k.dossieNovo ? "nenhuma certidão marcada: o contrato nasce sem dossiê" : "a escolher; dá para abrir depois, na aba Dossiê"]],
   };
   const presas = etapas.flatMap((e, i) => (faltaNa(e, k).length ? [{ i, nome: e.nome, falta: faltaNa(e, k) }] : []));
   return (
@@ -238,17 +268,17 @@ export function CadastroEmEtapas({
   onInteiro,
   onSalvar,
 }: {
-  k: Contrato;
+  k: ContratoNovo;
   etapa: number;
   onEtapa: (n: number) => void;
-  onMuda: (k: Contrato) => void;
+  onMuda: (k: ContratoNovo) => void;
   onInteiro: () => void;
   onSalvar: () => void;
 }) {
   const topo = useRef<HTMLHeadingElement>(null);
   const lista = useRef<HTMLOListElement>(null);
   const resumoDoQueFalta = useRef<HTMLElement>(null);
-  const etapas = etapasDe(k);
+  const etapas = etapasDe(k, usePosso("dossies", true));
   const n = Math.min(etapa, etapas.length - 1);
   const e = etapas[n];
   const ultima = n === etapas.length - 1;
@@ -268,8 +298,11 @@ export function CadastroEmEtapas({
     topo.current?.focus();
     topo.current?.scrollIntoView({ block: "start" });
   }, [n]);
-  const ir = (i: number) => {
+  const ir = (i: number, base: ContratoNovo = k) => {
     guardarRascunho(localStorage, CHAVE, i, Date.now());
+    // o rascunho do dossiê acompanha quem está no contrato agora
+    const n = etapas[i].id === "certidoes" ? comDossieNovo(base, { ...base, contratoId: base.id }) : base;
+    if (n !== k) onMuda(n);
     onEtapa(i);
   };
   const seguir = () => {
@@ -279,13 +312,28 @@ export function CadastroEmEtapas({
       resumoDoQueFalta.current?.scrollIntoView({ block: "center" });
       return acao().avisar(`Falta: ${falta.join(", ")}`, "erro");
     }
-    // na etapa dos documentos, seguir é concluir a escolha
-    if (e.id === "documentos") onMuda({ ...k, ...concluirEscolha(k, acao().feito()) });
+    // nas duas escolhas, seguir é concluir
+    const feita = acao().feito();
+    if (e.id === "documentos") return ir(n + 1, { ...k, ...concluirEscolha(k, feita) });
+    if (e.id === "certidoes" && k.dossieNovo) return ir(n + 1, { ...k, dossieNovo: { ...k.dossieNovo, selecao: { feita } } });
     ir(n + 1);
   };
+  const deEscolha = DE_ESCOLHA[e.id];
+  const botoes = (
+    <>
+      {n > 0 && (
+        <Botao icone={ArrowLeft} onClick={() => ir(n - 1)}>
+          <span className={cx(deEscolha && "max-sm:sr-only")}>Voltar</span>
+        </Botao>
+      )}
+      <Botao tom="cheio" className={cx(deEscolha && "max-sm:flex-1")} icone={ultima ? Check : ArrowRight} onClick={seguir}>
+        {ultima ? "Salvar contrato" : `Continuar para ${etapas[n + 1].nome.toLowerCase()}`}
+      </Botao>
+    </>
+  );
   return (
     <div>
-      <nav aria-label="Etapas do contrato" className="sticky -top-6 z-10 -mx-5 -mt-6 mb-5 border-b border-linha bg-papel px-5 py-2 sm:-mx-7 sm:px-7">
+      <nav aria-label="Etapas do contrato" className="sticky -top-6 z-10 -mx-5 -mt-6 mb-4 border-b border-linha bg-papel px-5 py-2 sm:-mx-7 sm:px-7">
         <ol ref={lista} className="relative -mx-1 flex gap-1 overflow-x-auto">
           {etapas.map((x, i) => (
             <li key={x.id} className="shrink-0">
@@ -307,10 +355,11 @@ export function CadastroEmEtapas({
           ))}
         </ol>
       </nav>
-      <div className="mb-6 flex flex-wrap items-baseline justify-between gap-x-4">
+      <div className={cx("flex flex-wrap items-baseline justify-between gap-x-4", deEscolha ? "mb-3" : "mb-6")}>
         <h3 ref={topo} tabIndex={-1} className="scroll-mt-20 text-[20px] font-medium outline-none">
           {e.nome}
         </h3>
+        {deEscolha && <p className="text-[13px] text-cinza max-lg:order-last max-lg:w-full lg:flex-1">{deEscolha}</p>}
         <span className="text-[13px] text-cinza">
           Etapa {n + 1} de {etapas.length}
         </span>
@@ -321,13 +370,19 @@ export function CadastroEmEtapas({
       ) : e.id === "conferir" ? (
         <Conferir k={k} etapas={etapas} onIr={ir} resumoDoQueFalta={resumoDoQueFalta} />
       ) : e.id === "documentos" ? (
-        <div className="space-y-6">
-          <p className="text-[13px] text-cinza">
-            Quais documentos este contrato precisa? A lista já vem marcada pelo caso: garantia, mobília e pessoa física ou empresa. Desmarque o que não vai pedir. Dá para mudar
-            depois.
-          </p>
-          <EscolherDocumentos partes={{ ...k, contratoId: k.id }} onMuda={(x) => onMuda({ ...k, ...x })} />
-        </div>
+        <EscolherDocumentos partes={{ ...k, contratoId: k.id }} onMuda={(x) => onMuda({ ...k, ...x })} />
+      ) : e.id === "certidoes" ? (
+        k.dossieNovo ? (
+          <EscolherCertidoes ds={k.dossieNovo} onMuda={(dossieNovo) => onMuda({ ...k, dossieNovo })} />
+        ) : (
+          <Nota>
+            As certidões são de quem aluga e de quem garante.{" "}
+            <button type="button" className="min-h-11 underline underline-offset-4" onClick={() => ir(etapas.findIndex((x) => x.id === "inquilino"))}>
+              Preencha o nome do inquilino
+            </button>{" "}
+            para escolher.
+          </Nota>
+        )
       ) : (
         <Formulario
           key={e.id}
@@ -358,23 +413,22 @@ export function CadastroEmEtapas({
         />
       )}
 
-      <div className="mt-8 flex flex-wrap items-center gap-2 border-t border-linha pt-5">
-        {n > 0 && (
-          <Botao icone={ArrowLeft} onClick={() => ir(n - 1)}>
-            Voltar
-          </Botao>
-        )}
-        <Botao tom="cheio" icone={ultima ? Check : ArrowRight} onClick={seguir}>
-          {ultima ? "Salvar contrato" : `Continuar para ${etapas[n + 1].nome.toLowerCase()}`}
-        </Botao>
-        {falta.length > 0 && !ultima && <span className="text-[13px] text-cinza">Falta aqui, para salvar: {falta.join(", ")}.</span>}
-        <Botao tom="texto" className="ml-auto" onClick={onInteiro}>
-          Ver o formulário completo
-        </Botao>
-      </div>
-      <p className="mt-2 text-[12px] text-cinza">
-        Preencha na ordem que quiser: só o salvar exige os campos necessários. Se a tela fechar, ao voltar em Novo contrato você recupera o que digitou, nesta mesma etapa.
-      </p>
+      {deEscolha ? (
+        <BarraDaEscolha>{botoes}</BarraDaEscolha>
+      ) : (
+        <>
+          <div className="mt-8 flex flex-wrap items-center gap-2 border-t border-linha pt-5">
+            {botoes}
+            {falta.length > 0 && !ultima && <span className="text-[13px] text-cinza">Falta aqui, para salvar: {falta.join(", ")}.</span>}
+            <Botao tom="texto" className="ml-auto" onClick={onInteiro}>
+              Ver o formulário completo
+            </Botao>
+          </div>
+          <p className="mt-2 text-[12px] text-cinza">
+            Preencha na ordem que quiser: só o salvar exige os campos necessários. Se a tela fechar, ao voltar em Novo contrato você recupera o que digitou, nesta mesma etapa.
+          </p>
+        </>
+      )}
     </div>
   );
 }

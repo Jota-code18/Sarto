@@ -39,6 +39,7 @@ export const REGRAS: Regras = {
   prazoMinutaHoras: 48,
   prazoPixHoras: 24,
   prazoAnaliseHoras: 24,
+  contratoParadoDias: 5,
   prazoTitularidadeDias: 30,
   garantiaAvisoDias: 30,
   // decisão da Sarto em 23/12/2026; a data da ação é escolhida em cada caso

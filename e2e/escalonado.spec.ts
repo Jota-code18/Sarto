@@ -24,7 +24,9 @@ test("contrato: mais de um valor de aluguel ao lado do campo Aluguel", async ({ 
   // sem o valor, a cobrança não sairia: não deixa salvar
   const salvar = g.getByRole("button", { name: "Salvar contrato" });
   await expect(g.getByText("Falta: valor do aluguel a partir do nº 13.")).toBeVisible();
-  await expect(salvar).toBeDisabled();
+  await salvar.click();
+  await expect(page.getByText(/^Falta: /).last()).toBeVisible();
+  await expect(g).toBeVisible();
   await g.getByLabel("2º valor do aluguel", { exact: true }).fill("2300");
   await expect(g.getByText(`Vale de ${br(maisMeses(inicio, 12))} em diante`)).toBeVisible();
   await g.getByRole("button", { name: "Outro valor" }).click();
@@ -38,7 +40,8 @@ test("contrato: mais de um valor de aluguel ao lado do campo Aluguel", async ({ 
   // nº repetido e nº depois do fim
   await g.getByLabel("3º valor: do aluguel nº").fill("13");
   await expect(g.getByText("Falta: um valor só a partir do aluguel nº 13.")).toBeVisible();
-  await expect(salvar).toBeDisabled();
+  await salvar.click();
+  await expect(g).toBeVisible();
   await g.getByLabel("3º valor: do aluguel nº").fill("40");
   await expect(g.getByText("O contrato tem 36 aluguéis: este valor não chega a valer.")).toBeVisible();
   await g.getByLabel("3º valor: do aluguel nº").fill("25");

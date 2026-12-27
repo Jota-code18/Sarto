@@ -86,6 +86,14 @@ export function faltaNoAssinante(a: Assinante): string | null {
   if (a.cpf && !cpfValido(a.cpf)) return "CPF válido (ou deixe em branco)";
   return null;
 }
+/** O mesmo para a lista toda, dizendo de quem é cada falta */
+export const faltaNosAssinantes = (lista: Assinante[]): string[] =>
+  lista.length
+    ? lista.flatMap((a) => {
+        const f = faltaNoAssinante(a);
+        return f ? [a.nome.trim() ? `${a.nome.trim()} (${f})` : f] : [];
+      })
+    : ["quem assina"];
 
 /** Confere o pedido que a tela mandou: só os campos esperados, com teto de tamanho */
 export function validarEnvio(x: unknown): { pedido: PedidoEnvio } | { erro: string } {

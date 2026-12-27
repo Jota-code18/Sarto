@@ -94,7 +94,7 @@ export function NotaDaReceita({ contaId, salva }: { contaId: string; salva: bool
             ISS retido pelo tomador
             <span className="text-[13px] text-cinza">{retemPorPadrao(docTomador) ? "(empresa costuma reter)" : "(pessoa física não retém)"}</span>
           </label>
-          <Botao tom="cheio" icone={FileText} disabled={!salva} carregando={indo} onClick={emitir}>
+          <Botao tom="cheio" icone={FileText} falta={!salva && "Salve a receita antes de emitir a nota."} carregando={indo} onClick={emitir}>
             Emitir nota fiscal
           </Botao>
           {!salva && <p className="text-[13px] text-cinza">Salve a receita antes de emitir.</p>}

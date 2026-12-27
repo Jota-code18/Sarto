@@ -133,10 +133,18 @@ export async function conferir(b: Blob, aceitos: Tipo[]) {
   return recusa(await cabeca(b), b.size, aceitos);
 }
 
+/**
+ * O endereço para ver o arquivo dentro do painel. Só PDF e imagem que o navegador desenha, com o tipo
+ * tirado do conteúdo: nada que veio de fora vira página. Quem usa solta o endereço ao terminar.
+ */
+export async function paraVer(b: Blob): Promise<{ url: string; tipo: "pdf" | "imagem" } | null> {
+  const t = tipoReal(await cabeca(b));
+  if (t !== "pdf" && t !== "jpeg" && t !== "png" && t !== "webp") return null;
+  return { url: URL.createObjectURL(new Blob([b], { type: MIME[t] })), tipo: t === "pdf" ? "pdf" : "imagem" };
+}
+
 /** Abre PDF e imagem numa aba com o tipo certo; o resto só baixa, nunca vira página */
-export async function abrir(k: string, nome = "arquivo") {
-  const b = await pegar(k);
-  if (!b) return false;
+export async function abrirBlob(b: Blob, nome = "arquivo") {
   const t = tipoReal(await cabeca(b));
   const seguro = new Blob([b], { type: t ? MIME[t] : "application/octet-stream" });
   const u = URL.createObjectURL(seguro);
@@ -148,6 +156,13 @@ export async function abrir(k: string, nome = "arquivo") {
     a.click();
   }
   setTimeout(() => URL.revokeObjectURL(u), 60000);
+}
+
+/** O mesmo, para o arquivo guardado; false quando ele não está ao alcance de quem pede */
+export async function abrir(k: string, nome = "arquivo") {
+  const b = await pegar(k);
+  if (!b) return false;
+  await abrirBlob(b, nome);
   return true;
 }
 

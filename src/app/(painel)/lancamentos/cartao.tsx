@@ -473,7 +473,7 @@ function PrecoDaUnidade({ unidade, manual, onMuda }: { unidade: UnidadeVenda; ma
           Valor final, sem vaga
           <Dinheiro id={id} valor={valor} onMuda={setValor} className="w-44" />
         </label>
-        <Botao onClick={() => onMuda(valor)} disabled={!(valor > 0)}>
+        <Botao onClick={() => onMuda(valor)} falta={[!(valor > 0) && "valor final"]}>
           Salvar preço
         </Botao>
         {manual !== undefined && (

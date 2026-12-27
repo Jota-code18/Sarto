@@ -472,7 +472,7 @@ export default function Cobrancas() {
         sub={baixa && `${k(baixa.contratoId)?.inquilino.nome}, ${brCompLongo(baixa.comp)}`}
         onFecha={() => setBaixa(null)}
         rodape={
-          <Botao tom="cheio" onClick={confirmarBaixa} carregando={indo === "baixa"} disabled={!form.valorPago || !form.pagoEm}>
+          <Botao tom="cheio" onClick={confirmarBaixa} carregando={indo === "baixa"} falta={[!form.pagoEm && "pago em", !form.valorPago && "valor recebido"]}>
             Confirmar baixa
           </Botao>
         }
