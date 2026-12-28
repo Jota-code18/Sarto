@@ -84,6 +84,7 @@ beforeAll(async () => {
     "0026_certidoes_no_dossie.sql",
     "0027_despejos.sql",
     "0028_notificacao_e_acordo.sql",
+    "0029_token_de_ia.sql",
   ])
     await db.exec(readFileSync(`supabase/migrations/${m}`, "utf8"));
   for (const id of [SOCIO, LOCACAO, CORRETOR, INATIVO, SEM_CONVITE]) await db.exec(`insert into auth.users values ('${id}')`);
@@ -99,6 +100,24 @@ describe("políticas do banco", () => {
     expect(await como(CORRETOR, "select * from public.registros where colecao = 'contratos'")).toEqual([]);
     // os modelos do despejo já vêm da migração
     expect(await como(SOCIO, "select id from public.registros where colecao <> 'modelos' order by id")).toEqual([{ id: "c1" }, { id: "p1" }]);
+  });
+  it("o token de uma IA não lê nem grava direto no banco, nem o de um sócio", async () => {
+    const ia = `set local request.jwt.claims = '{"client_id": "app"}';`;
+    const comIa = async (sql: string) => {
+      await db.exec(`begin; set local role authenticated; set local test.uid = '${SOCIO}'; ${ia}`);
+      try {
+        return (await db.query(sql)).rows;
+      } finally {
+        await db.exec("rollback");
+      }
+    };
+    expect((await como(SOCIO, "select id from public.registros")).length).toBeGreaterThan(0);
+    for (const t of ["registros", "usuarios", "permissoes", "atividades", "fin_contas"]) expect(await comIa(`select * from public.${t}`), t).toEqual([]);
+    await expect(comIa("insert into public.registros (colecao, id, dados) values ('contratos', 'ia', '{}')")).rejects.toThrow();
+    // tabela nova com política de leitura precisa da trava também
+    const semTrava = await db.query(`select p.tablename from pg_policies p where p.schemaname in ('public', 'storage') and p.permissive = 'PERMISSIVE'
+      and not exists (select 1 from pg_policies r where r.schemaname = p.schemaname and r.tablename = p.tablename and r.permissive = 'RESTRICTIVE' and r.policyname like '%sem_ia')`);
+    expect(semTrava.rows).toEqual([]);
   });
   it("sem convite, desativado ou sem login não vê nem grava", async () => {
     for (const q of [INATIVO, SEM_CONVITE]) {

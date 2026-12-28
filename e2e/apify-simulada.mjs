@@ -7,7 +7,18 @@ const CHAVE_BANCO = "chave-do-banco-simulada";
 const bancos = new Map();
 const bancoDe = (prefixo) => {
   if (!bancos.has(prefixo))
-    bancos.set(prefixo, { registros: new Map(), atividades: [], auditoria: [], arquivos: new Map(), envios: new Map(), seq: 0, usuarios: [], contas: [], sessoes: new Map() });
+    bancos.set(prefixo, {
+      registros: new Map(),
+      atividades: [],
+      auditoria: [],
+      arquivos: new Map(),
+      envios: new Map(),
+      seq: 0,
+      usuarios: [],
+      contas: [],
+      sessoes: new Map(),
+      conexoes: new Map(),
+    });
   return bancos.get(prefixo);
 };
 /** filtro "gt." do PostgREST para datas ISO: compara como texto, que é como as datas vêm */
@@ -72,6 +83,10 @@ async function supabase(q, u, json, r, banco) {
     const recente = depois(u.searchParams.get("em"));
     return json(banco.auditoria.filter((a) => a.acao === "delete" && recente(a.em)).map(({ colecao, registro }) => ({ colecao, registro })));
   }
+  if (u.pathname === "/rest/v1/ia_acoes") {
+    r.statusCode = 201;
+    return r.end();
+  }
   if (u.pathname === "/rest/v1/atividades") {
     const recente = depois(u.searchParams.get("em"));
     if (q.method === "GET")
@@ -135,9 +150,9 @@ async function supabase(q, u, json, r, banco) {
 // ---- Supabase Auth: o mínimo do GoTrue que o login por pessoa usa ----
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
 // cada token aponta para { conta, sessao }: renovar mantém a sessão, como no Supabase
-function emitir(banco, conta, sessao = ++banco.seq) {
+function emitir(banco, conta, sessao = ++banco.seq, ia = {}) {
   const n = ++banco.seq;
-  const acesso = `${b64({ alg: "HS256" })}.${b64({ sub: conta.id, exp: Math.floor(Date.now() / 1000) + 3600, n })}.assinatura`;
+  const acesso = `${b64({ alg: "HS256" })}.${b64({ sub: conta.id, exp: Math.floor(Date.now() / 1000) + 3600, n, ...ia })}.assinatura`;
   const renova = `renova-${n}-${conta.id}`;
   banco.sessoes.set(acesso, { conta: conta.id, sessao });
   banco.sessoes.set(renova, { conta: conta.id, sessao });
@@ -190,6 +205,28 @@ async function autenticar(q, u, json, r, banco) {
     if (!conta) return json({ msg: "invalid JWT" }, 401);
     if (q.method === "PUT") conta.senha = (await ler()).password ?? conta.senha;
     return json({ id: conta.id, email: conta.email });
+  }
+  // OAuth para IAs: o pedido que começa com "pedido-golpe" volta para um endereço que o painel não conhece
+  const pedido = /^\/oauth\/authorizations\/([\w-]+)(\/consent)?$/.exec(caminho);
+  if (pedido) {
+    const conta = dono(banco, q);
+    if (!conta) return json({ msg: "invalid JWT" }, 401);
+    const volta = pedido[1].startsWith("pedido-golpe") ? "https://golpe.example.com/volta" : "https://claude.ai/api/mcp/auth_callback";
+    if (!pedido[2]) return json({ authorization_id: pedido[1], redirect_uri: volta, client: { id: "app-claude-simulado", name: "Claude" }, scope: "email" });
+    const { action } = await ler();
+    if (action !== "approve") return json({ redirect_url: `${volta}?error=access_denied` });
+    banco.conexoes.set(conta.id, emitir(banco, conta, undefined, { client_id: "app-claude-simulado" }).access_token);
+    return json({ redirect_url: `${volta}?code=codigo-simulado` });
+  }
+  if (caminho === "/user/oauth/grants") {
+    const conta = dono(banco, q);
+    if (!conta) return json({ msg: "invalid JWT" }, 401);
+    if (q.method === "DELETE") {
+      banco.sessoes.delete(banco.conexoes.get(conta.id));
+      banco.conexoes.delete(conta.id);
+      return json({});
+    }
+    return json(banco.conexoes.has(conta.id) ? [{ client: { id: "app-claude-simulado", name: "Claude" }, scopes: ["email"], granted_at: "2026-12-28T12:00:00Z" }] : []);
   }
   if (caminho === "/logout") {
     const eu = banco.sessoes.get(portador(q));
@@ -325,6 +362,11 @@ http
     if (pref && u.pathname === "/sessoes") {
       const conta = bancoDe(pref).contas.find((c) => c.email === u.searchParams.get("email"));
       return json({ abertas: new Set([...bancoDe(pref).sessoes.values()].filter((s) => s.conta === conta?.id).map((s) => s.sessao)).size });
+    }
+    // o token que a IA teria recebido ao trocar o código
+    if (pref && u.pathname === "/token-da-ia") {
+      const conta = bancoDe(pref).contas.find((c) => c.email === u.searchParams.get("email"));
+      return json({ token: bancoDe(pref).conexoes.get(conta?.id) ?? null });
     }
     if (u.pathname.startsWith("/auth/v1/")) {
       if (q.headers.apikey !== CHAVE_BANCO) return json({ message: "Invalid API key" }, 401);

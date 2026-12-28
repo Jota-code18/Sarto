@@ -1,19 +1,24 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { COOKIE, passeVale } from "@/lib/acesso";
+import { AUTORIZACAO } from "@/lib/autorizacaoIa";
 import { politica } from "@/lib/protecao";
 import { COOKIE_ACESSO, COOKIE_RENOVA, COOKIE_RENOVA_IDADE, expiraEm, loginLigado, opcoesCookie, origemDeEnvio, renovar, type Tokens } from "@/lib/sessao";
 
 /**
  * Abrem sem login: a entrada, o "esqueci minha senha" e o envio de erros. A chamada semanal e a diária da
  * Vercel, o robô do Canal Pro e os avisos do ClickSign e do provedor de e-mail conferem o próprio segredo.
+ * A porta das IAs (/api/mcp) confere o token de cada pessoa, e o endereço .well-known só diz onde pegar um.
  */
-const LIVRES = /^\/(entrar|esqueci|nova-senha|api\/conta\/nova-senha|api\/agendada|api\/rotina|api\/canalpro|api\/clicksign\/webhook|api\/emails\/webhook|monitor)(\/|$)/;
+const LIVRES =
+  /^\/(entrar|esqueci|nova-senha|api\/conta\/nova-senha|api\/agendada|api\/rotina|api\/canalpro|api\/clicksign\/webhook|api\/emails\/webhook|api\/mcp|\.well-known\/oauth-protected-resource|monitor)(\/|$)/;
 
 function barrar(req: NextRequest) {
   if (req.nextUrl.pathname.startsWith("/api/")) return Response.json({ erro: "Entre de novo no painel" }, { status: 401 });
   const url = req.nextUrl.clone();
   url.pathname = "/entrar";
-  url.search = "";
+  // quem veio autorizar uma IA volta para lá depois de entrar
+  const pedido = req.nextUrl.pathname === "/autorizar" ? req.nextUrl.searchParams.get("authorization_id") : null;
+  url.search = pedido && AUTORIZACAO.test(pedido) ? `?autorizar=${pedido}` : "";
   return NextResponse.redirect(url);
 }
 

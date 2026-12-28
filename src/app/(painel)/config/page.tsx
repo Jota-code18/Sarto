@@ -2,6 +2,7 @@
 import { Download, Undo2, Upload } from "lucide-react";
 import { useState } from "react";
 import { type CampoDef, Formulario, type GrupoDef } from "@/componentes/formulario";
+import { ConexoesIa } from "@/componentes/conexoesIa";
 import { TrocarSenha } from "@/componentes/senha";
 import { useBusca } from "@/componentes/busca";
 import { EscolhaPassos } from "@/componentes/emails";
@@ -167,12 +168,15 @@ export default function Config() {
   const backup = () => baixarArquivo(`backup-sarto-${hoje()}.json`, exportarTudo(), "application/json");
 
   const minhaConta = sessao && (
-    <Cartao titulo="Minha senha" className="mb-6 max-w-md">
-      <p className="mb-4 text-[13px] text-cinza">
-        Entrou como {sessao.nome} ({sessao.email}). Trocar a senha encerra as outras sessões abertas.
-      </p>
-      <TrocarSenha />
-    </Cartao>
+    <>
+      <Cartao titulo="Minha senha" className="mb-6 max-w-md">
+        <p className="mb-4 text-[13px] text-cinza">
+          Entrou como {sessao.nome} ({sessao.email}). Trocar a senha encerra as outras sessões abertas.
+        </p>
+        <TrocarSenha />
+      </Cartao>
+      <ConexoesIa />
+    </>
   );
 
   if (!gestor(perfil))
