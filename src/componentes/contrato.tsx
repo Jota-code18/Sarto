@@ -5,7 +5,7 @@ import { Botao, Selo } from "@/componentes/ui";
 import { driveValido } from "@/lib/contratacao";
 import { brHora } from "@/lib/datas";
 import { linkSeguro } from "@/lib/protecao";
-import { pode, quemPode } from "@/lib/regras";
+import { pode, podeParecer, quemPode } from "@/lib/regras";
 import { acao, useSarto } from "@/lib/store";
 import type { Parecer } from "@/lib/tipos";
 
@@ -40,8 +40,8 @@ export function PastaDrive({ link, onLigar }: { link?: string; onLigar: (url: st
   );
 }
 
-/** Pareceres do jurídico sobre a documentação; só o jurídico aceita ou recusa, e recusa exige observação */
-export function Pareceres({ pareceres, onParecer }: { pareceres?: Parecer[]; onParecer: (aceita: boolean, obs: string) => boolean }) {
+/** Pareceres do jurídico sobre a documentação; quem aceita ou recusa está em podeParecer, e recusa exige observação */
+export function Pareceres({ pareceres, origem, onParecer }: { pareceres?: Parecer[]; origem: "locacao" | "venda"; onParecer: (aceita: boolean, obs: string) => boolean }) {
   const { perfil } = useSarto();
   const [obs, setObs] = useState("");
   const id = useId();
@@ -63,8 +63,11 @@ export function Pareceres({ pareceres, onParecer }: { pareceres?: Parecer[]; onP
           ))}
         </ul>
       )}
-      {pode(perfil, "parecer") ? (
+      {podeParecer(perfil, origem) ? (
         <div className="space-y-2">
+          {!pode(perfil, "parecer") && (
+            <p className="text-[13px] text-cinza">Quem decide é o jurídico ({quemPode("parecer")}). Registre aqui o parecer recebido: ficam o seu nome e a hora.</p>
+          )}
           <label htmlFor={id} className="block text-[12px] font-medium">
             Observações do jurídico (obrigatório para recusar)
           </label>

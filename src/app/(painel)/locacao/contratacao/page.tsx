@@ -50,7 +50,7 @@ import { PELOS_DADOS } from "@/lib/docsNoChecklist";
 import { textoDaFalta } from "@/lib/falta";
 import { avisosDoCard } from "@/lib/prazosEtapa";
 import { colunaDoCard } from "@/lib/quadro";
-import { pode, quemPode } from "@/lib/regras";
+import { quemPode } from "@/lib/regras";
 import { acao, useSarto } from "@/lib/store";
 import type { Checklist, ContratacaoLocacao, Contrato, Operacao } from "@/lib/tipos";
 import { completarComJetimob, type ImovelJetimob, imovelPorCodigo } from "@/lib/jetimob";
@@ -106,7 +106,7 @@ type CardNovo = ComDossieNovo<ContratacaoLocacao>;
 
 /** Funil de contrato de locação: da proposta fechada à entrega das chaves */
 export default function FunilContrato() {
-  const { dados, regras, perfil } = useSarto();
+  const { dados, regras } = useSarto();
   const { salvar, remover, avisar, registrar, feito, varios } = acao();
   const gravaDossie = usePosso("dossies", true);
   const pc = useParam("c");
@@ -185,13 +185,9 @@ export default function FunilContrato() {
             regra: "O painel marca este item quando os documentos das partes e do imóvel estão completos aqui (ou o card tem o link de uma pasta do Drive).",
           },
           parecer: {
-            texto: parecer ? (parecer.aceita ? `Aceita por ${parecer.por}` : `Recusada por ${parecer.por}`) : "Parecer do jurídico pendente",
-            regra: `O jurídico (${quemPode("parecer")}) aceita ou recusa a documentação no card.`,
-            ...(parecer
-              ? {}
-              : {
-                  aviso: pode(perfil, "parecer") ? "Aceite ou recuse a documentação logo abaixo." : `Falta o parecer. Quem aceita ou recusa é o jurídico (${quemPode("parecer")}).`,
-                }),
+            texto: parecer ? `${parecer.aceita ? "Aceita" : "Recusada"}, parecer registrado por ${parecer.por}` : "Parecer do jurídico pendente",
+            regra: `Quem decide é o jurídico (${quemPode("parecer")}). O parecer dele é registrado aqui no card, com o nome de quem registrou.`,
+            ...(parecer ? {} : { aviso: "Falta o parecer. Registre logo abaixo se o jurídico aceitou ou recusou a documentação." }),
           },
           certidoes: autoCertidoes(lido.cert),
           ...Object.fromEntries(

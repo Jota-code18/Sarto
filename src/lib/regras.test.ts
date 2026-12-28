@@ -11,7 +11,7 @@ import { camposDe, camposDoContrato, camposVazios, dividirComissao, etapaDaVenda
 import { acrescimos, alertasContrato, calcularRepasse, corContrato, gerarCobrancas, situacao, taxaAdm, valorTaxaAdm } from "./locacao";
 import { MODELOS_PROVISORIOS } from "./modelos";
 import { acumulado12, novoAluguel } from "./reajuste";
-import { REGRAS } from "./regras";
+import { pode, podeParecer, REGRAS } from "./regras";
 import type { Certidao, Cobranca, Contrato, Parte, Venda } from "./tipos";
 
 const contrato = (p: Partial<Contrato> = {}): Contrato => ({
@@ -493,5 +493,16 @@ describe("captação a partir da varredura", () => {
       "casa_rua",
       "casa_rua",
     ]);
+  });
+});
+
+describe("parecer do jurídico", () => {
+  // provisório: o jurídico ainda não tem conta (issue 172)
+  it("na locação, quem abre o card registra; na venda e na minuta, só o jurídico", () => {
+    for (const p of ["socios", "locacao", "comercial", "juridico"] as const) {
+      expect(podeParecer(p, "locacao")).toBe(true);
+      for (const origem of ["venda", "captacao", "avulso"] as const) expect(podeParecer(p, origem)).toBe(p === "juridico");
+      expect(pode(p, "minuta")).toBe(p === "juridico");
+    }
   });
 });

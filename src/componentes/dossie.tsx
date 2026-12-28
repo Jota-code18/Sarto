@@ -26,7 +26,7 @@ import {
 } from "@/lib/certidoes";
 import { br, brHora, maisDias } from "@/lib/datas";
 import { mascaraDoc, novoId, soDigitos } from "@/lib/formato";
-import { pode, quemPode } from "@/lib/regras";
+import { pode, podeParecer, quemPode } from "@/lib/regras";
 import { acao, useSarto } from "@/lib/store";
 import type { Certidao, Checklist, Dossie, Parte } from "@/lib/tipos";
 
@@ -624,7 +624,10 @@ function PainelDossie({ ds, leitura, onExcluido }: { ds: Dossie; leitura?: boole
             </>
           ) : (
             <>
-              <p className="mt-1 text-[13px] text-nevoa">O painel organiza e aponta. Quem decide é a Gabi.</p>
+              <p className="mt-1 text-[13px] text-nevoa">
+                O painel organiza e aponta. Quem decide é a Gabi.
+                {podeParecer(perfil, ds.origem) && !pode(perfil, "parecer") && " Registre aqui o parecer recebido dela: ficam o seu nome e a hora."}
+              </p>
               <textarea
                 className="campo mt-3 text-carvao"
                 rows={4}
@@ -632,15 +635,15 @@ function PainelDossie({ ds, leitura, onExcluido }: { ds: Dossie; leitura?: boole
                 value={parecer}
                 onChange={(e) => setParecer(e.target.value)}
                 placeholder="O que foi analisado, riscos e condições"
-                disabled={!pode(perfil, "parecer")}
+                disabled={!podeParecer(perfil, ds.origem)}
               />
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 {(["liberado", "com_ressalva", "travado"] as const).map((x) => (
                   <button
                     key={x}
                     type="button"
-                    disabled={!pode(perfil, "parecer")}
-                    title={pode(perfil, "parecer") ? undefined : `Quem decide: ${quemPode("parecer")}`}
+                    disabled={!podeParecer(perfil, ds.origem)}
+                    title={podeParecer(perfil, ds.origem) ? undefined : `Quem decide: ${quemPode("parecer")}`}
                     className={cx("min-h-11 border px-3 disabled:opacity-40", ds.risco === x ? "border-papel bg-papel text-carvao" : "border-nevoa hover:bg-tecido")}
                     onClick={() => (faltaPara(x) ? avisar(faltaPara(x), "erro") : decidir(x))}
                   >
