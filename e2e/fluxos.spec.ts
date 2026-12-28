@@ -1002,8 +1002,8 @@ test.describe("funil de contrato de locação", () => {
     await g.getByRole("button", { name: "Ligar pasta" }).click();
     await expect(g.getByRole("checkbox", { name: /no painel \(ou pasta do Drive\)/ })).toBeChecked();
     await expect(g.getByRole("link", { name: "Abrir a pasta da documentação" })).toHaveAttribute("href", "https://drive.google.com/drive/folders/proposta");
-    // locação não dá parecer
-    await expect(g.getByRole("button", { name: "Aceitar documentação" })).toHaveCount(0);
+    // sem conta do jurídico, a locação registra o parecer que recebeu dele (issue 172)
+    await expect(g.getByRole("button", { name: "Aceitar documentação" })).toBeVisible();
     await g.getByRole("button", { name: "Salvar", exact: true }).click();
 
     // jurídico: recusar pede o que falta; o card mostra a recusa e depois o aceite
@@ -1134,6 +1134,7 @@ test.describe("funil de contrato de venda", () => {
     await g.getByLabel("Link da pasta no Drive").fill("https://drive.google.com/drive/folders/venda");
     await g.getByRole("button", { name: "Ligar pasta" }).click();
     await expect(g.getByRole("checkbox", { name: "Pasta do Drive ligada ao card" })).toBeChecked();
+    // na venda, só o jurídico
     await expect(g.getByRole("button", { name: "Aceitar documentação" })).toHaveCount(0);
     await g.getByRole("button", { name: "Fechar" }).click();
 

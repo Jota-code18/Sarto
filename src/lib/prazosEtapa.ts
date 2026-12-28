@@ -54,7 +54,10 @@ export interface AvisoEtapa {
   responsaveis: Perfil[];
 }
 
-/** O que está atrasado ou parado neste card, do mais grave ao mais leve */
+/** A coluna de cancelados é criada pela equipe, com o nome que ela quiser: vale o que está escrito ("Cancelados", "Contrato Cancelado") */
+const DE_CANCELADOS = /cancelad/i;
+
+/** O que está atrasado ou parado neste card, do mais grave ao mais leve. Contrato cancelado não anda mais: não tem lembrete. */
 export function avisosDoCard(
   c: ContratacaoLocacao,
   check: Checklist,
@@ -63,6 +66,7 @@ export function avisosDoCard(
   const etapas = etapasDoCard(c);
   const daColuna = ETAPAS_CONTRATO.find((e) => e.id === c.coluna);
   const nome = o.nomeColuna || daColuna?.nome || "Contrato";
+  if (DE_CANCELADOS.test(nome)) return [];
   const avisos: AvisoEtapa[] = [];
   for (const e of etapas) {
     const prazo = c.etapas?.[e.id]?.prazo;

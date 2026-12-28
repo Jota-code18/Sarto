@@ -525,7 +525,7 @@ export function PainelVendas({ fase }: { fase: "pos" | "contrato" }) {
                       )}
                     </div>
                     {e.id === "drive" && <PastaDrive link={ed.drive} onLigar={(drive) => gravar({ ...ed, drive, driveEm: feito() })} />}
-                    {e.id === "analise" && <Pareceres pareceres={ed.pareceres} onParecer={parecerDo} />}
+                    {e.id === "analise" && <Pareceres origem="venda" pareceres={ed.pareceres} onParecer={parecerDo} />}
                     {e.id === "pagamento" && prazoPix(ed, regras) && (
                       <p className={cx("mt-2", prazoPix(ed, regras)?.vencido ? "text-erro" : "text-alerta")}>
                         {prazoPix(ed, regras)?.vencido ? `Pix atrasado há ${-(prazoPix(ed, regras)?.horas ?? 0)}h.` : `Pix deve entrar em até ${prazoPix(ed, regras)?.horas}h.`}

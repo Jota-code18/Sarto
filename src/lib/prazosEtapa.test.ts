@@ -75,6 +75,15 @@ describe("o lembrete do card", () => {
     expect(avisosDoCard(parado, {}, { ...o, nomeColuna: "Conferir com o Igor" })[0].texto).toBe("Parado há 5 dias em conferir com o Igor");
     expect(avisos({ ...parado, coluna: "col_nova" })[0].texto).toBe("Parado há 5 dias em contrato");
   });
+  it("na coluna de cancelados não há lembrete: nem parado, nem prazo, nem as 24h", () => {
+    const parado = card({ coluna: "col_nova", entrouEm: "2026-12-01T12:00:00.000Z", criadoEm: "2026-12-01" });
+    const vencido = { ...parado, etapas: { completa: { prazo: "2026-12-02" } } };
+    const naAnalise = { ...parado, coluna: "analise" };
+    for (const c of [parado, vencido, naAnalise]) {
+      expect(avisosDoCard(c, {}, { ...o, nomeColuna: "Em andamento" })).toHaveLength(1);
+      for (const nomeColuna of ["Cancelados", "Contrato Cancelado", "CANCELADAS"]) expect(avisosDoCard(c, {}, { ...o, nomeColuna })).toEqual([]);
+    }
+  });
   it("prazo de etapa que esta operação não tem não avisa", () => {
     expect(avisos(card({ operacao: "aditivo", etapas: { vistoria: { prazo: "2026-12-01" } } }))).toEqual([]);
   });

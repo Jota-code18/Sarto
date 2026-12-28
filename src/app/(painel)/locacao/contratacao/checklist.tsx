@@ -190,7 +190,7 @@ export function ChecklistDoCard({
                 <Itens itens={e.itens} check={check} auto={auto} onMuda={onCheck} embaixo={embaixo} />
                 {daEtapa(e.id)}
                 {e.id === "drive" && <PastaDrive link={card.drive} onLigar={onDrive} />}
-                {e.id === "analise" && <Pareceres pareceres={card.pareceres} onParecer={onParecer} />}
+                {e.id === "analise" && <Pareceres origem="locacao" pareceres={card.pareceres} onParecer={onParecer} />}
                 {existe && e.id === "assinatura" && <EnvioClickSign card={card} doc="contrato" aguardaMinuta={!minutaAprovada(check)} />}
                 {existe && e.id === "vistoria_assinatura" && <EnvioClickSign card={card} doc="vistoria" />}
               </SecaoComTitulo>

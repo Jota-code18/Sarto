@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { comExemplos } from "./apoio";
+import { dadosVazios } from "../src/lib/base";
 
 // pessoas e imóveis inventados
 const semRolagem = async (page: Page) => expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
@@ -199,11 +200,16 @@ test("funil: item do painel diz o que falta ao clicar e leva até o documento", 
   await g.getByRole("button", { name: "Ir para o que falta" }).click();
   await expect(g.locator("[data-doc]:focus")).toBeInViewport();
 
-  // parecer: diz de quem é a vez
+  // parecer: o clique diz o que falta; sem conta do jurídico, quem cuida do card registra o que recebeu dele
   const parecer = g.getByRole("checkbox", { name: "Documentação aceita pelo jurídico" });
   await parecer.click();
   await expect(parecer).not.toBeChecked();
-  await expect(aviso.getByText(/^Falta o parecer\. Quem aceita ou recusa é o jurídico/)).toBeVisible();
+  await expect(aviso.getByText(/^Falta o parecer\. Registre logo abaixo/)).toBeVisible();
+  await expect(g.getByText(/^Quem decide é o jurídico .*Registre aqui o parecer recebido/)).toBeVisible();
+  await g.getByRole("button", { name: "Aceitar documentação" }).click();
+  await expect(parecer).toBeChecked();
+  await parecer.click();
+  await expect(aviso.getByText(/^Aceita, parecer registrado por /)).toBeVisible();
   await semRolagem(page);
 });
 
@@ -246,4 +252,68 @@ test("funil: mobília e regras do proprietário são escritas embaixo do item de
   await page.goto("/locacao/contratacao?c=ctl_regras");
   await g.getByRole("tab", { name: "Dados", exact: true }).click();
   await expect(g.getByRole("textbox", { name: "Regras do proprietário" })).toHaveValue("Não aceita animais.");
+});
+
+test("funil: sem conta do jurídico, a locação registra o parecer do dossiê, com o texto exigido", async ({ page }) => {
+  await comExemplos(page, "locacao", (d) => {
+    d.contratacoes.push({ ...d.contratacoes[0], id: "ctl_dossie", imovel: "Casa do dossiê", pareceres: [] });
+    d.dossies.push({
+      id: "ds_parecer",
+      titulo: "Locação: Casa do dossiê",
+      origem: "locacao",
+      origemId: "ctl_dossie",
+      partes: [{ id: "pt_1", papel: "Inquilino", tipo: "PF", nome: "Lia Teste", doc: "", nascimento: "", mae: "", matricula: "", inscricao: "" }],
+      certidoes: [{ id: "ce_1", parteId: "pt_1", tipo: "cndt", status: "pendente" }],
+      parecer: "",
+      risco: "a_analisar",
+      criadoEm: "2026-12-20",
+    });
+  });
+  await page.goto("/locacao/contratacao?c=ctl_dossie");
+  const g = page.getByRole("dialog");
+  await g.getByRole("tab", { name: "Dossiê" }).click();
+  await expect(g.getByText(/Registre aqui o parecer recebido dela/)).toBeVisible();
+  // liberar continua exigindo tudo em dia, e a ressalva, o texto
+  await g.getByRole("button", { name: "Liberado", exact: true }).click();
+  await expect(page.getByText("Há certidão pendente, vencida ou sem conferência.")).toBeVisible();
+  await g.getByRole("textbox", { name: "Parecer" }).fill("Falta uma certidão, aceita com ressalva");
+  await g.getByRole("button", { name: "Com ressalva", exact: true }).click();
+  await expect(g.getByText(/^Com ressalva por /)).toBeVisible();
+  await semRolagem(page);
+});
+
+test("funil: card na coluna de cancelados não conta dias parado, no quadro nem no Início", async ({ page }) => {
+  await comExemplos(page, "locacao", (d) => {
+    const c = {
+      ...d.contratacoes[0],
+      checklist: {},
+      pareceres: [],
+      etapas: undefined,
+      drive: "",
+      driveEm: undefined,
+      criadoEm: "2026-01-05",
+      entrouEm: "2026-01-05T12:00:00.000Z",
+    };
+    // só estes dois cards: o Início mostra os 14 primeiros lembretes
+    Object.assign(d, dadosVazios());
+    d.contratacoes = [
+      { ...c, id: "ctl_vivo", imovel: "Casa que segue", coluna: "proposta" },
+      { ...c, id: "ctl_cancelado", imovel: "Casa que parou", coluna: "col_fim" },
+    ];
+    d.quadros = [
+      {
+        id: "contratoLocacao",
+        colunas: [
+          { id: "proposta", nome: "Proposta fechada" },
+          { id: "col_fim", nome: "Contrato Cancelado" },
+        ],
+      },
+    ];
+  });
+  await page.goto("/locacao/contratacao");
+  await expect(page.getByRole("button", { name: /Casa que segue/ })).toContainText(/Parado há \d+ dias/);
+  await expect(page.getByRole("button", { name: /Casa que parou/ })).not.toContainText("Parado");
+  await page.goto("/");
+  await expect(page.getByText(/^Parado há .*Casa que segue/).first()).toBeVisible();
+  await expect(page.getByText(/^Parado há .*Casa que parou/)).toHaveCount(0);
 });

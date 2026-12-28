@@ -1,4 +1,4 @@
-import type { Perfil, Regras } from "./tipos";
+import type { Dossie, Perfil, Regras } from "./tipos";
 
 /**
  * Valores iniciais. Os que estão em A_CONFIRMAR ainda não foram passados pela
@@ -111,4 +111,10 @@ const QUEM: Record<Acao, Perfil[]> = {
   regras: ["socios", "locacao", "comercial"],
 };
 export const pode = (p: Perfil, a: Acao) => QUEM[a].includes(p);
+/**
+ * Provisório, a pedido do dono (28/12/2026): o jurídico ainda não tem conta, então quem abre o card da locação registra
+ * o parecer que recebeu dele, com o próprio nome e a hora. Venda e minuta seguem só com o jurídico. Quando a conta
+ * existir, volte a `pode(p, "parecer")` e trave também no servidor: issue 172.
+ */
+export const podeParecer = (p: Perfil, origem: Dossie["origem"]) => origem === "locacao" || pode(p, "parecer");
 export const quemPode = (a: Acao) => QUEM[a].map((p) => PERFIS[p].nome).join(" ou ");
