@@ -78,6 +78,7 @@ const ETAPAS: Etapa[] = [
         "codigo",
         "mobilia",
         "moveis",
+        "regrasDono",
       ]),
     ],
   },

@@ -120,6 +120,7 @@ export function PainelVendas({ fase }: { fase: "pos" | "contrato" }) {
     parecer: {
       texto: parecer ? (parecer.aceita ? `Aceita por ${parecer.por}` : `Recusada por ${parecer.por}`) : "Parecer do jurídico pendente",
       regra: `O jurídico (${quemPode("parecer")}) aceita ou recusa a documentação no card.`,
+      ...(parecer ? {} : { aviso: `Falta o parecer. Quem aceita ou recusa é o jurídico (${quemPode("parecer")}).` }),
     },
   };
   const minutas = ed ? dados.minutas.filter((m) => m.vendaId === ed.id) : [];

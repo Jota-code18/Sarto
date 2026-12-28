@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { chavesLiberadas, ETAPAS_CONTRATO, ITENS_DA_VISTORIA } from "./contratacao";
-import { comDocsNoCard, comDocsNoContrato, lugarNaSaida, lugarNoContrato, lugarNoFunil, naEtapa, porLugar } from "./docsNoChecklist";
+import { chavesLiberadas, ETAPAS_CONTRATO, etapasDoCard, ITENS_DA_VISTORIA } from "./contratacao";
+import { comDocsNoCard, comDocsNoContrato, lugarNaSaida, lugarNoContrato, lugarNoFunil, naEtapa, PELOS_DADOS, porLugar } from "./docsNoChecklist";
 import { documentosExigidos, novoDocumento, type Partes, situacaoDocumentos } from "./documentos";
 import { alertasContrato, CHECK_CONTRATO, CHECK_SAIDA } from "./locacao";
 import { REGRAS } from "./regras";
-import type { Checklist, Contrato, Documento } from "./tipos";
+import type { Checklist, ContratacaoLocacao, Contrato, Documento } from "./tipos";
 
 // pessoas e documentos inventados
 const f = { por: "Verônica", em: "2026-12-01T10:00:00.000Z" };
@@ -88,13 +88,102 @@ describe("lugar de cada documento", () => {
     }
   });
   it("renda, administração e banco têm item próprio; documento avulso do contrato vai para o fim", () => {
-    expect(lugarNoFunil({ dono: "outro_inquilino", tipo: "renda" })).toBe("renda_inquilino");
+    expect(lugarNoFunil({ dono: "outro_inquilino", tipo: "renda" })).toBe("comprovantes_inquilino");
     expect(lugarNoFunil({ dono: "fiador", tipo: "renda" })).toBe("docs_garantia");
     expect(lugarNoFunil({ dono: "imovel", tipo: "procuracao" })).toBe("adm_assinado");
     expect(lugarNoFunil({ dono: "proprietario", tipo: "pix" })).toBe("banco_proprietario");
     expect(lugarNoFunil({ dono: "contrato", tipo: "extra:x" })).toBeUndefined();
     expect(lugarNoContrato({ dono: "fiador", tipo: "identidade" })).toBe("documentos");
     expect(lugarNoContrato({ dono: "fiador", tipo: "apolice_fianca" })).toBe("garantia");
+  });
+});
+
+describe("um item por documento", () => {
+  const visiveis = (p: Partes) =>
+    new Set(
+      etapasDoCard({ inquilino: p.inquilino as Contrato["inquilino"], outrosInquilinos: p.outrosInquilinos, docsSelecao: p.docsSelecao }).flatMap((e) => e.itens.map((i) => i.id)),
+    );
+  const empresa = { ...pessoa("Loja Teste Ltda"), doc: "11222333000181" };
+  it("nenhum documento cai num item que o card não mostra", () => {
+    for (const p of [
+      partes({ mobilia: "total" as Partes["mobilia"] }),
+      partes({ inquilino: empresa }),
+      partes({ inquilino: empresa, outrosInquilinos: [{ id: "oi", ...pessoa("Bia Junto") }] }),
+      partes({ docsSelecao: { feita: f, extras: [{ id: "x", nome: "Habite-se", dono: "imovel" }] } }),
+    ]) {
+      const ids = visiveis(p);
+      const perdidos = documentosExigidos(p)
+        .map((i) => ({ doc: i.id, lugar: lugarNoFunil(i) }))
+        .filter((x) => x.lugar && !x.lugar.startsWith("etapa:") && !ids.has(x.lugar));
+      expect(perdidos).toEqual([]);
+    }
+  });
+  it("empresa não tem imposto de renda nem atividade profissional a entregar", () => {
+    expect(visiveis(partes()).has("ir_inquilino")).toBe(true);
+    expect(visiveis(partes({ inquilino: empresa })).has("ir_inquilino")).toBe(false);
+    expect(visiveis(partes({ inquilino: empresa })).has("atividade_inquilino")).toBe(false);
+    expect(visiveis(partes({ inquilino: empresa })).has("comprovantes_inquilino")).toBe(true);
+    expect(visiveis(partes({ inquilino: empresa, outrosInquilinos: [{ id: "oi", ...pessoa("Bia Junto") }] })).has("ir_inquilino")).toBe(true);
+    expect(visiveis(partes()).has("outros_imovel")).toBe(false);
+  });
+  it("cada documento da renda e do imóvel marca só o item dele", () => {
+    const p = partes();
+    const donos: [string, string][] = [
+      ["inquilino:imposto_renda", "ir_inquilino"],
+      ["inquilino:renda", "comprovantes_inquilino"],
+      ["inquilino:atividade", "atividade_inquilino"],
+      ["imovel:matricula", "matricula_imovel"],
+      ["imovel:iptu", "iptu_imovel"],
+      ["imovel:endereco_imovel", "endereco_imovel"],
+      ["imovel:talao_agua", "agua_imovel"],
+      ["imovel:talao_energia", "energia_imovel"],
+    ];
+    for (const [doc, item] of donos) {
+      const { check } = noCard(
+        p,
+        anexar(p, (id) => id === doc, depois),
+      );
+      expect(
+        donos.filter(([, i]) => check[i]).map(([, i]) => i),
+        doc,
+      ).toEqual([item]);
+      expect(check[item]).toEqual(depois);
+    }
+  });
+  it("documento do imóvel acrescentado na escolha tem item próprio e segura o card até chegar", () => {
+    const p = partes({ docsSelecao: { feita: f, extras: [{ id: "x", nome: "Habite-se", dono: "imovel" }] } });
+    expect(lugarNoFunil({ dono: "imovel", tipo: "extra:x" })).toBe("outros_imovel");
+    expect(noCard(p, []).check.outros_imovel).toBeUndefined();
+    expect(
+      noCard(
+        p,
+        anexar(p, (id) => id === "imovel:extra:x"),
+      ).check.outros_imovel,
+    ).toEqual(f);
+  });
+});
+
+describe("valores, mobília e regras do proprietário", () => {
+  const ler = (ficha: ContratacaoLocacao["ficha"], docs: "com" | "sem" = "sem", aluguel = 2000) => {
+    const p = partes({ mobilia: ficha?.mobilia, moveis: ficha?.moveis });
+    const anexos = docs === "com" ? anexar(p, (id) => id === "imovel:moveis", depois) : [];
+    return comDocsNoCard(
+      {},
+      porLugar(situacaoDocumentos(p, anexos, "2026-12-10"), lugarNoFunil),
+      { docsSelecao: p.docsSelecao, proprietario: p.proprietario, aluguel, ficha },
+      "2026-12-10",
+    ).check.regras_imovel;
+  };
+  it("marca quando está tudo escrito", () => {
+    expect(ler({ mobilia: "sem", regrasDono: "Sem animais" })).toEqual({ por: PELOS_DADOS, em: "2026-12-10" });
+    expect(ler({ mobilia: "sem", regrasDono: "  " })).toBeUndefined();
+    expect(ler({ regrasDono: "Sem animais" })).toBeUndefined();
+    expect(ler({ mobilia: "sem", regrasDono: "Sem animais" }, "sem", 0)).toBeUndefined();
+  });
+  it("com móveis, espera a lista: escrita ou anexada", () => {
+    expect(ler({ mobilia: "total", regrasDono: "Nenhuma" })).toBeUndefined();
+    expect(ler({ mobilia: "total", regrasDono: "Nenhuma", moveis: "Sofá" })).toEqual({ por: PELOS_DADOS, em: "2026-12-10" });
+    expect(ler({ mobilia: "total", regrasDono: "Nenhuma" }, "com")).toEqual(depois);
   });
 });
 
@@ -107,7 +196,7 @@ describe("documentos marcam o checklist do card", () => {
     const r = noCard(p, [...quase, ...ultimo]);
     expect(r.check.docs_inquilino).toEqual(depois);
     expect(r.marcados).toContain("docs_inquilino");
-    expect(r.check.renda_inquilino).toBeUndefined();
+    expect(r.check.comprovantes_inquilino).toBeUndefined();
     // tirou o arquivo: a marca do painel sai junto
     expect(noCard(p, ultimo).check.docs_inquilino).toBeUndefined();
   });

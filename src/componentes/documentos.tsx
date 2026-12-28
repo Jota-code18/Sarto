@@ -172,6 +172,16 @@ function usePedir({ partes, onEscolha }: DocsDe) {
   };
 }
 
+/** Leva à linha de um documento no checklist, abrindo a dobra em que ela está */
+export function irAoDocumento(id: string) {
+  const linha = document.querySelector<HTMLElement>(`[data-doc="${CSS.escape(id)}"]`);
+  if (!linha) return;
+  const dobra = linha.closest("details");
+  if (dobra) dobra.open = true;
+  linha.focus({ preventScroll: true });
+  linha.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+}
+
 /** Um documento por linha: o que é, em que pé está e o arquivo */
 export function ListaDocs({ docs, ...de }: DocsDe & { docs: SituacaoDoc[] }) {
   const { partes, semSalvar, onDados, onAntigo } = de;
@@ -186,7 +196,7 @@ export function ListaDocs({ docs, ...de }: DocsDe & { docs: SituacaoDoc[] }) {
         const dispensavel = !x.item.dado && (x.estado === "falta" || x.estado === "opcional" || x.estado === "dispensado");
         const antigo = anexoAntigoDe(x.item.id);
         return (
-          <li key={x.item.id} className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 py-1.5 text-[13px]">
+          <li key={x.item.id} data-doc={x.item.id} tabIndex={-1} className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 py-1.5 text-[13px] focus:bg-linho">
             <Selo tom={tom}>{texto}</Selo>
             <span className={x.estado === "dispensado" ? "min-w-40 flex-1 text-cinza line-through" : "min-w-40 flex-1"}>{x.item.nome}</span>
             {x.item.dado ? (

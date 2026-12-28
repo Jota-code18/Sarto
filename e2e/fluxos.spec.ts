@@ -248,9 +248,11 @@ test.describe("certidões no checklist", () => {
     await page.goto("/locacao/contratacao");
     await page.getByRole("button", { name: /Ap\. 703 Ed\. Horizonte/ }).click();
     const item = page.getByRole("checkbox", { name: "Certidões e consultas em dia" });
-    await expect(item).toBeDisabled();
+    await item.click();
     await expect(item).not.toBeChecked();
-    await expect(page.getByText("Dossiê de certidões não aberto")).toBeVisible();
+    // o motivo está embaixo do item e aparece também no aviso de quem clicou
+    await expect(page.locator("#certidoes-auto").getByText("Dossiê de certidões não aberto")).toBeVisible();
+    await expect(page.locator("[popover][aria-live]").getByText("Dossiê de certidões não aberto")).toBeVisible();
     // o dossiê fica na aba Dossiê do card: abrir cria as certidões a emitir, sem sair do funil
     await page.getByRole("button", { name: "Consultas e certidões" }).click();
     await expect(page.getByRole("tab", { name: "Dossiê" })).toHaveAttribute("aria-selected", "true");
@@ -1027,7 +1029,7 @@ test.describe("funil de contrato de locação", () => {
     await page.getByLabel("Usando como").filter({ visible: true }).selectOption({ value: "p:locacao" });
     await page.goto("/locacao/contratacao?c=ctl_9");
     g = page.getByRole("dialog");
-    await expect(g.getByRole("checkbox", { name: "Termo de entrega de chaves assinado na entrega" })).toBeDisabled();
+    await expect(g.getByRole("checkbox", { name: "Termo de entrega de chaves assinado na entrega" })).toHaveAttribute("aria-readonly", "true");
     await expect(g.getByText(/^Travado: as chaves só saem/)).toBeVisible();
     // intermediação é uma operação do funil: pede os honorários e não um contrato que já existe
     await g.getByRole("tab", { name: "Dados", exact: true }).click();
@@ -1060,9 +1062,9 @@ test.describe("funil de contrato de locação", () => {
     await g.getByRole("tab", { name: "Checklist e documentos" }).click();
     await expect(g.getByRole("checkbox", { name: "Documentação completa" })).toBeChecked();
     await expect(g.getByRole("checkbox", { name: "Garantia formalizada" })).not.toBeChecked();
-    await expect(g.getByRole("checkbox", { name: "Chaves entregues" })).toBeDisabled();
+    await expect(g.getByRole("checkbox", { name: "Chaves entregues" })).toHaveAttribute("aria-readonly", "true");
     await g.getByRole("checkbox", { name: "Vistoria de entrada com laudo" }).check();
-    await expect(g.getByRole("checkbox", { name: "Chaves entregues" })).toBeEnabled();
+    await expect(g.getByRole("checkbox", { name: "Chaves entregues" })).not.toHaveAttribute("aria-readonly");
     await g.getByRole("tab", { name: "Dados do contrato" }).click();
     await expect(g.getByLabel("Carência (nº dos aluguéis sem cobrança)")).toHaveValue("2");
     await expect(g.getByLabel("2º valor: do aluguel nº")).toHaveValue("13");

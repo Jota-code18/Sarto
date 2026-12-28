@@ -7,12 +7,13 @@ import { AbaDossie } from "@/componentes/dossie";
 import { AluguelEscalonado, CondicoesEspeciais } from "@/componentes/condicoes";
 import { FimDoContrato } from "@/componentes/contrato";
 import { CertidoesSoltas } from "@/componentes/certidoesSoltas";
-import type { DocsDe } from "@/componentes/documentos";
+import { type DocsDe, irAoDocumento } from "@/componentes/documentos";
 import { type ComDossieNovo, EscolhaDoContrato, gravarDossieNovo, semDossieNovo, useEscolhaDoContrato } from "@/componentes/escolhaDoContrato";
 import { usePosso } from "@/componentes/ficha";
 import { ContasPagamento } from "@/componentes/contasPagamento";
 import { Coproprietarios, OutrosFiadores, OutrosInquilinos, QuemMaisAluga } from "@/componentes/partesDoContrato";
 import { FaltaParaSalvar, Formulario } from "@/componentes/formulario";
+import { irPara } from "@/componentes/indice";
 import { Kanban, SeletorColuna, useColunas } from "@/componentes/quadro";
 import { useBusca } from "@/componentes/busca";
 import { Abas, autoCertidoes, Botao, Busca, Cabecalho, Confirmar, Copiar, Gaveta, type ItemAuto, Nota, Selo, Vazio } from "@/componentes/ui";
@@ -33,6 +34,7 @@ import {
   NOMES_OPERACAO,
   parecerAtual,
   podeFinalizar,
+  separarItens,
   textoFicha,
 } from "@/lib/contratacao";
 import { baixarArquivo, brl, novoId } from "@/lib/formato";
@@ -42,10 +44,12 @@ import { dossieDe, partesDoDossie } from "@/lib/dossieLocacao";
 import { fiadoresDe, outrosFiadoresDe } from "@/lib/partes";
 import { faltaEscolher, levarParaContrato } from "@/lib/documentos";
 import { mobiliaDe, renovar } from "@/lib/locacao";
-import { lerCard, partesDoCard } from "@/lib/cardDaLocacao";
+import { lerCard, nomeComDono, partesDoCard } from "@/lib/cardDaLocacao";
+import { PELOS_DADOS } from "@/lib/docsNoChecklist";
+import { textoDaFalta } from "@/lib/falta";
 import { avisosDoCard } from "@/lib/prazosEtapa";
 import { colunaDoCard } from "@/lib/quadro";
-import { quemPode } from "@/lib/regras";
+import { pode, quemPode } from "@/lib/regras";
 import { acao, useSarto } from "@/lib/store";
 import type { Checklist, ContratacaoLocacao, Contrato, Operacao } from "@/lib/tipos";
 import { completarComJetimob, type ImovelJetimob, imovelPorCodigo } from "@/lib/jetimob";
@@ -53,7 +57,7 @@ import { bate, daPessoa, dosOutros } from "@/lib/busca";
 import { comContas, contasDe } from "@/lib/contasPagamento";
 import { faltaNosDonos } from "@/lib/donos";
 import { CAMPOS_DO_CARD } from "./campos";
-import { ChecklistDoCard } from "./checklist";
+import { ancora, ChecklistDoCard } from "./checklist";
 
 type Aba = "dados" | "checklist" | "dossie";
 /** Sem inquilino ainda há o que cadastrar; com ele, o que interessa é o que falta */
@@ -101,7 +105,7 @@ type CardNovo = ComDossieNovo<ContratacaoLocacao>;
 
 /** Funil de contrato de locação: da proposta fechada à entrega das chaves */
 export default function FunilContrato() {
-  const { dados, regras } = useSarto();
+  const { dados, regras, perfil } = useSarto();
   const { salvar, remover, avisar, registrar, feito, varios } = acao();
   const gravaDossie = usePosso("dossies", true);
   const pc = useParam("c");
@@ -160,23 +164,41 @@ export default function FunilContrato() {
   const alvo = ed?.contratoId ? dados.contratos.find((k) => k.id === ed.contratoId) : undefined;
   const fim = ed ? podeFinalizar(colunas, colunaDoCard(colunas, ed.coluna), falta) : { mostra: false, pode: false };
   const parecer = ed ? parecerAtual(ed) : undefined;
+  const porEscolher = !!ed && abreContrato(op) && faltaEscolher(ed);
+  /** O que falta para a documentação ficar completa, e o caminho até lá */
+  const documentacao = (): Pick<ItemAuto, "texto" | "ir"> => {
+    if (lido?.docsOk) return { texto: "Documentos completos no painel" };
+    if (driveValido(ed?.drive)) return { texto: "Pasta do Drive ligada ao card" };
+    if (porEscolher) return { texto: "Falta escolher os documentos deste contrato.", ir: { nome: "Ir para a escolha", faz: () => irPara(ancora("documentacao")) } };
+    const [primeiro] = lido?.faltamAntes ?? [];
+    return {
+      texto: textoDaFalta(lido?.faltamAntes.map(nomeComDono)) || "Nenhum documento anexado ainda.",
+      ...(primeiro ? { ir: { nome: "Ir para o que falta", faz: () => irAoDocumento(primeiro.item.id) } } : {}),
+    };
+  };
   const auto: Record<string, ItemAuto> =
     ed && lido
       ? {
           drive: {
-            texto: lido.docsOk
-              ? "Documentos completos no painel"
-              : driveValido(ed.drive)
-                ? "Pasta do Drive ligada ao card"
-                : `Faltam ${lido.faltamAntes} documentos nos itens acima`,
+            ...documentacao(),
             regra: "O painel marca este item quando os documentos das partes e do imóvel estão completos aqui (ou o card tem o link de uma pasta do Drive).",
           },
           parecer: {
             texto: parecer ? (parecer.aceita ? `Aceita por ${parecer.por}` : `Recusada por ${parecer.por}`) : "Parecer do jurídico pendente",
             regra: `O jurídico (${quemPode("parecer")}) aceita ou recusa a documentação no card.`,
+            ...(parecer
+              ? {}
+              : {
+                  aviso: pode(perfil, "parecer") ? "Aceite ou recuse a documentação logo abaixo." : `Falta o parecer. Quem aceita ou recusa é o jurídico (${quemPode("parecer")}).`,
+                }),
           },
           certidoes: autoCertidoes(lido.cert),
-          ...Object.fromEntries(lido.marcados.map((id) => [id, { texto: `Marcado pelos documentos: ${check[id]?.por}, ${brHora(check[id]?.em ?? "")}` }])),
+          ...Object.fromEntries(
+            lido.marcados.map((id) => [
+              id,
+              { texto: check[id]?.por === PELOS_DADOS ? "Marcado pelo que está escrito no card" : `Marcado pelos documentos: ${check[id]?.por}, ${brHora(check[id]?.em ?? "")}` },
+            ]),
+          ),
           ...Object.fromEntries(
             lido.doClicksign.map((id) => [
               id,
@@ -196,7 +218,8 @@ export default function FunilContrato() {
   const marcar = (n: Checklist) => {
     if (!ed || !lido) return;
     const { doClicksign, marcados } = lido;
-    const feitoAMao = Object.entries(n).filter(([k]) => !ITENS_AUTOMATICOS.includes(k) && !doClicksign.includes(k) && (!marcados.includes(k) || ed.checklist[k]));
+    const antes = separarItens(ed.checklist);
+    const feitoAMao = Object.entries(n).filter(([k]) => !ITENS_AUTOMATICOS.includes(k) && !doClicksign.includes(k) && (!marcados.includes(k) || antes[k]));
     setEd({ ...ed, checklist: Object.fromEntries(feitoAMao) });
   };
   /** Card novo continua aberto depois de salvo, já na escolha dos documentos */
@@ -307,6 +330,7 @@ export default function FunilContrato() {
       ...condicoesDe(fx),
       mobilia: mobiliaDe(fx),
       moveis: fx.moveis,
+      ...(fx.regrasDono?.trim() ? { regrasDono: fx.regrasDono.trim() } : {}),
       // intermediação: a Sarto só fez a locação; sem administração, cobrança nem repasse
       ...(op === "intermediacao"
         ? { modalidade: "intermediacao" as const, honorarios: fx.honorarios ?? 0 }
@@ -536,6 +560,7 @@ export default function FunilContrato() {
             onEscolher={() => escolha.abrir("documentos")}
             onCheck={marcar}
             onEtapas={(etapas) => setEd({ ...ed, etapas })}
+            onCard={setEd}
             onDossie={() => setAba("dossie")}
             onDrive={ligarDrive}
             onParecer={parecerDo}

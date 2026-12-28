@@ -759,6 +759,17 @@ export interface ItemAuto {
   falta?: string[];
   href?: string;
   link?: string;
+  /** o que dizer a quem clica no item ainda aberto; sem ele, valem o `texto` e a `falta` */
+  aviso?: string;
+  /** leva ao que falta: vira um botão embaixo do item, e o clique no item faz o mesmo */
+  ir?: { nome: string; faz: () => void };
+}
+
+/** O item que o painel marca não muda com o clique: o clique diz de onde vem a marca, ou o que falta, e leva até lá */
+function explicarItem(a: ItemAuto, feito: boolean) {
+  if (feito) return acao().avisar(a.texto, "dica");
+  acao().avisar(a.aviso ?? [a.texto, textoDaFalta(a.falta)].filter(Boolean).join(". "), "erro");
+  a.ir?.faz();
 }
 
 /** O item de certidões: marcado pelo painel quando o dossiê está em dia */
@@ -926,14 +937,16 @@ export function Itens({
         const a = auto?.[i.id];
         return (
           <li key={i.id}>
-            <label className={cx("flex min-h-11 items-center gap-3 py-1.5", travado || a ? "cursor-default" : "cursor-pointer")}>
+            <label className={cx("flex min-h-11 items-center gap-3 py-1.5", travado ? "cursor-default" : "cursor-pointer")}>
               <input
                 type="checkbox"
                 className="size-[18px] shrink-0 accent-carvao"
                 checked={!!f}
-                disabled={travado || !!a}
+                disabled={travado}
+                aria-readonly={!!a || undefined}
                 aria-describedby={a ? `${i.id}-auto` : undefined}
                 onChange={(e) => {
+                  if (a) return explicarItem(a, !!f);
                   const n = { ...check };
                   if (e.target.checked) n[i.id] = acao().feito();
                   else delete n[i.id];
@@ -953,6 +966,11 @@ export function Itens({
                       <li key={x}>{x}</li>
                     ))}
                   </ul>
+                )}
+                {a.ir && !f && (
+                  <button type="button" className="mt-1 flex min-h-11 items-center font-medium text-carvao underline underline-offset-4" onClick={a.ir.faz}>
+                    {a.ir.nome}
+                  </button>
                 )}
                 {a.href && (
                   <a href={a.href} className="mt-1 inline-flex min-h-11 items-center font-medium text-carvao underline underline-offset-4">
