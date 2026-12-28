@@ -110,9 +110,12 @@ export function ChecklistDoCard({
       </div>
     ),
     certidoes: (
-      <Botao pequeno onClick={onDossie}>
-        Consultas e certidões
-      </Botao>
+      <div className="space-y-2">
+        <Botao pequeno onClick={onDossie}>
+          Consultas e certidões
+        </Botao>
+        {mostraDocs && <ListaDocs docs={lugares.lugares.certidoes?.docs ?? []} {...de} />}
+      </div>
     ),
   };
   const daEtapa = (id: string) => mostraDocs && <ListaDocs docs={lugares.lugares[naEtapa(id)]?.docs ?? []} {...de} />;

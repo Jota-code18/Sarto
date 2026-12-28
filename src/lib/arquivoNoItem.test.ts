@@ -54,6 +54,14 @@ describe("o item de um arquivo pelo nome", () => {
     const doc = lista().find((x) => x.item.dono === "inquilino" && x.item.tipo === "identidade");
     expect(sugere("rg souza.pdf", [anexado(doc?.item.id ?? "")])).toBe("outro_inquilino:identidade");
   });
+  it("análise de crédito, resumo da negociação e guia de condomínio", () => {
+    expect(sugere("Consulta Serasa - inquilina Lia.pdf")).toBe("inquilino:analise_credito");
+    expect(sugere("analise de ficha fiador.pdf")).toBe("fiador:analise_credito");
+    expect(sugere("Resumo de Locação.docx")).toBe("contrato:resumo_negociacao");
+    expect(sugere("Guia de Condomínio dezembro.pdf")).toBe("imovel:guia_condominio");
+    // de quem é a consulta, o nome não diz
+    expect(sugere("serasa.pdf")).toBeUndefined();
+  });
   it("nome que não diz nada fica para a pessoa escolher", () => {
     expect(sugere("scan0001.pdf")).toBeUndefined();
     expect(sugere("")).toBeUndefined();

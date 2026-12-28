@@ -320,11 +320,38 @@ describe("documentos no painel", () => {
     expect(inq.itens.some((i) => /imposto de renda/.test(i))).toBe(false);
     expect(inq.imovel).toEqual([]);
     const dono = paraPedir("proprietario", p, [rg]);
-    expect(dono.imovel).toEqual(["IPTU", "Comprovante de endereço do imóvel", "Talão de água", "Talão de energia"]);
+    expect(dono.imovel).toEqual(["IPTU", "Comprovante de endereço do imóvel", "Talão de água", "Talão de energia", "Guia de condomínio"]);
     expect(dono.itens).toContain("Documento com foto (CNH, ou RG e CPF)");
     // na caução, o comprovante é do inquilino, não de um fiador
     expect(paraPedir("inquilino", partes(contrato({ garantiaTipo: "caucao" })), []).itens).toContain("Comprovante do depósito da caução");
     expect(paraPedir("inquilino", partes(contrato({ garantiaTipo: "seguro_fianca" })), []).itens.some((i) => /pólice/.test(i))).toBe(false);
+  });
+
+  it("a guia de condomínio é cobrada do imóvel com condomínio, ou quando alguém a pede", () => {
+    const estado = (k: Contrato) => situacaoDocumentos(partes(k), []).find((x) => x.item.id === "imovel:guia_condominio")?.estado;
+    expect(estado(contrato({ condominio: 450 }))).toBe("falta");
+    expect(estado(contrato({ condominio: 0 }))).toBe("opcional");
+    expect(estado(contrato({ condominio: 0, docsSelecao: { pedidos: ["imovel:guia_condominio"] } }))).toBe("falta");
+  });
+
+  it("análise de crédito e resumo da negociação têm lugar, mas não são cobrados nem vão no pedido ao cliente", () => {
+    const k = contrato({
+      garantiaTipo: "fiador",
+      fiador: { nome: "Fiadora Teste", doc: "", tel: "", email: "" },
+      outrosFiadores: [{ id: "of", nome: "Outro Fiador", doc: "", tel: "", email: "" }],
+    });
+    const ids = ["inquilino:analise_credito", "fiador:analise_credito", "outro_fiador:of:analise_credito", "contrato:resumo_negociacao"];
+    const lista = situacaoDocumentos(partes(k), []);
+    expect(ids.map((id) => lista.find((x) => x.item.id === id)?.estado)).toEqual(ids.map(() => "opcional"));
+    expect(lista.find((x) => x.item.id === "outro_fiador:of:analise_credito")?.item.nome).toBe("Análise de crédito de Outro Fiador");
+    // quem faz é a Sarto: a escolha do que obter não mostra, e com ela feita o lugar continua
+    expect(
+      lista
+        .filter((x) => x.item.daSarto)
+        .map((x) => x.item.id)
+        .sort(),
+    ).toEqual([...ids].sort());
+    expect(paraPedir("inquilino", partes(k), []).itens.some((i) => /crédito|Resumo/.test(i))).toBe(false);
   });
 
   it("anexo antigo do checklist do contrato conta como documento", () => {

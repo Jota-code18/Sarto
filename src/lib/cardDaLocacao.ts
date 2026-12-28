@@ -2,7 +2,7 @@ import { comAssinaturas } from "./assinaturas";
 import { cobrarCertidoes, comCertidoes } from "./certidoes";
 import { abreContrato, checklistDaLocacao } from "./contratacao";
 import { type Dia, hoje } from "./datas";
-import { comDocsNoCard, lugarNoFunil, porLugar } from "./docsNoChecklist";
+import { comDocsNoCard, lugarNoCard, porLugar } from "./docsNoChecklist";
 import { type Dono, GRUPOS_DOC, type Partes, type SituacaoDoc, situacaoDocumentos } from "./documentos";
 import { dossieDe } from "./dossieLocacao";
 import { mobiliaDe } from "./locacao";
@@ -23,6 +23,7 @@ export const partesDoCard = (c: ContratacaoLocacao): Partes => ({
   garantiaTipo: c.ficha?.garantiaTipo,
   mobilia: mobiliaDe(c.ficha ?? {}),
   moveis: c.ficha?.moveis,
+  condominio: c.ficha?.condominio,
   // intermediação: sem contrato de administração, procuração nem Pix do repasse
   ...(c.operacao === "intermediacao" ? { modalidade: "intermediacao" as const } : {}),
   docsDispensados: c.docsDispensados,
@@ -55,7 +56,7 @@ export function lerCard(c: ContratacaoLocacao, d: Pick<Dados, "documentos" | "do
       : undefined;
   // as certidões são cobradas pelo dossiê, não por um clique
   const cert = cobrarCertidoes(dossieDe(d.dossies ?? [], c.id));
-  const lugares = porLugar(docs, lugarNoFunil);
+  const lugares = porLugar(docs, lugarNoCard(c));
   const { check: doPainel, doClicksign } = comAssinaturas(
     comCertidoes(checklistDaLocacao(c, docsOk), "certidoes", cert),
     (d.assinaturas ?? []).filter((a) => a.contratacaoId === c.id),

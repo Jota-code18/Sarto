@@ -1,6 +1,6 @@
-import { chavesLiberadas, faltaNoImovel, ITENS_DA_VISTORIA } from "./contratacao";
+import { chavesLiberadas, etapasDoCard, faltaNoImovel, ITENS_DA_VISTORIA } from "./contratacao";
 import { hoje } from "./datas";
-import { type ItemDoc, resumoDocumentos, type SituacaoDoc, situacaoDocumentos } from "./documentos";
+import { type ItemDoc, pedeGuiaDeCondominio, resumoDocumentos, type SituacaoDoc, situacaoDocumentos } from "./documentos";
 import { ehPJ } from "./partes";
 import { chavesTravadasNoContrato } from "./locacao";
 import type { Checklist, ContratacaoLocacao, Contrato, Documento, Feito } from "./tipos";
@@ -19,6 +19,7 @@ const DO_IMOVEL: Record<string, string> = {
   endereco_imovel: "endereco_imovel",
   talao_agua: "agua_imovel",
   talao_energia: "energia_imovel",
+  guia_condominio: "condominio_imovel",
   moveis: "regras_imovel",
 };
 const ADMINISTRACAO = new Set(["contrato_adm", "procuracao", "aditivo_adm"]);
@@ -30,6 +31,8 @@ export const naEtapa = (id: string) => `etapa:${id}`;
 
 /** O item do funil a que o documento pertence. Sem lugar, ele fica em Outros documentos. */
 export function lugarNoFunil({ dono, tipo }: Lugar): string | undefined {
+  // a consulta é feita pela Sarto: fica com as certidões, e não com o que o inquilino ou o fiador entrega
+  if (tipo === "analise_credito") return "certidoes";
   if (dono === "inquilino" || dono === "outro_inquilino") return DA_RENDA[tipo] ?? "docs_inquilino";
   if (dono === "ocupante") return "docs_inquilino";
   if (dono === "fiador" || dono === "outro_fiador") return "docs_garantia";
@@ -40,7 +43,17 @@ export function lugarNoFunil({ dono, tipo }: Lugar): string | undefined {
   if (tipo === "vistoria_entrada") return naEtapa("vistoria_assinatura");
   if (tipo === "seguro_incendio") return naEtapa("garantia");
   if (tipo === "termo_chaves") return "chaves";
+  if (tipo === "resumo_negociacao") return naEtapa("proposta");
   return undefined;
+}
+
+/** O lugar de cada documento neste card. Quando o item dele não aparece aqui, o documento acompanha a etapa: nunca some da tela. */
+export function lugarNoCard(c: Parameters<typeof etapasDoCard>[0]) {
+  const itens = new Set(etapasDoCard(c).flatMap((e) => e.itens.map((i) => i.id)));
+  return (x: Lugar) => {
+    const lugar = lugarNoFunil(x);
+    return lugar && x.dono === "imovel" && !itens.has(lugar) ? naEtapa("completa") : lugar;
+  };
 }
 
 /** O item do checklist do contrato a que o documento pertence. Os da saída ficam na aba Saída. */
@@ -108,7 +121,7 @@ const SO_DOCUMENTOS = [
   ...Object.values(DA_RENDA),
   "docs_garantia",
   "docs_proprietario",
-  ...Object.values(DO_IMOVEL).filter((id) => id !== "regras_imovel"),
+  ...Object.values(DO_IMOVEL).filter((id) => id !== "regras_imovel" && id !== "condominio_imovel"),
   "adm_assinado",
 ];
 
@@ -138,7 +151,9 @@ export function comDocsNoCard(
     if (d?.completos) marca(ids, ultimoArquivo(d.docs, quando));
   };
   const feita = c.docsSelecao?.feita;
-  for (const id of SO_DOCUMENTOS) {
+  // a guia só tem item no card do imóvel com condomínio
+  const guia = pedeGuiaDeCondominio({ condominio: c.ficha?.condominio, docsSelecao: c.docsSelecao }) ? ["condominio_imovel"] : [];
+  for (const id of [...SO_DOCUMENTOS, ...guia]) {
     pronto(id);
     if (feita && !lugares[id]?.total) marca([id], feita);
   }

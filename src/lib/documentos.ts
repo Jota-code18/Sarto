@@ -42,6 +42,8 @@ export interface ItemDoc {
   dono: Dono;
   /** "se aplicável": falta não conta como pendência */
   opcional?: boolean;
+  /** quem faz é a Sarto: tem sempre lugar para anexar, mas não é pedido, cobrado nem escolhido */
+  daSarto?: boolean;
   /** coproprietário, ocupante e quem aluga ou garante junto: pode haver mais de um, então o documento é o desta pessoa */
   pessoa?: Pick<Pessoa, "nome" | "doc">;
   /** conferido pelos dados do contrato, sem arquivo */
@@ -83,6 +85,8 @@ export interface Partes {
   mobiliado?: boolean;
   /** os móveis escritos no cadastro: valem pela relação em papel */
   moveis?: string;
+  /** valor do condomínio: com ele, a guia entra na lista */
+  condominio?: number;
   adm?: { anterior?: string };
   /** intermediação: sem contrato de administração, procuração nem Pix do repasse */
   modalidade?: Contrato["modalidade"];
@@ -106,7 +110,8 @@ function daPessoa(dono: "proprietario" | "inquilino" | "fiador", p?: Proprietari
         it("residencia", "Comprovante de residência atualizado"),
         it("estado_civil", "Certidão de estado civil (se aplicável)", { opcional: true }),
       ];
-  if (dono === "fiador") return [...base, it("renda", "Comprovantes de renda"), it("matricula_fiador", "Matrícula de um imóvel quitado do fiador")];
+  const analise = it("analise_credito", `Análise de crédito do ${dono}`, { opcional: true, daSarto: true });
+  if (dono === "fiador") return [...base, it("renda", "Comprovantes de renda"), it("matricula_fiador", "Matrícula de um imóvel quitado do fiador"), analise];
   const contatoItem = it("contato", "E-mail e telefone", { dado: (x) => contato(x[dono]) });
   if (dono === "proprietario")
     return [
@@ -131,11 +136,12 @@ function daPessoa(dono: "proprietario" | "inquilino" | "fiador", p?: Proprietari
           it("renda", "Últimos 3 comprovantes de renda"),
           it("atividade", "Comprovante de atividade profissional (MEI: contrato social ou extrato)"),
         ]),
+    analise,
   ];
 }
 
 /** "Comprovantes de renda de Fulana": sem o parêntese, que já está no documento do principal */
-const nomeDoOutro = (nome: string, de: string) => `${nome.replace(/ \(.*\)$/, "").replace(/ do fiador$/, "")} de ${de.trim()}`;
+const nomeDoOutro = (nome: string, de: string) => `${nome.replace(/ \(.*\)$/, "").replace(/ do (fiador|inquilino)$/, "")} de ${de.trim()}`;
 /** Quem aluga ou garante junto entrega o mesmo que o principal; o contato dele está no cadastro */
 const doOutro = (dono: "outro_inquilino" | "outro_fiador", x: OutraParte): ItemDoc[] =>
   daPessoa(dono === "outro_inquilino" ? "inquilino" : "fiador", x)
@@ -178,6 +184,10 @@ const DA_GARANTIA: Partial<Record<TipoGarantia, [string, string]>> = {
 /** Com os móveis escritos, o papel fica se quiser. O contrato antigo, sem escolha de documentos, segue com a lista inteira */
 const moveisEscritos = (p: Partes) => !!p.moveis?.trim() && (!p.contratoId || !!p.docsSelecao?.feita);
 
+/** Imóvel com condomínio pede a guia dele. Sem valor no cadastro ela fica como "se aplicável", para casa de rua não ganhar pendência. */
+const GUIA_CONDOMINIO = "imovel:guia_condominio";
+export const pedeGuiaDeCondominio = (p: Pick<Partes, "condominio" | "docsSelecao">) => (p.condominio ?? 0) > 0 || !!p.docsSelecao?.pedidos?.includes(GUIA_CONDOMINIO);
+
 /** A lista do que o contrato (ou o card do funil) precisa ter */
 export function documentosExigidos(p: Partes): ItemDoc[] {
   const it = (dono: Dono, tipo: string, nome: string, extra: Partial<ItemDoc> = {}): ItemDoc => ({ id: `${dono}:${tipo}`, tipo, nome, dono, ...extra });
@@ -197,6 +207,7 @@ export function documentosExigidos(p: Partes): ItemDoc[] {
     // o proprietário manda os talões: mostram o código do imóvel na Saneago e na Equatorial e se há conta em aberto
     it("imovel", "talao_agua", "Talão de água, enviado pelo proprietário"),
     it("imovel", "talao_energia", "Talão de energia, enviado pelo proprietário"),
+    it("imovel", "guia_condominio", "Guia de condomínio, enviada pelo proprietário", (p.condominio ?? 0) > 0 ? {} : { opcional: true }),
     ...(temMoveis(p) ? [it("imovel", "moveis", "Relação de móveis", moveisEscritos(p) ? { opcional: true } : {})] : []),
     ...(p.modalidade === "intermediacao"
       ? []
@@ -211,6 +222,7 @@ export function documentosExigidos(p: Partes): ItemDoc[] {
     it("contrato", "vistoria_entrada", "Laudo de vistoria de entrada assinado"),
     it("contrato", "termo_chaves", "Termo de entrega de chaves assinado"),
     it("contrato", "seguro_incendio", "Apólice do seguro incêndio"),
+    it("contrato", "resumo_negociacao", "Resumo da negociação", { opcional: true, daSarto: true }),
     ...(p.renovacoes?.length ? [it("contrato", "renovacao", "Termo de renovação assinado")] : []),
     ...(p.docsSelecao?.extras ?? []).map((x) => it(x.dono, `extra:${x.id}`, x.nome)),
   ];
@@ -354,7 +366,7 @@ export function paraPedir(papel: "inquilino" | "proprietario", p: Partes, docs: 
   const comFiador = (p.garantiaTipo ?? tipoGarantia({ garantia: p.garantia ?? "" })) === "fiador";
   const falta = situacaoDocumentos(p, docs, ref).filter((x) => (x.estado === "falta" || x.estado === "vencido") && !NAO_PEDE_AO_CLIENTE.has(x.item.tipo));
   const nome = (x: SituacaoDoc) =>
-    (x.item.dono === "fiador" && comFiador) || x.item.dono === "outro_fiador" ? `Do fiador: ${x.item.nome}` : x.item.nome.replace(", enviado pelo proprietário", "");
+    (x.item.dono === "fiador" && comFiador) || x.item.dono === "outro_fiador" ? `Do fiador: ${x.item.nome}` : x.item.nome.replace(/, enviad[oa] pelo proprietário$/, "");
   return {
     itens: falta.filter((x) => donos.includes(x.item.dono)).map(nome),
     imovel: papel === "proprietario" ? falta.filter((x) => x.item.dono === "imovel").map(nome) : [],

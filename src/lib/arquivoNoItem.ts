@@ -9,6 +9,9 @@ import { semAcento } from "./formato";
 
 /** Do mais específico ao mais geral: a primeira regra que serve decide os tipos, em ordem de preferência */
 const TIPOS: [RegExp, string[]][] = [
+  [/serasa|\bspc\b|\bscore\b|analise d[ea] (credito|ficha)|consulta de credito/, ["analise_credito"]],
+  [/^resumo\b|resumo d[ae] (negociacao|locacao|transacao|proposta)/, ["resumo_negociacao"]],
+  [/(guia|boleto|taxa|cota) d[eo] condominio|^condominio\b/, ["guia_condominio"]],
   [/distrato/, ["distrato"]],
   [/devolucao.*chave|chave.*devolucao/, ["devolucao_chaves"]],
   [/chave/, ["termo_chaves"]],

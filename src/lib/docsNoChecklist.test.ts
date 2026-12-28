@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { chavesLiberadas, ETAPAS_CONTRATO, etapasDoCard, ITENS_DA_VISTORIA } from "./contratacao";
-import { comDocsNoCard, comDocsNoContrato, lugarNaSaida, lugarNoContrato, lugarNoFunil, naEtapa, PELOS_DADOS, porLugar } from "./docsNoChecklist";
+import { comDocsNoCard, comDocsNoContrato, lugarNaSaida, lugarNoCard, lugarNoContrato, lugarNoFunil, naEtapa, PELOS_DADOS, porLugar } from "./docsNoChecklist";
 import { documentosExigidos, novoDocumento, type Partes, situacaoDocumentos } from "./documentos";
 import { alertasContrato, CHECK_CONTRATO, CHECK_SAIDA } from "./locacao";
 import { REGRAS } from "./regras";
@@ -99,10 +99,13 @@ describe("lugar de cada documento", () => {
 });
 
 describe("um item por documento", () => {
-  const visiveis = (p: Partes) =>
-    new Set(
-      etapasDoCard({ inquilino: p.inquilino as Contrato["inquilino"], outrosInquilinos: p.outrosInquilinos, docsSelecao: p.docsSelecao }).flatMap((e) => e.itens.map((i) => i.id)),
-    );
+  const doCard = (p: Partes) => ({
+    inquilino: p.inquilino as Contrato["inquilino"],
+    outrosInquilinos: p.outrosInquilinos,
+    docsSelecao: p.docsSelecao,
+    ficha: { condominio: p.condominio },
+  });
+  const visiveis = (p: Partes) => new Set(etapasDoCard(doCard(p)).flatMap((e) => e.itens.map((i) => i.id)));
   const empresa = { ...pessoa("Loja Teste Ltda"), doc: "11222333000181" };
   it("nenhum documento cai num item que o card não mostra", () => {
     for (const p of [
@@ -110,10 +113,11 @@ describe("um item por documento", () => {
       partes({ inquilino: empresa }),
       partes({ inquilino: empresa, outrosInquilinos: [{ id: "oi", ...pessoa("Bia Junto") }] }),
       partes({ docsSelecao: { feita: f, extras: [{ id: "x", nome: "Habite-se", dono: "imovel" }] } }),
+      partes({ condominio: 450 }),
     ]) {
       const ids = visiveis(p);
       const perdidos = documentosExigidos(p)
-        .map((i) => ({ doc: i.id, lugar: lugarNoFunil(i) }))
+        .map((i) => ({ doc: i.id, lugar: lugarNoCard(doCard(p))(i) }))
         .filter((x) => x.lugar && !x.lugar.startsWith("etapa:") && !ids.has(x.lugar));
       expect(perdidos).toEqual([]);
     }
@@ -149,6 +153,31 @@ describe("um item por documento", () => {
       ).toEqual([item]);
       expect(check[item]).toEqual(depois);
     }
+  });
+  it("a guia de condomínio tem item no imóvel com condomínio; nos outros, o arquivo acompanha a etapa", () => {
+    const guia = { dono: "imovel", tipo: "guia_condominio" } as const;
+    const com = partes({ condominio: 450 });
+    expect(visiveis(com).has("condominio_imovel")).toBe(true);
+    expect(lugarNoCard(doCard(com))(guia)).toBe("condominio_imovel");
+    expect(visiveis(partes()).has("condominio_imovel")).toBe(false);
+    expect(lugarNoCard(doCard(partes()))(guia)).toBe(naEtapa("completa"));
+    const ler = (docs: Documento[], p = com) =>
+      comDocsNoCard({}, porLugar(situacaoDocumentos(p, docs, "2026-12-10"), lugarNoCard(doCard(p))), { ...doCard(p), proprietario: p.proprietario }, "2026-12-10").check
+        .condominio_imovel;
+    expect(ler([])).toBeUndefined();
+    expect(ler(anexar(com, (id) => id === "imovel:guia_condominio", depois))).toEqual(depois);
+    // fora da seleção, quem marca é a escolha
+    expect(ler([], { ...com, docsDispensados: { "imovel:guia_condominio": f } })).toEqual(f);
+  });
+  it("a análise de crédito fica com as certidões e não as marca; o resumo fica na proposta", () => {
+    const p = partes();
+    const docs = anexar(p, (id) => id === "inquilino:analise_credito" || id === "contrato:resumo_negociacao");
+    const { lugares } = porLugar(situacaoDocumentos(p, docs, "2026-12-10"), lugarNoFunil);
+    expect(lugares.certidoes.docs.map((x) => x.item.id)).toEqual(["inquilino:analise_credito"]);
+    expect(lugares[naEtapa("proposta")].docs.map((x) => x.item.id)).toEqual(["contrato:resumo_negociacao"]);
+    const { check, marcados } = noCard(p, docs);
+    expect([check.certidoes, check.proposta, check.docs_inquilino]).toEqual([undefined, undefined, undefined]);
+    expect(marcados).not.toContain("certidoes");
   });
   it("documento do imóvel acrescentado na escolha tem item próprio e segura o card até chegar", () => {
     const p = partes({ docsSelecao: { feita: f, extras: [{ id: "x", nome: "Habite-se", dono: "imovel" }] } });

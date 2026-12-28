@@ -20,8 +20,8 @@ export function EscolherDocumentos({ partes, onMuda }: { partes: Partes; onMuda:
   const { feito, avisar } = acao();
   const [nome, setNome] = useState("");
   const [dono, setDono] = useState<DocExtra["dono"]>("inquilino");
-  // e-mail, telefone e Pix são conferidos pelos dados: não há o que escolher
-  const s = situacaoDocumentos(partes, documentos).filter((x) => !x.item.dado);
+  // e-mail, telefone e Pix são conferidos pelos dados, e o que a Sarto faz não se pede a ninguém: não há o que escolher
+  const s = situacaoDocumentos(partes, documentos).filter((x) => !x.item.dado && !x.item.daSarto);
   const extras = partes.docsSelecao?.extras ?? [];
   const grupos = (Object.keys(GRUPOS_DOC) as Dono[]).filter((g) => s.some((x) => x.item.dono === g));
 
