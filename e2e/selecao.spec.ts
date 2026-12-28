@@ -28,6 +28,10 @@ test("contrato novo: a equipe escolhe os documentos antes de salvar", async ({ p
   await expect(inquilino.getByRole("checkbox", { name: /estado civil/ })).not.toBeChecked();
   await inquilino.getByRole("checkbox", { name: /imposto de renda/ }).uncheck();
   await inquilino.getByRole("checkbox", { name: /estado civil/ }).check();
+  // sem condomínio no cadastro, a guia vem desmarcada; o que a Sarto faz não aparece na escolha
+  await expect(g.getByRole("checkbox", { name: "Guia de condomínio, enviada pelo proprietário" })).not.toBeChecked();
+  await expect(g.getByRole("checkbox", { name: /Análise de crédito|Resumo da negociação/ })).toHaveCount(0);
+  await g.getByRole("button", { name: "Marcar todos: Imóvel", exact: true }).click();
   await g.getByRole("button", { name: "Desmarcar todos: Imóvel" }).click();
   await expect(g.getByRole("group", { name: /^Imóvel/ }).getByRole("checkbox", { checked: true })).toHaveCount(0);
   await g.getByLabel("Documento só deste contrato").fill("Pacto antenupcial");
@@ -47,6 +51,9 @@ test("contrato novo: a equipe escolhe os documentos antes de salvar", async ({ p
   await expect(g.getByRole("button", { name: "Mudar a seleção" })).toBeVisible();
   await expect(g.getByText("Pacto antenupcial", { exact: true })).toBeVisible();
   await expect(g.getByText("IPTU", { exact: true })).toHaveCount(0);
+  // o que a Sarto faz tem lugar para anexar mesmo sem ter sido escolhido
+  await expect(g.getByText("Análise de crédito do inquilino", { exact: true })).toBeVisible();
+  await expect(g.getByText("Resumo da negociação", { exact: true })).toBeVisible();
   await g.getByText(/documentos fora da seleção$/).click();
   await g.getByRole("button", { name: "Pedir IPTU (Imóvel)" }).click();
   await expect(g.getByText("IPTU", { exact: true })).toBeVisible();

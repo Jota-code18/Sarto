@@ -3,6 +3,7 @@ import { br } from "./datas";
 import { brl, mascaraDoc, mascaraTel, semAcento } from "./formato";
 import { faltaNasContas, textoPagamento } from "./contasPagamento";
 import { emailsDe, procuradorDe, telsDe } from "./contatos";
+import { pedeGuiaDeCondominio } from "./documentos";
 import { coproprietariosDe, faltaNosDonos, faltaNosOcupantes, textoOcupantes } from "./donos";
 import { ehPJ, faltaNasOutrasPartes, outrosFiadoresDe, outrosInquilinosDe, resumoQualificacao } from "./partes";
 import { mobiliaDe, NOMES_GARANTIA, NOMES_MOBILIA, temMoveis, tipoGarantia } from "./locacao";
@@ -22,7 +23,7 @@ export interface EtapaContrato {
   /** `se`: o item só aparece no card em que ele faz sentido */
   itens: { id: string; nome: string; doc?: boolean; se?: (c: DoCard) => boolean }[];
 }
-type DoCard = Partial<Pick<ContratacaoLocacao, "operacao" | "inquilino" | "outrosInquilinos" | "docsSelecao">>;
+type DoCard = Partial<Pick<ContratacaoLocacao, "operacao" | "inquilino" | "outrosInquilinos" | "docsSelecao" | "ficha">>;
 
 /** Imposto de renda e atividade profissional são de pessoa física; a empresa entrega só o faturamento */
 const alugaPessoaFisica = (c: DoCard) => !c.inquilino || [c.inquilino, ...outrosInquilinosDe(c)].some((p) => !ehPJ(p));
@@ -67,6 +68,7 @@ export const ETAPAS_CONTRATO: EtapaContrato[] = [
       { id: "endereco_imovel", nome: "Imóvel: comprovante de endereço" },
       { id: "agua_imovel", nome: "Imóvel: talão de água" },
       { id: "energia_imovel", nome: "Imóvel: talão de energia" },
+      { id: "condominio_imovel", nome: "Imóvel: guia de condomínio", se: (c) => pedeGuiaDeCondominio({ condominio: c.ficha?.condominio, docsSelecao: c.docsSelecao }) },
       { id: "outros_imovel", nome: "Imóvel: outros documentos pedidos", se: (c) => !!c.docsSelecao?.extras?.some((x) => x.dono === "imovel") },
       { id: "regras_imovel", nome: "Imóvel: valores, mobília e regras do proprietário" },
       { id: "adm_assinado", nome: "Proprietário: contrato de administração e procuração assinados (ou aditivo)" },
@@ -120,7 +122,7 @@ export const ETAPAS_CONTRATO: EtapaContrato[] = [
  */
 const ITENS_SEPARADOS: Record<string, string[]> = {
   renda_inquilino: ["ir_inquilino", "comprovantes_inquilino", "atividade_inquilino"],
-  docs_imovel: ["matricula_imovel", "iptu_imovel", "endereco_imovel", "agua_imovel", "energia_imovel", "outros_imovel"],
+  docs_imovel: ["matricula_imovel", "iptu_imovel", "endereco_imovel", "agua_imovel", "energia_imovel", "condominio_imovel", "outros_imovel"],
 };
 export function separarItens(check: Checklist): Checklist {
   const n = { ...check };

@@ -44,7 +44,7 @@ async function abrir(page: Page, muda: Muda = () => undefined, perfil?: Paramete
   await page.route(/\/api\/dados\/site\?/, (r) => r.fulfill({ json: site }));
   await page.route(/\/api\/dados\/site\/planta\?/, (r) => r.fulfill({ contentType: "image/svg+xml", body: PLANTA }));
   await page.goto("/lancamentos");
-  await expect(cartao(page).getByText("Situação do site lida em")).toBeVisible();
+  await expect(cartao(page).locator("[role=tooltip]").getByText("Situação do site lida em")).toBeAttached();
 }
 const semRolagemLateral = (page: Page) =>
   expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
@@ -59,7 +59,9 @@ test.describe("o que vem do site da incorporadora", () => {
     });
     const card = cartao(page);
     await expect(card.getByText(/^A incorporadora publicou a tabela V3: 1 unidade com preço novo/)).toBeVisible();
-    await expect(card.getByText(/Tabela V2, importada em/)).toBeVisible();
+    const balao = card.locator("[role=tooltip]");
+    await expect(balao.getByText(/Tabela V2, importada em/)).toBeAttached();
+    await expect(balao.getByText(/^Tabela igual à do site/)).toHaveCount(0);
 
     await card.getByRole("button", { name: "Ver o que mudou" }).click();
     const g = page.getByRole("dialog");
@@ -69,8 +71,27 @@ test.describe("o que vem do site da incorporadora", () => {
     await semRolagemLateral(page);
     await g.getByRole("button", { name: "Atualizar o painel" }).click();
     await expect(page.getByText("Tabela V3 do site no painel.")).toBeVisible();
-    await expect(card.getByText(/^Tabela igual à do site/)).toBeVisible();
-    await expect(card.getByText(/Tabela V3, importada em/)).toBeVisible();
+    await expect(balao).toBeHidden();
+    await card.getByRole("button", { name: "Sobre a tabela e a situação" }).click();
+    await expect(balao.getByText(/^Tabela igual à do site/)).toBeVisible();
+    await expect(balao.getByText(/Tabela V3, importada em/)).toBeVisible();
+    await expect(balao.getByText("Situação do site lida em 20/12 10:00.")).toBeVisible();
+    await semRolagemLateral(page);
+  });
+
+  test("à vista fica só o Ler agora; a hora da leitura aparece para quem pediu", async ({ page }) => {
+    await abrir(page);
+    const card = cartao(page);
+    await expect(card.locator("[role=tooltip]")).toBeHidden();
+    await expect(card.getByRole("status").getByText("Situação do site lida em")).toHaveCount(0);
+    await page.route(/\/api\/dados\/situacao\?/, (r) => r.fulfill({ json: { unidades: { "101": "vendida" }, vagasOcupadas: ["001"], em: "2026-12-20T14:30:00.000Z" } }));
+    await card.getByRole("button", { name: "Ler agora" }).click();
+    await expect(card.getByRole("status").getByText("Situação do site lida em 20/12 11:30.")).toBeVisible();
+    // leitura que falha avisa, e a hora de antes não passa por nova
+    await page.route(/\/api\/dados\/situacao\?/, (r) => r.fulfill({ status: 502, json: { erro: "O site da incorporadora não respondeu." } }));
+    await card.getByRole("button", { name: "Ler agora" }).click();
+    await expect(card.getByRole("status")).toHaveText("O site da incorporadora não respondeu. Mostrando a última leitura.");
+    await semRolagemLateral(page);
   });
 
   test("site fora do ar: avisa, e a tabela do painel continua valendo", async ({ page }) => {
@@ -78,7 +99,11 @@ test.describe("o que vem do site da incorporadora", () => {
     await page.route(/\/api\/dados\/site\?/, (r) => r.fulfill({ status: 502, json: { erro: "O site da incorporadora não respondeu. Tento de novo em alguns minutos." } }));
     await page.reload();
     await expect(cartao(page).getByText("Tabela do site: O site da incorporadora não respondeu.")).toBeVisible();
-    await expect(cartao(page).getByText(/Tabela V2, importada em/)).toBeVisible();
+    await expect(
+      cartao(page)
+        .locator("[role=tooltip]")
+        .getByText(/Tabela V2, importada em/),
+    ).toBeAttached();
   });
 
   test("a unidade mostra o preço com desconto, o lugar na planta e a mensagem para o cliente", async ({ page }) => {

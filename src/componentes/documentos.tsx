@@ -158,7 +158,7 @@ function RessalvaDoDoc({ doc, nome, vale }: { doc: Documento; nome: string; vale
 const comObs = (tipo: string) => /vistoria/.test(tipo);
 
 /** Com a escolha feita, o que ficou de fora sai do meio da lista */
-const foraDaSelecao = (partes: Partes, x: SituacaoDoc) => !!partes.docsSelecao?.feita && (x.estado === "dispensado" || x.estado === "opcional");
+const foraDaSelecao = (partes: Partes, x: SituacaoDoc) => !!partes.docsSelecao?.feita && !x.item.daSarto && (x.estado === "dispensado" || x.estado === "opcional");
 
 function usePedir({ partes, onEscolha }: DocsDe) {
   const { feito, avisar } = acao();
@@ -193,7 +193,7 @@ export function ListaDocs({ docs, ...de }: DocsDe & { docs: SituacaoDoc[] }) {
     <ul className="divide-y divide-linha/70 rounded-[var(--radius-campo)] border border-linha px-3">
       {lista.map((x) => {
         const [texto, tom] = x.ressalva ? COM_RESSALVA : SELO[x.estado];
-        const dispensavel = !x.item.dado && (x.estado === "falta" || x.estado === "opcional" || x.estado === "dispensado");
+        const dispensavel = !x.item.dado && !x.item.daSarto && (x.estado === "falta" || x.estado === "opcional" || x.estado === "dispensado");
         const antigo = anexoAntigoDe(x.item.id);
         return (
           <li key={x.item.id} data-doc={x.item.id} tabIndex={-1} className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 py-1.5 text-[13px] focus:bg-linho">
