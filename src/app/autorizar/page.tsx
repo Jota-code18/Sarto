@@ -27,7 +27,7 @@ export default async function Autorizar({ searchParams }: { searchParams: Promis
           {eu?.trocarSenha
             ? "Troque a senha inicial no painel e comece de novo pela IA."
             : pedido
-              ? "Este aplicativo não está na lista dos que podem ler o painel."
+              ? "Este aplicativo não está na lista dos que podem usar o painel."
               : "O pedido venceu ou já foi usado. Comece de novo pela IA."}
         </p>
         <Link href="/" className={`${botaoEntrada} flex items-center justify-center`}>
@@ -44,9 +44,10 @@ export default async function Autorizar({ searchParams }: { searchParams: Promis
       </p>
       <ul className="mt-4 list-disc space-y-2 pl-5 text-[14px] text-papel/85">
         <li>Vai ler o que você vê no painel, com nomes, contatos e valores.</li>
-        <li>Não muda, não apaga e não envia nada.</li>
+        <li>Pode mudar e apagar cadastros do dia a dia e mandar e-mails da locação, com a sua permissão. Antes de cada um, mostra uma prévia.</li>
+        <li>Contratos, valores a pagar ou receber e aprovações, só você, no painel.</li>
         <li>Não recebe senhas, contas no banco nem Pix. O CPF vai mascarado.</li>
-        <li>O que ela ler vai para a empresa da IA. Cada leitura fica registrada.</li>
+        <li>O que ela ler vai para a empresa da IA. Tudo o que ela lê e faz fica registrado.</li>
       </ul>
       <p className="mt-4 text-[13px] text-papel/85">Só continue se foi você quem pediu. Dá para desligar em Configurações.</p>
       <Decidir id={id as string} />

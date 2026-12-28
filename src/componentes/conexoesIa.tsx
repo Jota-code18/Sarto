@@ -39,7 +39,10 @@ export function ConexoesIa() {
 
   return (
     <Cartao titulo="Usar com o Claude" className="mb-6 max-w-md">
-      <p className="text-[13px] text-cinza">O Claude lê o painel sem navegador, só o que você pode ver, e não muda nada.</p>
+      <p className="text-[13px] text-cinza">
+        O Claude usa o painel sem navegador, com a sua permissão: lê, muda e apaga cadastros do dia a dia e manda e-mails da locação. Antes de mudar, apagar ou enviar, mostra uma
+        prévia.
+      </p>
       <ol className="mt-3 list-decimal space-y-1 pl-5 text-[13px]">
         <li>No Claude, abra Configurações, Conectores e adicione um conector personalizado.</li>
         <li>Cole o endereço abaixo e clique em Conectar.</li>
