@@ -1,7 +1,7 @@
 import { emailsDe } from "./contatos";
 import { br, brCompLongo, type Dia, hoje, maisDias } from "./datas";
 import { arred, docValido, lerValor, soDigitos } from "./formato";
-import { acrescimos, intermediacao, situacao, totalCobranca } from "./locacao";
+import { acrescimos, intermediacao, semInquilino, situacao, totalCobranca } from "./locacao";
 import type { Boleto, Cobranca, Contrato } from "./tipos";
 
 /**
@@ -40,6 +40,7 @@ export function faltaParaBoleto(k: Contrato): string[] {
 /** Fatura que pode ganhar boleto: em aberto, com valor e de contrato que a Sarto administra */
 export function recusaDoBoleto(c: Cobranca, k: Contrato): string | null {
   if (intermediacao(k)) return "Contrato só de intermediação não tem cobrança";
+  if (semInquilino(k)) return "Imóvel ainda sem inquilino não tem cobrança";
   if (c.pagoEm) return "Esta fatura já está paga";
   if (c.cancelada) return "Esta fatura está cancelada";
   if (totalCobranca(c) <= 0) return "Esta fatura não tem valor a cobrar";

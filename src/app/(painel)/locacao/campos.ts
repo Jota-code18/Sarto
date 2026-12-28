@@ -1,7 +1,7 @@
 import { CAMPO_TEM_PROCURADOR, CAMPOS_PARTE, camposMatricula, camposMobilia, FINALIDADES, GRUPO_PROCURADOR, type GrupoDef, PRAZOS_ADM } from "@/componentes/formulario";
 import { CODIGO } from "@/lib/encargos";
 import { soDigitos } from "@/lib/formato";
-import { admIndeterminada, NOMES_GARANTIA } from "@/lib/locacao";
+import { admIndeterminada, NOMES_GARANTIA, semInquilino } from "@/lib/locacao";
 import type { Contrato, Pessoa } from "@/lib/tipos";
 
 const GARANTIAS = Object.entries(NOMES_GARANTIA).map(([id, nome]) => ({ id, nome }));
@@ -10,6 +10,8 @@ const comGarantia =
   (v: Record<string, unknown>) =>
     t.includes(String(v.garantiaTipo ?? ""));
 
+const vago = (v: Record<string, unknown>) => semInquilino(v as Pick<Contrato, "modalidade">);
+const alugado = (v: Record<string, unknown>) => !vago(v);
 const admComPrazo = (v: Record<string, unknown>) => !admIndeterminada(v as Pick<Contrato, "adm">);
 
 /**
@@ -28,6 +30,7 @@ const TODOS_GRUPOS: GrupoDef[] = [
         col: 3,
         opcoes: [
           { id: "administracao", nome: "Administra (cobra e repassa)" },
+          { id: "sem_inquilino", nome: "Administra, ainda sem inquilino" },
           { id: "intermediacao", nome: "Só intermediou a locação" },
         ],
       },
@@ -82,11 +85,13 @@ const TODOS_GRUPOS: GrupoDef[] = [
     grupo: "Aluguel e encargos",
     descricao: "O que o inquilino paga todo mês, como paga e em que dia vence.",
     campos: [
-      { k: "aluguel", nome: "Aluguel", tipo: "dinheiro", col: 2, obrigatorio: true },
+      { k: "aluguel", nome: "Aluguel", tipo: "dinheiro", col: 2, obrigatorio: true, se: alugado },
+      { k: "aluguel", nome: "Aluguel pretendido", tipo: "dinheiro", col: 2, dica: "Dá para deixar vazio até combinar com o proprietário", se: vago },
       { k: "condominio", nome: "Condomínio", tipo: "dinheiro", col: 2 },
       { k: "iptuMensal", nome: "IPTU por mês", tipo: "dinheiro", col: 2 },
       {
         k: "encargos",
+        se: alugado,
         nome: "Condomínio e IPTU",
         tipo: "opcoes",
         col: 3,
@@ -99,6 +104,7 @@ const TODOS_GRUPOS: GrupoDef[] = [
       },
       {
         k: "pagamento",
+        se: alugado,
         nome: "Pagamento",
         tipo: "opcoes",
         col: 3,
@@ -107,14 +113,14 @@ const TODOS_GRUPOS: GrupoDef[] = [
           { id: "antecipado", nome: "Antecipado: 1º aluguel na assinatura" },
         ],
       },
-      { k: "diaVencimento", nome: "Dia do vencimento", tipo: "numero", col: 2 },
+      { k: "diaVencimento", nome: "Dia do vencimento", tipo: "numero", col: 2, se: alugado },
       {
         k: "reteIr",
         nome: "O inquilino retém o imposto de renda",
         tipo: "sim",
         col: 6,
         dica: "Empresa que aluga de pessoa física desconta o imposto do aluguel e recolhe. A fatura já sai com o valor calculado pela tabela da Receita",
-        se: (v) => v.modalidade !== "intermediacao" && soDigitos((v.inquilino as Pessoa | undefined)?.doc ?? "").length === 14,
+        se: (v) => alugado(v) && v.modalidade !== "intermediacao" && soDigitos((v.inquilino as Pessoa | undefined)?.doc ?? "").length === 14,
       },
     ],
   },
@@ -190,6 +196,18 @@ const TODOS_GRUPOS: GrupoDef[] = [
       { k: "adm.avisoDias", nome: "Aviso para encerrar (dias)", tipo: "numero", col: 2, dica: "Sem data de fim: vale até alguém avisar", se: (v) => !admComPrazo(v) },
       { k: "adm.renovaAuto", nome: "Renova sozinho no fim", tipo: "sim", col: 2, se: admComPrazo },
       { k: "adm.anterior", nome: "Veio de outra administradora? Qual", col: 4, dica: "Preenchido, os documentos pedem o aditivo" },
+      // na locação, a situação fica em Prazo e reajuste
+      {
+        k: "status",
+        nome: "Situação",
+        tipo: "opcoes",
+        col: 2,
+        se: vago,
+        opcoes: [
+          { id: "ativo", nome: "Ativo" },
+          { id: "encerrado", nome: "Encerrado" },
+        ],
+      },
     ],
   },
   {
@@ -216,6 +234,26 @@ const TODOS_GRUPOS: GrupoDef[] = [
 
 /** Na intermediação o proprietário cuida da cobrança e do repasse: somem os campos da administração */
 const SO_ADMINISTRACAO = new Set(["Contrato de administração", "Taxas e repasse", "Códigos das contas"]);
+/** Imóvel ainda sem inquilino não tem quem aluga, garantia, prazo, multa nem DIMOB */
+const SO_COM_INQUILINO = new Set(["Inquilino", "Garantia e seguro", "Prazo e reajuste", "Multas", "DIMOB"]);
+const cabe = (grupo: string, v: Record<string, unknown>) => !(SO_ADMINISTRACAO.has(grupo) && v.modalidade === "intermediacao") && !(SO_COM_INQUILINO.has(grupo) && vago(v));
 export const GRUPOS: GrupoDef[] = TODOS_GRUPOS.map((g) =>
-  SO_ADMINISTRACAO.has(g.grupo) ? { ...g, campos: g.campos.map((c) => ({ ...c, se: (v: Record<string, unknown>) => v.modalidade !== "intermediacao" && (!c.se || c.se(v)) })) } : g,
+  SO_ADMINISTRACAO.has(g.grupo) || SO_COM_INQUILINO.has(g.grupo) ? { ...g, campos: g.campos.map((c) => ({ ...c, se: (v) => cabe(g.grupo, v) && (!c.se || c.se(v)) })) } : g,
 );
+
+const DESCRICAO_SEM_INQUILINO: Record<string, string> = {
+  Imóvel: "Qual imóvel e o que a Sarto faz nele. Ele fica na aba Administração até ser alugado.",
+  "Aluguel e encargos": "O aluguel que o proprietário pretende e o que o imóvel custa por mês.",
+};
+/**
+ * As seções como aparecem neste contrato. jaAlugado: o contrato salvo tem inquilino ou cobrança, então não volta
+ * para "ainda sem inquilino"; quem sai passa pela aba Saída, e o histórico dele fica.
+ */
+export const gruposDe = (grupos: GrupoDef[], k: Pick<Contrato, "modalidade">, jaAlugado = false): GrupoDef[] =>
+  grupos.map((g) => ({
+    ...g,
+    descricao: (semInquilino(k) && DESCRICAO_SEM_INQUILINO[g.grupo]) || g.descricao,
+    campos: jaAlugado
+      ? g.campos.map((c) => (c.k === "modalidade" ? { ...c, opcoes: (c.opcoes as { id: string; nome: string }[]).filter((o) => o.id !== "sem_inquilino") } : c))
+      : g.campos,
+  }));

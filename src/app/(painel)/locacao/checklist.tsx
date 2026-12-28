@@ -8,7 +8,7 @@ import { Anexar, Botao, Fita, type ItemAuto, Itens, Nota } from "@/componentes/u
 import { brHora, hoje } from "@/lib/datas";
 import { comDocsNoContrato, lugarNaSaida, lugarNoContrato, porLugar } from "@/lib/docsNoChecklist";
 import { type Dono, faltaEscolher, GRUPOS_DOC, resumoDocumentos, situacaoDocumentos } from "@/lib/documentos";
-import { CHECK_CONTRATO, CHECK_SAIDA, chavesTravadasNoContrato, intermediacao } from "@/lib/locacao";
+import { CHECK_CONTRATO, CHECK_SAIDA, chavesTravadasNoContrato, emLocacao, semInquilino } from "@/lib/locacao";
 import { useSarto } from "@/lib/store";
 import type { Anexo, Checklist, Contrato } from "@/lib/tipos";
 
@@ -54,11 +54,11 @@ const trocarAntigo =
 
 /**
  * O checklist do contrato e os documentos numa lista só: cada arquivo embaixo do item que ele prova, e
- * no fim só o que não é de nenhum. Na intermediação não há itens a cobrar: ficam os documentos.
+ * no fim só o que não é de nenhum. Na intermediação e no imóvel sem inquilino não há itens a cobrar: ficam os documentos.
  */
 export function ChecklistDoContrato({ k, onMuda, de: base, onEscolher }: Props & { /** abre a escolha dos documentos, que ocupa a tela */ onEscolher: () => void }) {
   const documentos = useSarto((s) => s.dados.documentos);
-  const adm = !intermediacao(k);
+  const adm = emLocacao(k);
   const de: DocsDe = { ...base, onAntigo: trocarAntigo(k, onMuda) };
   const porEscolher = faltaEscolher(k);
 
@@ -110,7 +110,7 @@ export function ChecklistDoContrato({ k, onMuda, de: base, onEscolher }: Props &
               {adm && lista(["documentos"], { documentos: <Avulso anexo={avulso("documentos")} nome="Documentação completa" onMuda={mudarAvulso("documentos")} /> })}
               {porEscolher ? (
                 <div className="space-y-2 rounded-[var(--radius-cartao)] bg-linho p-4 text-[13px]">
-                  <p>Escolha o que este contrato precisa. A lista aparece aqui, separada por pessoa.</p>
+                  <p>Escolha o que este {semInquilino(k) ? "imóvel" : "contrato"} precisa. A lista aparece aqui, separada por pessoa.</p>
                   <Botao pequeno tom="cheio" onClick={onEscolher}>
                     Escolher documentos
                   </Botao>
@@ -122,7 +122,7 @@ export function ChecklistDoContrato({ k, onMuda, de: base, onEscolher }: Props &
                   <ReceberArquivos partes={de.partes} docs={docs} />
                 </>
               )}
-              {k.status !== "ativo" && <Nota>Os documentos da saída ficam na aba Saída.</Nota>}
+              {k.status !== "ativo" && !semInquilino(k) && <Nota>Os documentos da saída ficam na aba Saída.</Nota>}
             </div>
           </SecaoComTitulo>
           {grupos.map((x) => (

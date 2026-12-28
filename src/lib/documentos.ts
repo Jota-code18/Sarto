@@ -3,7 +3,7 @@ import { semAcento, soDigitos } from "./formato";
 import { contasAtivas } from "./contasPagamento";
 import { procuradorDe } from "./contatos";
 import { coproprietariosDe, ocupantesDe } from "./donos";
-import { temMoveis, tipoGarantia } from "./locacao";
+import { semInquilino, temMoveis, tipoGarantia } from "./locacao";
 import { ehPJ as pj, outrosFiadoresDe, outrosInquilinosDe } from "./partes";
 import { chavePessoa } from "./pessoas";
 import type {
@@ -88,7 +88,7 @@ export interface Partes {
   /** valor do condomínio: com ele, a guia entra na lista */
   condominio?: number;
   adm?: { anterior?: string };
-  /** intermediação: sem contrato de administração, procuração nem Pix do repasse */
+  /** intermediação: sem contrato de administração, procuração nem Pix do repasse. Sem inquilino: só o imóvel e os donos */
   modalidade?: Contrato["modalidade"];
   renovacoes?: unknown[];
   status?: Contrato["status"];
@@ -148,30 +148,30 @@ const doOutro = (dono: "outro_inquilino" | "outro_fiador", x: OutraParte): ItemD
     .filter((i) => !i.dado)
     .map((i) => ({ ...i, id: `${dono}:${x.id}:${i.tipo}`, nome: nomeDoOutro(i.nome, x.nome), dono, pessoa: { nome: x.nome, doc: x.doc } }));
 
-/** Coproprietário assina, então entrega o mesmo que o proprietário; do ocupante basta a identidade, e ela não trava nada */
-function dosOutros(p: Partes): ItemDoc[] {
-  const doc = (dono: Dono, x: { id: string; nome: string; doc: string }, tipo: string, nome: string, opcional = false): ItemDoc => ({
-    id: `${dono}:${x.id}:${tipo}`,
-    tipo,
-    nome: `${nome} de ${x.nome.trim()}`,
-    dono,
-    pessoa: { nome: x.nome, doc: x.doc },
-    ...(opcional ? { opcional } : {}),
-  });
-  return [
-    ...coproprietariosDe(p).flatMap((c) =>
-      pj(c)
-        ? [doc("coproprietario", c, "contrato_social", "Contrato social"), doc("coproprietario", c, "identidade", "Documento com foto do representante")]
-        : [
-            doc("coproprietario", c, "identidade", "Documento com foto"),
-            doc("coproprietario", c, "residencia", "Comprovante de residência"),
-            doc("coproprietario", c, "estado_civil", "Certidão de estado civil", true),
-          ],
-    ),
-    ...outrosInquilinosDe(p).flatMap((x) => doOutro("outro_inquilino", x)),
-    ...ocupantesDe(p).map((o) => doc("ocupante", o, "identidade", "Documento com foto", true)),
-  ];
-}
+const doDaPessoa = (dono: Dono, x: { id: string; nome: string; doc: string }, tipo: string, nome: string, opcional = false): ItemDoc => ({
+  id: `${dono}:${x.id}:${tipo}`,
+  tipo,
+  nome: `${nome} de ${x.nome.trim()}`,
+  dono,
+  pessoa: { nome: x.nome, doc: x.doc },
+  ...(opcional ? { opcional } : {}),
+});
+/** Coproprietário assina, então entrega o mesmo que o proprietário */
+const dosCoproprietarios = (p: Partes): ItemDoc[] =>
+  coproprietariosDe(p).flatMap((c) =>
+    pj(c)
+      ? [doDaPessoa("coproprietario", c, "contrato_social", "Contrato social"), doDaPessoa("coproprietario", c, "identidade", "Documento com foto do representante")]
+      : [
+          doDaPessoa("coproprietario", c, "identidade", "Documento com foto"),
+          doDaPessoa("coproprietario", c, "residencia", "Comprovante de residência"),
+          doDaPessoa("coproprietario", c, "estado_civil", "Certidão de estado civil", true),
+        ],
+  );
+/** Quem aluga junto entrega o mesmo que o principal; do ocupante basta a identidade, e ela não trava nada */
+const dosOutros = (p: Partes): ItemDoc[] => [
+  ...outrosInquilinosDe(p).flatMap((x) => doOutro("outro_inquilino", x)),
+  ...ocupantesDe(p).map((o) => doDaPessoa("ocupante", o, "identidade", "Documento com foto", true)),
+];
 
 const DA_GARANTIA: Partial<Record<TipoGarantia, [string, string]>> = {
   seguro_fianca: ["apolice_fianca", "Apólice ou certificado do seguro fiança"],
@@ -191,16 +191,8 @@ export const pedeGuiaDeCondominio = (p: Pick<Partes, "condominio" | "docsSelecao
 /** A lista do que o contrato (ou o card do funil) precisa ter */
 export function documentosExigidos(p: Partes): ItemDoc[] {
   const it = (dono: Dono, tipo: string, nome: string, extra: Partial<ItemDoc> = {}): ItemDoc => ({ id: `${dono}:${tipo}`, tipo, nome, dono, ...extra });
-  const g = p.garantiaTipo ?? tipoGarantia({ garantia: p.garantia ?? "" });
-  const garantia: ItemDoc[] =
-    g === "fiador"
-      ? [...daPessoa("fiador", p.fiador), ...outrosFiadoresDe(p).flatMap((x) => doOutro("outro_fiador", x))]
-      : g === "sem"
-        ? []
-        : [it("fiador", ...(DA_GARANTIA[g ?? "outra"] ?? ["garantia", "Documento da garantia"]))];
-  const lista: ItemDoc[] = [
-    ...daPessoa("proprietario", p.proprietario, p.modalidade === "intermediacao"),
-    ...dosOutros(p),
+  const extras = (p.docsSelecao?.extras ?? []).map((x) => it(x.dono, `extra:${x.id}`, x.nome));
+  const doImovel: ItemDoc[] = [
     it("imovel", "matricula", "Matrícula atualizada"),
     it("imovel", "iptu", "IPTU"),
     it("imovel", "endereco_imovel", "Comprovante de endereço do imóvel"),
@@ -216,6 +208,22 @@ export function documentosExigidos(p: Partes): ItemDoc[] {
           it("imovel", "procuracao", "Procuração do proprietário"),
           ...(p.adm?.anterior?.trim() ? [it("imovel", "aditivo_adm", "Aditivo do contrato de administração (veio de outra administradora)")] : []),
         ]),
+  ];
+  // ainda sem inquilino: só o imóvel e quem é dono dele
+  if (semInquilino(p)) return [...daPessoa("proprietario", p.proprietario), ...dosCoproprietarios(p), ...doImovel, ...extras];
+
+  const g = p.garantiaTipo ?? tipoGarantia({ garantia: p.garantia ?? "" });
+  const garantia: ItemDoc[] =
+    g === "fiador"
+      ? [...daPessoa("fiador", p.fiador), ...outrosFiadoresDe(p).flatMap((x) => doOutro("outro_fiador", x))]
+      : g === "sem"
+        ? []
+        : [it("fiador", ...(DA_GARANTIA[g ?? "outra"] ?? ["garantia", "Documento da garantia"]))];
+  const lista: ItemDoc[] = [
+    ...daPessoa("proprietario", p.proprietario, p.modalidade === "intermediacao"),
+    ...dosCoproprietarios(p),
+    ...dosOutros(p),
+    ...doImovel,
     ...daPessoa("inquilino", p.inquilino),
     ...garantia,
     it("contrato", "contrato_locacao", "Contrato de locação assinado"),
@@ -224,7 +232,7 @@ export function documentosExigidos(p: Partes): ItemDoc[] {
     it("contrato", "seguro_incendio", "Apólice do seguro incêndio"),
     it("contrato", "resumo_negociacao", "Resumo da negociação", { opcional: true, daSarto: true }),
     ...(p.renovacoes?.length ? [it("contrato", "renovacao", "Termo de renovação assinado")] : []),
-    ...(p.docsSelecao?.extras ?? []).map((x) => it(x.dono, `extra:${x.id}`, x.nome)),
+    ...extras,
   ];
   if (p.status === "encerrando" || p.status === "encerrado")
     lista.push(

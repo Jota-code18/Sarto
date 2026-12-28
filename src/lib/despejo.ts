@@ -2,7 +2,7 @@ import { type Dia, diasEntre, hoje, maisDias, maisMeses } from "./datas";
 import { emAtraso, nomeConta } from "./encargos";
 import { emAberto } from "./fatura";
 import { arred, semAcento, soDigitos } from "./formato";
-import { acrescimos, intermediacao, tipoGarantia, totalCobranca } from "./locacao";
+import { acrescimos, emLocacao, tipoGarantia, totalCobranca } from "./locacao";
 import type { Cobranca, ContaInquilino, Contrato, Dados, DesfechoDespejo, Despejo, EnvioNotificacao, Feito, MeioNotificacao, MotivoDespejo, Regras } from "./tipos";
 
 /**
@@ -318,7 +318,7 @@ export function paraNotificar(d: Pick<Dados, "contratos" | "cobrancas" | "despej
   // depois de notificado, o caso segue pelos prazos dele; quem já saiu do imóvel não recebe notificação de novo
   const segue = new Set([...casos.filter((x) => etapaDe(x) !== "aberto"), ...(d.despejos ?? []).filter((x) => x.fim?.como === "desocupou")].map((x) => x.contratoId));
   return d.contratos
-    .filter((k) => k.status !== "encerrado" && !intermediacao(k) && !segue.has(k.id))
+    .filter((k) => k.status !== "encerrado" && emLocacao(k) && !segue.has(k.id))
     .flatMap((k): ParaNotificar[] => {
       const { linhas, total } = debitoDoContrato(k, d.cobrancas, [], false, ref);
       const dias = linhas.length ? diasEntre(linhas[0].vencimento, ref) : 0;

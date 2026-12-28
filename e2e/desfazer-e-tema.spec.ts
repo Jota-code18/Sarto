@@ -1,27 +1,9 @@
 import { expect, type Page, test } from "@playwright/test";
-import { comExemplos } from "./apoio";
+import { comExemplos, dadosGuardados } from "./apoio";
 
 const coluna = (page: Page, nome: string) => page.getByRole("region", { name: nome, exact: true });
-/** o card como ficou guardado neste navegador: a cópia mora no IndexedDB (copiaLocal.ts); o localStorage é só o de antes da mudança */
-const guardado = (page: Page) =>
-  page.evaluate(async () => {
-    type Estado = { state?: { dados?: { contratacoes?: { id: string; coluna: string; entrouEm: string }[] } } };
-    const doIdb = await new Promise<Estado | undefined>((ok) => {
-      const pedido = indexedDB.open("sarto-copia");
-      // chegou antes do painel: não cria o banco vazio, senão o painel não grava e avisa "Sem espaço" no lugar do Desfazer
-      pedido.onupgradeneeded = () => pedido.transaction?.abort();
-      pedido.onerror = () => ok(undefined);
-      pedido.onsuccess = () => {
-        const db = pedido.result;
-        if (!db.objectStoreNames.contains("copia")) return ok(undefined);
-        const ler = db.transaction("copia").objectStore("copia").get("sarto-painel");
-        ler.onerror = () => ok(undefined);
-        ler.onsuccess = () => ok((ler.result as { valor?: Estado } | undefined)?.valor);
-      };
-    });
-    const e = doIdb ?? (JSON.parse(localStorage.getItem("sarto-painel") ?? "{}") as Estado);
-    return e.state?.dados?.contratacoes?.find((c) => c.id === "ctl_0");
-  });
+/** o card como ficou guardado neste navegador */
+const guardado = async (page: Page) => (await dadosGuardados(page))?.contratacoes?.find((c) => c.id === "ctl_0");
 
 test.describe("desfazer a mudança de coluna", () => {
   test("o aviso traz Desfazer e o card volta como estava, com a data de entrada na coluna", async ({ page }) => {

@@ -1,6 +1,7 @@
 "use client";
 import { type ReactNode, useId } from "react";
 import { Botao, Fita, ListaInfo, Nota, Selo } from "@/componentes/ui";
+import { prazoDaAdministracao } from "@/lib/administracao";
 import { aluguelVigente, proximaFaixa } from "@/lib/condicoes";
 import { textoPagamento } from "@/lib/contasPagamento";
 import { procuradorDe, telsDe } from "@/lib/contatos";
@@ -10,15 +11,14 @@ import { valorDaFatura } from "@/lib/fatura";
 import { brl, mascaraDoc, mascaraTel, num } from "@/lib/formato";
 import {
   type Alerta,
-  admIndeterminada,
   CHECK_CONTRATO,
   type Cor,
   caucaoADevolver,
-  fimAdministracao,
   intermediacao,
   NOMES_FINALIDADE,
   NOMES_GARANTIA,
   proximoReajuste,
+  semInquilino,
   situacao,
   taxaAdm,
   tipoGarantia,
@@ -106,18 +106,23 @@ export function VisaoDoContrato({
   k,
   check,
   alertas,
+  docs,
   onAba,
+  onAlugar,
   children,
 }: {
   k: Contrato;
   /** o checklist já com o que os documentos marcam */
   check: Checklist;
   alertas?: Alerta[];
+  /** quantos documentos da lista já estão no painel */
+  docs?: { ok: number; total: number };
   onAba: (a: AbaDoAviso) => void;
+  /** no imóvel ainda sem inquilino: abre o cadastro da locação neste mesmo registro */
+  onAlugar?: () => void;
   children?: ReactNode;
 }) {
   const { dados, regras } = useSarto();
-  const adm = !intermediacao(k);
   const hojeVale = aluguelVigente(k, hoje());
   const taxa = taxaAdm({ ...k, aluguel: hojeVale }, regras);
   const pendentes = CHECK_CONTRATO.filter((i) => !check[i.id]);
@@ -131,7 +136,7 @@ export function VisaoDoContrato({
     </Botao>
   );
 
-  if (!adm)
+  if (intermediacao(k))
     return (
       <div className="@container space-y-4">
         <Nota>
@@ -161,28 +166,93 @@ export function VisaoDoContrato({
       </div>
     );
 
+  const pontos = alertas && alertas.length > 0 && (
+    <Bloco titulo={alertas.length === 1 ? "1 ponto pede atenção" : `${alertas.length} pontos pedem atenção`}>
+      <ul className="divide-y divide-linha/70">
+        {alertas.map((a) => {
+          const onde = ONDE[a.tipo];
+          return (
+            <li key={a.texto} className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 py-1.5">
+              <Selo tom={COR[a.cor]}>{a.cor === "vermelho" ? "Resolver" : "Atenção"}</Selo>
+              <span className="min-w-40 flex-1">{a.texto}</span>
+              {onde && (
+                <Botao pequeno tom="texto" onClick={() => onAba(onde[0])}>
+                  {onde[1]}
+                </Botao>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </Bloco>
+  );
+  const repasse: Linha[] = [
+    ["Repasse", k.repasseModo === "dias_uteis" ? `${k.repasseDiasUteis || regras.repasseDiasUteis} dias úteis após o pagamento` : `dia ${k.diaRepasse}`],
+    ["Dados para pagamento", textoPagamento(k.proprietario) || "a preencher em Dados"],
+  ];
+
+  if (semInquilino(k))
+    return (
+      <div className="@container space-y-4">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-[var(--radius-cartao)] bg-linho p-4">
+          <p className="min-w-60 flex-1 text-[14px]">
+            {k.status === "encerrado"
+              ? "Administração encerrada. O cadastro e os documentos continuam aqui."
+              : "A Sarto administra e ainda não há inquilino. Cobrança, repasse, reajuste e DIMOB começam quando o imóvel passar para Locação, com tudo o que já está aqui."}
+          </p>
+          {onAlugar && k.status !== "encerrado" && (
+            <Botao tom="cheio" onClick={onAlugar}>
+              Alugou: passar para Locação
+            </Botao>
+          )}
+        </div>
+        {pontos}
+        <div className="grid gap-4 @2xl:grid-cols-2">
+          <Bloco titulo="Aluguel e repasse" acao={editar}>
+            <ListaInfo
+              itens={[
+                ["Aluguel pretendido", k.aluguel ? brl(k.aluguel) : "a combinar"],
+                ["Condomínio e IPTU", k.condominio || k.iptuMensal ? `${brl(k.condominio)} e ${brl(k.iptuMensal)} por mês` : "a preencher em Dados"],
+                ["Taxa da Sarto", `${num(taxa)}%${k.aluguel ? ` = ${brl((hojeVale * taxa) / 100)}` : ""}`],
+                ...repasse,
+              ]}
+            />
+          </Bloco>
+          <Bloco titulo="Contrato de administração">
+            <ListaInfo
+              itens={[
+                ["Assinado em", k.adm?.inicio ? br(k.adm.inicio) : "a preencher em Dados"],
+                ["Prazo", prazoDaAdministracao(k, regras) || "sem data: preencha em Dados"],
+                ...(k.adm?.anterior ? ([["Veio de", k.adm.anterior]] as Linha[]) : []),
+              ]}
+            />
+          </Bloco>
+          <Bloco titulo="Dono do imóvel">
+            <ListaInfo itens={proprietario(k)} />
+          </Bloco>
+          <Bloco titulo="Imóvel">
+            <ListaInfo itens={[...imovel(k), ...(k.regrasDono ? ([["Regras do proprietário", k.regrasDono]] as Linha[]) : [])]} />
+          </Bloco>
+          {docs && (
+            <Bloco
+              titulo="Documentos"
+              acao={
+                <Botao pequeno tom="texto" onClick={() => onAba("documentos")}>
+                  Abrir
+                </Botao>
+              }
+            >
+              <Fita parte={docs.ok} total={docs.total} rotulo="Documentos" />
+            </Bloco>
+          )}
+        </div>
+        {children}
+      </div>
+    );
+
   return (
     <div className="@container space-y-4">
-      {alertas && alertas.length > 0 && (
-        <Bloco titulo={alertas.length === 1 ? "1 ponto pede atenção" : `${alertas.length} pontos pedem atenção`}>
-          <ul className="divide-y divide-linha/70">
-            {alertas.map((a) => {
-              const onde = ONDE[a.tipo];
-              return (
-                <li key={a.texto} className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 py-1.5">
-                  <Selo tom={COR[a.cor]}>{a.cor === "vermelho" ? "Resolver" : "Atenção"}</Selo>
-                  <span className="min-w-40 flex-1">{a.texto}</span>
-                  {onde && (
-                    <Botao pequeno tom="texto" onClick={() => onAba(onde[0])}>
-                      {onde[1]}
-                    </Botao>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        </Bloco>
-      )}
+      {pontos}
       {alertas?.length === 0 && <Nota tom="ok">Contrato em dia.</Nota>}
       <div className="grid gap-4 @2xl:grid-cols-2">
         <Bloco titulo="Aluguel e repasse" acao={editar}>
@@ -191,8 +261,7 @@ export function VisaoDoContrato({
               ["Aluguel", textoAluguel(k)],
               ["Vencimento", `dia ${k.diaVencimento}, ${k.pagamento === "antecipado" ? "antecipado" : "vencido"}`],
               ["Taxa da Sarto", `${num(taxa)}% = ${brl((hojeVale * taxa) / 100)}`],
-              ["Repasse", k.repasseModo === "dias_uteis" ? `${k.repasseDiasUteis || regras.repasseDiasUteis} dias úteis após o pagamento` : `dia ${k.diaRepasse}`],
-              ["Dados para pagamento", textoPagamento(k.proprietario) || "a preencher em Dados"],
+              ...repasse,
             ]}
           />
         </Bloco>
@@ -202,14 +271,7 @@ export function VisaoDoContrato({
               ["Vigência", `${br(k.inicio)} a ${br(k.fim)}`],
               ["Próximo reajuste", `${br(proximoReajuste(k))}, pelo ${k.indice}`],
               ["Seguro", k.seguroVence ? `vence em ${br(k.seguroVence)}` : "sem data: preencha em Dados"],
-              [
-                "Administração",
-                admIndeterminada(k)
-                  ? `prazo indeterminado${k.adm?.inicio ? `, desde ${br(k.adm.inicio)}` : ""}`
-                  : fimAdministracao(k, regras)
-                    ? `${k.adm?.renovaAuto === false ? "vence" : "renova"} em ${br(fimAdministracao(k, regras))}`
-                    : "sem data: preencha em Dados",
-              ],
+              ["Administração", prazoDaAdministracao(k, regras) || "sem data: preencha em Dados"],
             ]}
           />
         </Bloco>

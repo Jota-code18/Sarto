@@ -3,6 +3,7 @@ import { certidoesPadrao, montarDossie, parteDoNegocio } from "./certidoes";
 import { type Dia, hoje } from "./datas";
 import type { Partes } from "./documentos";
 import { semAcento, soDigitos } from "./formato";
+import { semInquilino } from "./locacao";
 import { fiadoresDe, outrosInquilinosDe } from "./partes";
 import type { Arquivo, Certidao, Documento, Dossie, Parte } from "./tipos";
 
@@ -32,10 +33,10 @@ export function quemTemCertidao(p: Partes): QuemTemCertidao[] {
   return quem.map((q) => (quem.filter((o) => o.papel === q.papel).length > 1 ? { ...q, varios: true } : q));
 }
 
-/** Com quem o dossiê novo começa: todos os inquilinos e fiadores. Os outros a equipe inclui se precisar */
+/** Com quem o dossiê novo começa: todos os inquilinos e fiadores ou, sem inquilino, os donos do imóvel. Os outros a equipe inclui se precisar */
 export const partesDoDossie = (p: Partes, id: () => string): Parte[] =>
   quemTemCertidao(p)
-    .filter((q) => q.papel === "Inquilino" || q.papel === "Fiador")
+    .filter((q) => (semInquilino(p) ? ["Proprietário", "Coproprietário"] : ["Inquilino", "Fiador"]).includes(q.papel))
     .map((q) => parteDoNegocio(q.papel, q, id()));
 
 /** Têm "certidão" no nome, mas são documento da pessoa ou do imóvel: ficam em Documentos */

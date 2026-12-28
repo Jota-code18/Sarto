@@ -18,6 +18,7 @@ import { Kanban, SeletorColuna, useColunas } from "@/componentes/quadro";
 import { useBusca } from "@/componentes/busca";
 import { Abas, autoCertidoes, Botao, Busca, Cabecalho, Confirmar, Copiar, Gaveta, type ItemAuto, Nota, Selo, Vazio } from "@/componentes/ui";
 import { useParam } from "@/componentes/uso";
+import { assumirAdministracao, imovelEmAdministracao, juntarDossies } from "@/lib/administracao";
 import { aluguelNoFim, aluguelVigente, type Condicoes, condicoesDe } from "@/lib/condicoes";
 import { certidoesPorEscolher, montarDossie } from "@/lib/certidoes";
 import {
@@ -43,7 +44,7 @@ import { agora, br, brHora, hoje, maisMeses } from "@/lib/datas";
 import { dossieDe, partesDoDossie } from "@/lib/dossieLocacao";
 import { fiadoresDe, outrosFiadoresDe } from "@/lib/partes";
 import { faltaEscolher, levarParaContrato } from "@/lib/documentos";
-import { mobiliaDe, renovar } from "@/lib/locacao";
+import { mobiliaDe, renovar, semInquilino } from "@/lib/locacao";
 import { lerCard, nomeComDono, partesDoCard } from "@/lib/cardDaLocacao";
 import { PELOS_DADOS } from "@/lib/docsNoChecklist";
 import { textoDaFalta } from "@/lib/falta";
@@ -283,10 +284,15 @@ export default function FunilContrato() {
       avisar(encerraContrato(op) ? "Contrato em saída. O checklist de saída e a multa rescisória estão na aba Saída." : `${NOMES_OPERACAO[op]} aplicado ao contrato.`);
       return setEd(null);
     }
-    const id = novoId();
     const fx = ed.ficha ?? {};
     const inicio = fx.inicio || hoje();
-    salvar("contratos", {
+    // o imóvel que a Sarto já administrava sem inquilino: a locação assume o registro dele, sem duplicar
+    const vago =
+      op === "intermediacao"
+        ? undefined
+        : imovelEmAdministracao(dados.contratos, { imovel: ed.imovel, codigo: ed.codigo ?? "", matricula: fx.matricula, proprietario: ed.proprietario });
+    const id = vago?.id ?? novoId();
+    const novo: Contrato = {
       id,
       codigo: ed.codigo || `L${String(dados.contratos.length + 1).padStart(3, "0")}`,
       imovel: ed.imovel,
@@ -345,16 +351,23 @@ export default function FunilContrato() {
       checklist: checklistDoContrato(ed, quem, check),
       saida: {},
       obs: [ed.obs, fx.clausulas && `Cláusulas especiais: ${fx.clausulas}`, ed.drive && `Documentação: ${ed.drive}`].filter(Boolean).join("\n"),
-    });
+    };
+    salvar("contratos", vago ? assumirAdministracao(vago, novo) : novo);
     varios("documentos", levarParaContrato(dados.documentos, ed.id, id));
     // o dossiê de certidões vai junto: passa a ficar na aba Dossiê do contrato
-    if (doss) salvar("dossies", { ...doss, origemId: id });
+    const doImovel = vago && dossieDe(dados.dossies, vago.id);
+    if (doss) {
+      salvar("dossies", { ...(doImovel ? juntarDossies(doss, doImovel) : doss), origemId: id });
+      if (doImovel) remover("dossies", doImovel.id);
+    }
     remover("contratacoes", ed.id);
     registrar("Locação", `ativou ${op === "intermediacao" ? "a intermediação" : "o contrato"} de ${ed.imovel}`);
     avisar(
       op === "intermediacao"
         ? "Intermediação ativa em Contratos, na aba Intermediações, com os documentos do card."
-        : "Contrato ativo em Contratos, com os documentos do card. O que faltou de vistoria, garantia e chaves está no checklist dele.",
+        : vago
+          ? "Contrato ativo. O imóvel saiu de Administração e está em Locação, com o que já tinha. A conta e o Pix do repasse são os que estavam nele: confira em Dados do contrato."
+          : "Contrato ativo em Contratos, na aba Locação, com os documentos do card. O que faltou de vistoria, garantia e chaves está no checklist dele.",
     );
     setEd(null);
   };
@@ -640,7 +653,7 @@ export default function FunilContrato() {
                         >
                           <option value="">Escolha</option>
                           {dados.contratos
-                            .filter((k) => k.status !== "encerrado")
+                            .filter((k) => k.status !== "encerrado" && !semInquilino(k))
                             .map((k) => (
                               <option key={k.id} value={k.id}>
                                 {k.codigo}, {k.imovel}, {k.inquilino.nome}

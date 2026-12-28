@@ -633,7 +633,7 @@ export default function Minutas() {
               <optgroup label="Locação">
                 {dados.contratos.map((v) => (
                   <option key={v.id} value={v.id}>
-                    {v.imovel}, {v.inquilino.nome}
+                    {[v.imovel, v.inquilino.nome].filter(Boolean).join(", ")}
                   </option>
                 ))}
               </optgroup>

@@ -8,6 +8,7 @@ import { entraNaDimob, linhasDimob, planilhaDimob } from "@/lib/dimob";
 import { arred, baixarArquivo, brl, csv, mascaraDoc, semAcento } from "@/lib/formato";
 import { useSarto } from "@/lib/store";
 import { bate } from "@/lib/busca";
+import { semInquilino } from "@/lib/locacao";
 
 export default function Obrigacoes() {
   const { dados } = useSarto();
@@ -15,7 +16,7 @@ export default function Obrigacoes() {
   const [ano, setAno] = useState(anos[0]);
 
   const linhas = useMemo(() => linhasDimob(dados.contratos, dados.cobrancas, dados.repasses, ano), [dados, ano]);
-  const fora = dados.contratos.filter((k) => k.status !== "encerrado" && !entraNaDimob(k));
+  const fora = dados.contratos.filter((k) => k.status !== "encerrado" && !semInquilino(k) && !entraNaDimob(k));
   const donos = useMemo(() => {
     const m = new Map<string, { nome: string; doc: string; bruto: number; taxa: number; imposto: number; n: number }>();
     for (const l of linhas) {

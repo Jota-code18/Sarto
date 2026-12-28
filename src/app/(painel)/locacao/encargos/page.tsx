@@ -7,7 +7,20 @@ import { type AlvoConta, CelulaConta, GavetaConta, PedirComprovantes, SITUACAO }
 import { Abas, Botao, Busca, Cabecalho, Colunas, Copiar, Escolha, Numero, Numeros, Selo, Tabela, Vazio } from "@/componentes/ui";
 import { bate, daPessoa } from "@/lib/busca";
 import { br, brComp, brCompLongo, competencia, diasEntre, hoje, maisComp, prazo } from "@/lib/datas";
-import { aPedir, avisoDaGarantia, CONTAS, type Encargo, emAtraso, encargosDoMes, historicoDeAtraso, idNoFinanceiro, linhasParaPagar, nomeConta } from "@/lib/encargos";
+import {
+  aPedir,
+  avisoDaGarantia,
+  CONTAS,
+  type Encargo,
+  emAtraso,
+  encargosDoMes,
+  historicoDeAtraso,
+  idNoFinanceiro,
+  linhasParaPagar,
+  NOME_DE_QUEM_PAGA,
+  nomeConta,
+  quemManda,
+} from "@/lib/encargos";
 import { baixarArquivo, brl, csv } from "@/lib/formato";
 import { intermediacao, NOMES_GARANTIA, tipoGarantia } from "@/lib/locacao";
 import { acao, useSarto } from "@/lib/store";
@@ -27,7 +40,7 @@ export default function Encargos() {
 
   const vivos = useMemo(() => dados.contratos.filter((k) => !intermediacao(k) && k.status !== "encerrado"), [dados.contratos]);
   const doMes = useMemo(
-    () => vivos.filter((k) => competencia(k.inicio) <= comp).map((k) => ({ k, es: encargosDoMes(k, comp, dados.contasInquilino, h) })),
+    () => vivos.filter((k) => competencia(k.inicio || k.adm?.inicio || "") <= comp).map((k) => ({ k, es: encargosDoMes(k, comp, dados.contasInquilino, h) })),
     [vivos, comp, dados.contasInquilino, h],
   );
   const atrasadas = useMemo(() => emAtraso(vivos, dados.contasInquilino, h), [vivos, dados.contasInquilino, h]);
@@ -130,7 +143,7 @@ export default function Encargos() {
                     <Link href={`/locacao?c=${k.id}`} className="font-medium underline-offset-4 hover:underline">
                       {k.imovel}
                     </Link>
-                    <span className="block text-[13px] text-cinza">{k.inquilino.nome}</span>
+                    <span className="block text-[13px] text-cinza">{k.inquilino.nome || "sem inquilino"}</span>
                   </td>
                   {es.map((e) => (
                     <td key={e.tipo}>
@@ -171,18 +184,18 @@ export default function Encargos() {
                     <td>
                       <span className="font-medium">{nomeConta(e.tipo)}</span>
                       <span className="block text-[13px] text-cinza">
-                        {e.k.imovel}, {e.k.inquilino.nome}
+                        {e.k.imovel}, {quemManda(e.k, e.comp).nome}
                       </span>
                     </td>
                     <td>{brComp(e.comp)}</td>
                     <td>{e.det.vencimento ? <span className="text-erro">{`${br(e.det.vencimento)}, ${prazo(e.det.vencimento, h)}`}</span> : "—"}</td>
                     <td className="n">{e.det.valor ? brl(e.det.valor) : "—"}</td>
                     <td className="text-[13px]">
-                      <span className={g?.acionar ? "font-medium text-erro" : "text-cinza"}>{g ? g.texto : "Quem paga é a Sarto"}</span>
+                      <span className={g?.acionar ? "font-medium text-erro" : "text-cinza"}>{g ? g.texto : `Quem paga é ${NOME_DE_QUEM_PAGA[e.quem]}`}</span>
                     </td>
                     <td>
                       <span className="flex justify-end gap-1.5">
-                        {e.quem === "inquilino" && <PedirComprovantes es={[e]} nome="Cobrar" />}
+                        {e.quem !== "sarto" && <PedirComprovantes es={[e]} nome="Cobrar" />}
                         <Botao pequeno onClick={() => abrir(e)} aria-label={`Abrir ${nomeConta(e.tipo)} de ${brComp(e.comp)}, ${e.k.imovel}`}>
                           Abrir
                         </Botao>

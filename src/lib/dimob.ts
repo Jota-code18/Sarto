@@ -1,6 +1,7 @@
 import { coproprietariosDe, type Dono, dividir } from "./donos";
 import { arred, docValido, soDigitos } from "./formato";
 import { donosFiscais, podeReter } from "./irrf";
+import { intermediacao, semInquilino } from "./locacao";
 import type { Cobranca, Contrato, Repasse } from "./tipos";
 
 /**
@@ -10,7 +11,7 @@ import type { Cobranca, Contrato, Repasse } from "./tipos";
  * Como no JetImob, cada contrato diz se entra no relatório; sem dizer, entra quem a Sarto administra.
  * Imóvel de mais de um dono vai uma linha para cada, com a parte dele.
  */
-export const entraNaDimob = (k: Pick<Contrato, "dimob" | "modalidade">) => k.dimob ?? k.modalidade !== "intermediacao";
+export const entraNaDimob = (k: Pick<Contrato, "dimob" | "modalidade">) => !semInquilino(k) && (k.dimob ?? !intermediacao(k));
 
 const MESES_DIMOB = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
 

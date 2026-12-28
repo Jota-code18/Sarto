@@ -4,7 +4,7 @@ import { emDespejo } from "./despejo";
 import { donosDe, partesDoRepasse, PRINCIPAL } from "./donos";
 import { linhasDoExtrato } from "./fatura";
 import { brl, idFixo } from "./formato";
-import { acrescimos, intermediacao, situacao, totalCobranca } from "./locacao";
+import { acrescimos, emLocacao, situacao, totalCobranca } from "./locacao";
 import type { Boleto, Cobranca, Contrato, Despejo, EmailEnviado, Regras, Repasse, SituacaoEmail } from "./tipos";
 
 /** E-mails automáticos do aluguel: quando saem, para quem e o texto. Quem envia é src/lib/correio.ts, no servidor. */
@@ -48,7 +48,7 @@ export function avisosDoDia(
   const mandados = new Set(emails.map((e) => e.id));
   return cobrancas.flatMap((cobranca) => {
     const contrato = contratos.find((k) => k.id === cobranca.contratoId);
-    if (!contrato || contrato.status === "encerrado" || intermediacao(contrato) || cobranca.pagoEm || totalCobranca(cobranca) <= 0 || emDespejo(contrato.id, despejos)) return [];
+    if (!contrato || contrato.status === "encerrado" || !emLocacao(contrato) || cobranca.pagoEm || totalCobranca(cobranca) <= 0 || emDespejo(contrato.id, despejos)) return [];
     const passo = diasEntre(ref, cobranca.vencimento);
     if (!reguaDe(contrato, r).includes(passo) || mandados.has(idDoAviso(cobranca.id, passo)) || !emailsDe(contrato.inquilino).length) return [];
     return [{ contrato, cobranca, passo }];
@@ -57,7 +57,7 @@ export function avisosDoDia(
 
 /** Contratos com régua ligada e sem e-mail do inquilino: o aviso não tem para onde ir */
 export const semEmail = (contratos: Contrato[], r: Pick<Regras, "emailPassos">) =>
-  contratos.filter((k) => k.status !== "encerrado" && !intermediacao(k) && reguaDe(k, r).length > 0 && !emailsDe(k.inquilino).length);
+  contratos.filter((k) => k.status !== "encerrado" && emLocacao(k) && reguaDe(k, r).length > 0 && !emailsDe(k.inquilino).length);
 
 // ---- texto ----
 
