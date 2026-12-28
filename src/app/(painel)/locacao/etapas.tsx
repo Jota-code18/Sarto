@@ -1,6 +1,6 @@
 "use client";
 import { ArrowLeft, ArrowRight, Check } from "lucide-react";
-import { type ReactNode, useEffect, useRef } from "react";
+import { type ReactNode, type RefObject, useEffect, useRef } from "react";
 import { BuscarCep } from "@/componentes/cep";
 import { AluguelEscalonado } from "@/componentes/condicoes";
 import { ContasPagamento } from "@/componentes/contasPagamento";
@@ -9,7 +9,7 @@ import { ReguaDoContrato } from "@/componentes/emails";
 import { Formulario, type GrupoDef, obrigatoriosVazios } from "@/componentes/formulario";
 import { type LigacaoEmail, useLigacao } from "@/componentes/ligacoes";
 import { Coproprietarios, OutrosFiadores, QuemMaisAluga } from "@/componentes/partesDoContrato";
-import { Botao, cx, Fita, ListaInfo, Nota } from "@/componentes/ui";
+import { Botao, cx, ListaInfo, Nota } from "@/componentes/ui";
 import { faltaNasFaixas } from "@/lib/condicoes";
 import { comContas, contasDe, faltaNasContas } from "@/lib/contasPagamento";
 import { procuradorDe } from "@/lib/contatos";
@@ -44,7 +44,10 @@ interface Etapa {
   id: string;
   nome: string;
   grupos: GrupoDef[];
+  /** sem isto o contrato não é salvo */
   falta?: (k: Contrato) => string[];
+  /** ainda por fazer nesta etapa, sem segurar o contrato */
+  aberto?: (k: Contrato) => boolean;
 }
 const ETAPAS: Etapa[] = [
   {
@@ -90,7 +93,7 @@ const ETAPAS: Etapa[] = [
     falta: (k) => [...faltaNosDonos(k.coproprietarios), ...(intermediacao(k) ? [] : faltaNasContas(k))],
   },
   // depois das partes e da garantia: são elas que dizem o que a lista sugere
-  { id: "documentos", nome: "Documentos", grupos: [], falta: (k) => (faltaEscolher(k) ? ["escolher os documentos"] : []) },
+  { id: "documentos", nome: "Documentos", grupos: [], aberto: faltaEscolher },
   { id: "conferir", nome: "Conferir", grupos: [] },
 ];
 /** Na intermediação não há cobrança nem repasse: some a etapa das mensagens */
@@ -102,6 +105,7 @@ const faltaNa = (e: Etapa, k: Contrato) => [
   ),
   ...(e.falta?.(k) ?? []),
 ];
+const completa = (e: Etapa, k: Contrato) => !faltaNa(e, k).length && !e.aberto?.(k);
 
 function Mensagens({ k, onMuda }: { k: Contrato; onMuda: (k: Contrato) => void }) {
   const cfg = useLigacao<LigacaoEmail>("/api/emails");
@@ -134,7 +138,7 @@ const qualificacoes = (ps: Pessoa[]) =>
     .flatMap((p) => (faltaNaQualificacao(p).length ? [`${p.nome}: falta ${emFrase(faltaNaQualificacao(p))}`] : []))
     .join("; ") || "completa";
 
-function Conferir({ k, etapas, onIr }: { k: Contrato; etapas: Etapa[]; onIr: (i: number) => void }) {
+function Conferir({ k, etapas, onIr, resumoDoQueFalta }: { k: Contrato; etapas: Etapa[]; onIr: (i: number) => void; resumoDoQueFalta: RefObject<HTMLElement | null> }) {
   const regras = useSarto((s) => s.regras);
   const documentos = useSarto((s) => s.dados.documentos);
   const s = situacaoDocumentos({ ...k, contratoId: k.id }, documentos);
@@ -177,13 +181,29 @@ function Conferir({ k, etapas, onIr }: { k: Contrato; etapas: Etapa[]; onIr: (i:
         : []),
     ],
     documentos: [
+      ...(faltaEscolher(k) ? ([["Escolha", "a concluir; o contrato pode ser salvo antes dela"]] as [string, string][]) : []),
       ["A obter", String(docs.faltam)],
       ["Já no painel", String(docs.ok)],
       ["Fora da seleção", String(s.filter((x) => x.estado === "dispensado" || x.estado === "opcional").length)],
     ],
   };
+  const presas = etapas.flatMap((e, i) => (faltaNa(e, k).length ? [{ i, nome: e.nome, falta: faltaNa(e, k) }] : []));
   return (
     <div className="space-y-6">
+      {presas.length > 0 && (
+        <section ref={resumoDoQueFalta} tabIndex={-1} aria-label="Falta para salvar" className="rounded-[var(--radius-cartao)] bg-linho p-4 outline-none">
+          <h3 className="text-[15px] font-semibold">Falta para salvar</h3>
+          <ul className="mt-1">
+            {presas.map((x) => (
+              <li key={x.nome}>
+                <button type="button" className="min-h-11 py-1 text-left text-[13px] underline underline-offset-4" onClick={() => onIr(x.i)}>
+                  {x.nome}: {x.falta.join(", ")}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {etapas.slice(0, -1).map((e, i) => {
         const falta = faltaNa(e, k);
         return (
@@ -199,12 +219,17 @@ function Conferir({ k, etapas, onIr }: { k: Contrato; etapas: Etapa[]; onIr: (i:
           </section>
         );
       })}
-      <p className="text-[13px] text-cinza">Depois de salvar, o contrato abre em Documentos. Códigos das contas, DIMOB e condições especiais ficam em Dados do contrato.</p>
+      <p className="text-[13px] text-cinza">
+        Depois de salvar, o contrato abre em Checklist e documentos. Códigos das contas, DIMOB e condições especiais ficam em Dados do contrato.
+      </p>
     </div>
   );
 }
 
-/** Contrato novo, uma decisão de cada vez. O que foi digitado e a etapa ficam no aparelho até salvar. */
+/**
+ * Contrato novo, uma decisão de cada vez e em qualquer ordem: só o salvar exige os campos necessários,
+ * e diz em que etapa cada um está. O que foi digitado e a etapa ficam no aparelho até salvar.
+ */
 export function CadastroEmEtapas({
   k,
   etapa,
@@ -221,16 +246,21 @@ export function CadastroEmEtapas({
   onSalvar: () => void;
 }) {
   const topo = useRef<HTMLHeadingElement>(null);
+  const lista = useRef<HTMLOListElement>(null);
+  const resumoDoQueFalta = useRef<HTMLElement>(null);
   const etapas = etapasDe(k);
   const n = Math.min(etapa, etapas.length - 1);
   const e = etapas[n];
   const ultima = n === etapas.length - 1;
-  // na etapa dos documentos, seguir é concluir a escolha
-  const falta = ultima ? etapas.flatMap((x) => faltaNa(x, k)) : e.id === "documentos" ? [] : faltaNa(e, k);
+  const falta = ultima ? etapas.flatMap((x) => faltaNa(x, k)) : faltaNa(e, k);
   const primeira = useRef(true);
   // etapa nova começa do topo, e o leitor de tela ouve o nome dela
   // biome-ignore lint/correctness/useExhaustiveDependencies: roda quando a etapa muda
   useEffect(() => {
+    // no celular a lista rola de lado: a etapa da vez não pode ficar escondida
+    const l = lista.current;
+    const b = l?.querySelector<HTMLElement>('[aria-current="step"]');
+    if (l && b && (b.offsetLeft < l.scrollLeft || b.offsetLeft + b.offsetWidth > l.scrollLeft + l.clientWidth)) l.scrollLeft = b.offsetLeft - (l.clientWidth - b.offsetWidth) / 2;
     if (primeira.current) {
       primeira.current = false;
       return;
@@ -243,49 +273,53 @@ export function CadastroEmEtapas({
     onEtapa(i);
   };
   const seguir = () => {
-    if (falta.length) return acao().avisar(`Falta: ${falta.join(", ")}`, "erro");
-    if (ultima) return onSalvar();
+    if (ultima) {
+      if (!falta.length) return onSalvar();
+      resumoDoQueFalta.current?.focus();
+      resumoDoQueFalta.current?.scrollIntoView({ block: "center" });
+      return acao().avisar(`Falta: ${falta.join(", ")}`, "erro");
+    }
+    // na etapa dos documentos, seguir é concluir a escolha
     if (e.id === "documentos") onMuda({ ...k, ...concluirEscolha(k, acao().feito()) });
     ir(n + 1);
   };
   return (
     <div>
-      <div className="mb-6">
-        <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-4">
-          <h3 ref={topo} tabIndex={-1} className="scroll-mt-6 text-[20px] font-medium outline-none">
-            {e.nome}
-          </h3>
-          <span className="text-[13px] text-cinza">
-            Etapa {n + 1} de {etapas.length}
-          </span>
-        </div>
-        <Fita parte={n + 1} total={etapas.length} />
-        <ol className="mt-2 hidden flex-wrap gap-1 sm:flex">
+      <nav aria-label="Etapas do contrato" className="sticky -top-6 z-10 -mx-5 -mt-6 mb-5 border-b border-linha bg-papel px-5 py-2 sm:-mx-7 sm:px-7">
+        <ol ref={lista} className="relative -mx-1 flex gap-1 overflow-x-auto">
           {etapas.map((x, i) => (
-            <li key={x.id}>
+            <li key={x.id} className="shrink-0">
               <button
                 type="button"
                 aria-current={i === n ? "step" : undefined}
-                // para a frente só até onde as etapas anteriores estão completas
-                disabled={i > n && etapas.slice(0, i).some((y) => faltaNa(y, k).length > 0)}
-                className={cx(
-                  "toque inline-flex items-center gap-1.5 rounded-full px-3 text-[13px] disabled:text-cinza disabled:opacity-60",
-                  i === n ? "bg-linho font-medium" : "hover:bg-linho",
-                )}
+                className={cx("toque inline-flex items-center gap-1.5 rounded-full px-3 text-[13px] hover:bg-linho", i === n ? "bg-linho font-medium" : "text-cinza")}
                 onClick={() => ir(i)}
               >
-                {i < n && faltaNa(x, k).length === 0 && <Check aria-hidden className="size-3.5" />}
                 {x.nome}
+                {i < etapas.length - 1 &&
+                  (completa(x, k) ? (
+                    <Check role="img" aria-label="completa" className="size-3.5" />
+                  ) : (
+                    <span role="img" aria-label="a preencher" className="size-1.5 rounded-full border border-cinza" />
+                  ))}
               </button>
             </li>
           ))}
         </ol>
+      </nav>
+      <div className="mb-6 flex flex-wrap items-baseline justify-between gap-x-4">
+        <h3 ref={topo} tabIndex={-1} className="scroll-mt-20 text-[20px] font-medium outline-none">
+          {e.nome}
+        </h3>
+        <span className="text-[13px] text-cinza">
+          Etapa {n + 1} de {etapas.length}
+        </span>
       </div>
 
       {e.id === "mensagens" ? (
         <Mensagens k={k} onMuda={onMuda} />
       ) : e.id === "conferir" ? (
-        <Conferir k={k} etapas={etapas} onIr={ir} />
+        <Conferir k={k} etapas={etapas} onIr={ir} resumoDoQueFalta={resumoDoQueFalta} />
       ) : e.id === "documentos" ? (
         <div className="space-y-6">
           <p className="text-[13px] text-cinza">
@@ -333,12 +367,14 @@ export function CadastroEmEtapas({
         <Botao tom="cheio" icone={ultima ? Check : ArrowRight} onClick={seguir}>
           {ultima ? "Salvar contrato" : `Continuar para ${etapas[n + 1].nome.toLowerCase()}`}
         </Botao>
-        {falta.length > 0 && <span className="text-[13px] text-cinza">Falta: {falta.join(", ")}.</span>}
+        {falta.length > 0 && !ultima && <span className="text-[13px] text-cinza">Falta aqui, para salvar: {falta.join(", ")}.</span>}
         <Botao tom="texto" className="ml-auto" onClick={onInteiro}>
           Ver o formulário completo
         </Botao>
       </div>
-      <p className="mt-2 text-[12px] text-cinza">Se a tela fechar, ao voltar em Novo contrato você recupera o que digitou, nesta mesma etapa.</p>
+      <p className="mt-2 text-[12px] text-cinza">
+        Preencha na ordem que quiser: só o salvar exige os campos necessários. Se a tela fechar, ao voltar em Novo contrato você recupera o que digitou, nesta mesma etapa.
+      </p>
     </div>
   );
 }

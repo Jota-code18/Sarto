@@ -5,6 +5,7 @@ import { brl, docValido, lerTel, lerValor, mascaraDoc, mascaraTel, soDigitos } f
 import { NOMES_FINALIDADE, NOMES_MOBILIA, temMoveis } from "@/lib/locacao";
 import { ehPJ, emFrase, ESTADOS_CIVIS, faltaNaQualificacao } from "@/lib/partes";
 import type { Pessoa, PrazoAdministracao, Qualificacao } from "@/lib/tipos";
+import { ComIndice } from "./indice";
 
 const mostrarNumero = (v: number) => (v ? v.toLocaleString("pt-BR", { maximumFractionDigits: 4 }) : "");
 import { Botao, cx } from "./ui";
@@ -44,6 +45,39 @@ function porCaminho<T>(o: T, k: string, v: unknown): T {
 
 export function obrigatoriosVazios(campos: CampoDef[], v: unknown) {
   return campos.filter((c) => c.obrigatorio && (!c.se || c.se(v as Record<string, unknown>)) && !lerCaminho(v, c.k)).map((c) => c.nome.toLowerCase());
+}
+
+/**
+ * Leva ao que falta no formulário aberto: o primeiro campo obrigatório vazio ou, sem nenhum, o primeiro
+ * aviso de falta. Espera a aba dos dados aparecer.
+ */
+function irAoQueFalta() {
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() => {
+      const campos = [...document.querySelectorAll<HTMLLabelElement>("dialog[open] label:has([data-obrigatorio])")].map((l) => l.control);
+      const vazio = campos.find((c) => c instanceof HTMLInputElement && !c.value.trim());
+      const alvo = vazio ?? document.querySelector<HTMLElement>("dialog[open] [data-falta]");
+      if (vazio) vazio.focus({ preventScroll: true });
+      alvo?.scrollIntoView({ block: "center" });
+    }),
+  );
+}
+
+/** Ao lado do Salvar travado: o que falta, e o caminho até lá */
+export function FaltaParaSalvar({ falta, onDados }: { falta: string[]; onDados: () => void }) {
+  if (!falta.length) return null;
+  return (
+    <button
+      type="button"
+      className="min-h-11 min-w-0 flex-1 basis-full text-left text-[13px] underline underline-offset-4 sm:basis-0"
+      onClick={() => {
+        onDados();
+        irAoQueFalta();
+      }}
+    >
+      Falta para salvar: {falta.join(", ")}
+    </button>
+  );
 }
 
 const COL = { 1: "col-span-3 sm:col-span-1", 2: "col-span-3 sm:col-span-2", 3: "col-span-6 sm:col-span-3", 4: "col-span-6 sm:col-span-4", 6: "col-span-6" };
@@ -196,7 +230,11 @@ function Campo({ def, valor, onMuda, outros, onOutros }: { def: CampoDef; valor:
       {t !== "sim" && (
         <label htmlFor={id} className="mb-1 block text-[12px] font-medium">
           {def.nome}
-          {def.obrigatorio && <span className="text-erro"> *</span>}
+          {def.obrigatorio && (
+            <span className="text-erro" data-obrigatorio>
+              {" *"}
+            </span>
+          )}
         </label>
       )}
       {t === "area" ? (
@@ -290,7 +328,11 @@ export function Secao({
   children: ReactNode;
 }) {
   return (
-    <section id={id} className="scroll-mt-16 border-t border-linha pt-6 first:border-t-0 first:pt-0 @3xl:grid @3xl:grid-cols-[13rem_minmax(0,1fr)] @3xl:gap-x-8">
+    <section
+      id={id}
+      tabIndex={id ? -1 : undefined}
+      className="scroll-mt-16 outline-none border-t border-linha pt-6 first:border-t-0 first:pt-0 @3xl:grid @3xl:grid-cols-[13rem_minmax(0,1fr)] @3xl:gap-x-8"
+    >
       <header className="mb-4 @3xl:mb-0">
         <div className="flex items-center gap-0.5">
           <h3 className="text-[15px] font-semibold text-tinta">{titulo}</h3>
@@ -342,10 +384,21 @@ function Informacao({ sobre, texto }: { sobre: string; texto: string }) {
   );
 }
 
+/** Seção que a tela monta e põe no meio do formulário: depois de um grupo ou, sem ele, no começo */
+export interface SecaoExtra {
+  nome: string;
+  descricao?: string;
+  apos?: string;
+  /** o conteúdo já traz o próprio título */
+  semTitulo?: boolean;
+  conteudo: ReactNode;
+}
+
 /**
  * `dicas`: a frase de cada seção vai para o ícone de informação ao lado do título.
- * `indice`: para o formulário que abre sozinho numa gaveta. Fixa no topo uma linha com as seções, que leva
- * a cada uma e marca a que tem campo obrigatório vazio.
+ * `indice`: para o formulário que abre sozinho numa gaveta. As seções ficam sempre à vista, ao lado ou no
+ * topo, e a que tem campo obrigatório vazio leva um ponto.
+ * `extras`: seções montadas pela tela, que entram na ordem e no índice.
  * `depois`: o que a tela põe logo abaixo de um campo, pelo caminho dele (o aluguel escalonado, junto do aluguel).
  */
 export function Formulario<T>({
@@ -355,6 +408,7 @@ export function Formulario<T>({
   indice: comIndice,
   dicas,
   depois,
+  extras = [],
 }: {
   grupos: GrupoDef[];
   valor: T;
@@ -362,39 +416,36 @@ export function Formulario<T>({
   indice?: boolean;
   dicas?: boolean;
   depois?: Record<string, ReactNode>;
+  extras?: SecaoExtra[];
 }) {
   const base = useId();
   const v = valor as Record<string, unknown>;
   const visiveis = grupos.map((g, i) => ({ g, i, campos: g.campos.filter((c) => !c.se || c.se(v)) })).filter((x) => x.campos.length);
-  const ancora = (i: number) => `${base}-s${i}`.replace(/:/g, "");
-  const indice = comIndice && visiveis.filter((x) => x.g.grupo).length > 2;
-  return (
+  const ancora = (i: number | string) => `${base}-s${i}`.replace(/:/g, "");
+  // o grupo escondido também marca o lugar da seção que vem depois dele
+  const ordem = [
+    ...extras.filter((x) => !x.apos).map((x) => ({ extra: x })),
+    ...grupos.flatMap((g, i) => [...visiveis.filter((x) => x.i === i).map((grupo) => ({ grupo })), ...extras.filter((x) => x.apos === g.grupo).map((x) => ({ extra: x }))]),
+  ];
+  const idExtra = (x: SecaoExtra) => ancora(`x${extras.indexOf(x)}`);
+
+  const corpo = (
     <div className="@container">
-      {indice && (
-        <nav aria-label="Seções do formulário" className="sticky -top-6 z-10 -mx-5 mb-6 border-b border-linha bg-papel px-5 py-2 sm:-mx-7 sm:px-7">
-          <ul className="-mx-1 flex gap-1 overflow-x-auto">
-            {visiveis
-              .filter((x) => x.g.grupo)
-              .map((x) => {
-                const falta = obrigatoriosVazios(x.campos, valor).length > 0;
-                return (
-                  <li key={x.g.grupo} className="shrink-0">
-                    <button
-                      type="button"
-                      className="toque flex items-center gap-1.5 rounded-full px-3 text-[13px] text-cinza transition-colors hover:bg-linho hover:text-tinta"
-                      onClick={() => document.getElementById(ancora(x.i))?.scrollIntoView({ behavior: "smooth", block: "start" })}
-                    >
-                      {x.g.grupo}
-                      {falta && <span className="size-1.5 rounded-full bg-erro" role="img" aria-label="tem campo obrigatório vazio" />}
-                    </button>
-                  </li>
-                );
-              })}
-          </ul>
-        </nav>
-      )}
       <div className="space-y-6">
-        {visiveis.map(({ g, i, campos }) => {
+        {ordem.map((o) => {
+          if ("extra" in o) {
+            const x = o.extra;
+            return x.semTitulo ? (
+              <section key={x.nome} id={idExtra(x)} tabIndex={-1} aria-label={x.nome} className="outline-none">
+                {x.conteudo}
+              </section>
+            ) : (
+              <Secao key={x.nome} id={idExtra(x)} titulo={x.nome} descricao={x.descricao} dica={dicas}>
+                {x.conteudo}
+              </Secao>
+            );
+          }
+          const { g, i, campos } = o.grupo;
           const grade = (
             <div className="grid grid-cols-6 gap-x-4 gap-y-4">
               {campos.map((c) => (
@@ -422,6 +473,26 @@ export function Formulario<T>({
         })}
       </div>
     </div>
+  );
+
+  const secoes = ordem.flatMap((o) =>
+    "extra" in o
+      ? [{ id: idExtra(o.extra), nome: o.extra.nome }]
+      : o.grupo.g.grupo
+        ? [
+            {
+              id: ancora(o.grupo.i),
+              nome: o.grupo.g.grupo,
+              ...(obrigatoriosVazios(o.grupo.campos, valor).length ? { falta: "tem campo obrigatório vazio" } : {}),
+            },
+          ]
+        : [],
+  );
+  if (!comIndice || secoes.length <= 2) return corpo;
+  return (
+    <ComIndice rotulo="Seções do formulário" secoes={secoes}>
+      {corpo}
+    </ComIndice>
   );
 }
 

@@ -13,8 +13,8 @@ const comGarantia =
 const admComPrazo = (v: Record<string, unknown>) => !admIndeterminada(v as Pick<Contrato, "adm">);
 
 /**
- * Na ordem em que o contrato acontece, como no JetImob: o imóvel e as partes, o prazo, o que o inquilino
- * paga, as multas, o que fica com a Sarto, a DIMOB e a garantia. Cada seção diz em uma frase o que decide.
+ * A mesma ordem do funil de contratos: o imóvel, quem aluga e a garantia, o dono, o que o inquilino paga,
+ * o prazo e as multas, e por fim o que é da Sarto. Cada seção diz em uma frase o que decide.
  */
 const TODOS_GRUPOS: GrupoDef[] = [
   {
@@ -45,6 +45,29 @@ const TODOS_GRUPOS: GrupoDef[] = [
       ...camposMobilia(),
     ],
   },
+  { grupo: "Inquilino", descricao: "Quem paga o aluguel. CPF ou CNPJ é obrigatório na DIMOB.", campos: CAMPOS_PARTE("inquilino", "Nome", true) },
+  {
+    grupo: "Garantia e seguro",
+    descricao: "O que protege o proprietário se o inquilino não pagar, e o seguro incêndio.",
+    campos: [
+      { k: "garantiaTipo", nome: "Tipo", tipo: "opcoes", col: 3, opcoes: GARANTIAS },
+      {
+        k: "garantiaValor",
+        nome: "Valor",
+        tipo: "dinheiro",
+        col: 3,
+        se: comGarantia("caucao", "titulo", "seguro_fianca", "fianca_empresa", "outra"),
+        dica: "Caução é do inquilino: fica à parte, a devolver",
+      },
+      { k: "garantiaEmpresa", nome: "Seguradora ou empresa", col: 3, se: comGarantia("seguro_fianca", "fianca_empresa", "titulo", "outra") },
+      { k: "garantiaApolice", nome: "Nº da apólice, proposta ou título", col: 3, se: comGarantia("seguro_fianca", "fianca_empresa", "titulo", "outra") },
+      { k: "garantiaLimite", nome: "Limite de cobertura", tipo: "dinheiro", col: 3, se: comGarantia("seguro_fianca", "fianca_empresa") },
+      { k: "garantiaVence", nome: "Garantia vence", tipo: "data", col: 3, se: comGarantia("seguro_fianca", "fianca_empresa", "titulo", "outra") },
+      ...CAMPOS_PARTE("fiador", "Fiador").map((c) => ({ ...c, se: comGarantia("fiador") })),
+      { k: "garantia", nome: "Detalhes da garantia", col: 6 },
+      { k: "seguroVence", nome: "Seguro incêndio vence", tipo: "data", col: 2 },
+    ],
+  },
   {
     grupo: "Proprietário",
     descricao: "Quem recebe o aluguel, e em qual conta ou chave Pix. Se mora fora ou outra pessoa assina por ele, marque o procurador.",
@@ -55,28 +78,6 @@ const TODOS_GRUPOS: GrupoDef[] = [
     ],
   },
   GRUPO_PROCURADOR,
-  { grupo: "Inquilino", descricao: "Quem paga o aluguel. CPF ou CNPJ é obrigatório na DIMOB.", campos: CAMPOS_PARTE("inquilino", "Nome", true) },
-  {
-    grupo: "Prazo e reajuste",
-    descricao: "Quando o contrato começa e termina, e como o aluguel é corrigido todo ano.",
-    campos: [
-      { k: "inicio", nome: "Início", tipo: "data", col: 2, obrigatorio: true },
-      { k: "fim", nome: "Fim", tipo: "data", col: 2, obrigatorio: true },
-      {
-        k: "status",
-        nome: "Situação",
-        tipo: "opcoes",
-        col: 2,
-        opcoes: [
-          { id: "ativo", nome: "Ativo" },
-          { id: "encerrando", nome: "Em saída" },
-          { id: "encerrado", nome: "Encerrado" },
-        ],
-      },
-      { k: "indice", nome: "Índice de reajuste", tipo: "opcoes", col: 2, opcoes: ["IGP-M", "IPCA", "INPC"] },
-      { k: "ultimoReajuste", nome: "Último reajuste ou início", tipo: "data", col: 2 },
-    ],
-  },
   {
     grupo: "Aluguel e encargos",
     descricao: "O que o inquilino paga todo mês, como paga e em que dia vence.",
@@ -118,14 +119,24 @@ const TODOS_GRUPOS: GrupoDef[] = [
     ],
   },
   {
-    grupo: "Códigos das contas",
-    descricao: "Com o que se acha a 2ª via no site de cada empresa. Aparecem em Encargos dos imóveis, com botão de copiar. A inscrição municipal, do IPTU, fica em Imóvel.",
+    grupo: "Prazo e reajuste",
+    descricao: "Quando o contrato começa e termina, e como o aluguel é corrigido todo ano.",
     campos: [
-      { k: "codigos.agua", nome: CODIGO.agua.nome, col: 3, dica: `Fica ${CODIGO.agua.onde}` },
-      { k: "codigos.energia", nome: CODIGO.energia.nome, col: 3, dica: `Fica ${CODIGO.energia.onde}` },
-      { k: "codigos.administradora", nome: "Administradora do condomínio", col: 3 },
-      { k: "codigos.administradoraContato", nome: "Telefone ou e-mail da administradora", col: 3 },
-      { k: "codigos.administradoraSite", nome: "Site da 2ª via do condomínio", col: 3, dica: "Endereço completo, com https://" },
+      { k: "inicio", nome: "Início", tipo: "data", col: 2, obrigatorio: true },
+      { k: "fim", nome: "Fim", tipo: "data", col: 2, obrigatorio: true },
+      {
+        k: "status",
+        nome: "Situação",
+        tipo: "opcoes",
+        col: 2,
+        opcoes: [
+          { id: "ativo", nome: "Ativo" },
+          { id: "encerrando", nome: "Em saída" },
+          { id: "encerrado", nome: "Encerrado" },
+        ],
+      },
+      { k: "indice", nome: "Índice de reajuste", tipo: "opcoes", col: 2, opcoes: ["IGP-M", "IPCA", "INPC"] },
+      { k: "ultimoReajuste", nome: "Último reajuste ou início", tipo: "data", col: 2 },
     ],
   },
   {
@@ -182,33 +193,22 @@ const TODOS_GRUPOS: GrupoDef[] = [
     ],
   },
   {
+    grupo: "Códigos das contas",
+    descricao: "Com o que se acha a 2ª via no site de cada empresa. Aparecem em Encargos dos imóveis, com botão de copiar. A inscrição municipal, do IPTU, fica em Imóvel.",
+    campos: [
+      { k: "codigos.agua", nome: CODIGO.agua.nome, col: 3, dica: `Fica ${CODIGO.agua.onde}` },
+      { k: "codigos.energia", nome: CODIGO.energia.nome, col: 3, dica: `Fica ${CODIGO.energia.onde}` },
+      { k: "codigos.administradora", nome: "Administradora do condomínio", col: 3 },
+      { k: "codigos.administradoraContato", nome: "Telefone ou e-mail da administradora", col: 3 },
+      { k: "codigos.administradoraSite", nome: "Site da 2ª via do condomínio", col: 3, dica: "Endereço completo, com https://" },
+    ],
+  },
+  {
     grupo: "DIMOB",
     descricao: "Declaração anual à Receita dos aluguéis que a Sarto recebe. Os valores saem das cobranças pagas e dos repasses.",
     campos: [
       { k: "dimob", nome: "Incluir no relatório da DIMOB", tipo: "sim", col: 3, dica: "Na intermediação, só se a Sarto também recebe os aluguéis" },
       { k: "rural", nome: "Imóvel rural", tipo: "sim", col: 3 },
-    ],
-  },
-  {
-    grupo: "Garantia e seguro",
-    descricao: "O que protege o proprietário se o inquilino não pagar, e o seguro incêndio.",
-    campos: [
-      { k: "garantiaTipo", nome: "Tipo", tipo: "opcoes", col: 3, opcoes: GARANTIAS },
-      {
-        k: "garantiaValor",
-        nome: "Valor",
-        tipo: "dinheiro",
-        col: 3,
-        se: comGarantia("caucao", "titulo", "seguro_fianca", "fianca_empresa", "outra"),
-        dica: "Caução é do inquilino: fica à parte, a devolver",
-      },
-      { k: "garantiaEmpresa", nome: "Seguradora ou empresa", col: 3, se: comGarantia("seguro_fianca", "fianca_empresa", "titulo", "outra") },
-      { k: "garantiaApolice", nome: "Nº da apólice, proposta ou título", col: 3, se: comGarantia("seguro_fianca", "fianca_empresa", "titulo", "outra") },
-      { k: "garantiaLimite", nome: "Limite de cobertura", tipo: "dinheiro", col: 3, se: comGarantia("seguro_fianca", "fianca_empresa") },
-      { k: "garantiaVence", nome: "Garantia vence", tipo: "data", col: 3, se: comGarantia("seguro_fianca", "fianca_empresa", "titulo", "outra") },
-      ...CAMPOS_PARTE("fiador", "Fiador").map((c) => ({ ...c, se: comGarantia("fiador") })),
-      { k: "garantia", nome: "Detalhes da garantia", col: 6 },
-      { k: "seguroVence", nome: "Seguro incêndio vence", tipo: "data", col: 2 },
     ],
   },
   { grupo: "Observações", campos: [{ k: "obs", nome: "Observações", tipo: "area", col: 6, linhas: 3 }] },

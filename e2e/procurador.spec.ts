@@ -35,6 +35,8 @@ test("procurador do proprietário, contatos a mais e mobília no funil de contra
   const g = page.getByRole("dialog");
   const dono = g.getByRole("group", { name: "Proprietário", exact: true });
 
+  await g.getByRole("tab", { name: "Dados", exact: true }).click();
+
   // a seção do procurador só abre quando marcada
   await expect(g.getByRole("group", { name: "Procurador do proprietário" })).toHaveCount(0);
   await dono.getByRole("checkbox", { name: "Assina por procurador" }).check();
@@ -58,6 +60,7 @@ test("procurador do proprietário, contatos a mais e mobília no funil de contra
   await expect(g.getByRole("textbox", { name: "Relação de móveis", exact: true })).toHaveCount(0);
 
   // a procuração entra nos documentos do proprietário
+  await g.getByRole("tab", { name: "Checklist e documentos" }).click();
   await expect(g.getByText("Procuração para o procurador (pública ou com firma reconhecida)")).toBeVisible();
 
   // no ClickSign, quem assina pelo proprietário é o procurador

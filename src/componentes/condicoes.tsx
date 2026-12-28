@@ -131,7 +131,11 @@ export function AluguelEscalonado({ k, onMuda }: { k: Base; onMuda: (m: Condicoe
           >
             Outro valor
           </Botao>
-          {falta.length > 0 && <p className="text-[13px] text-erro">Falta: {falta.join("; ")}.</p>}
+          {falta.length > 0 && (
+            <p data-falta className="text-[13px] text-erro">
+              Falta: {falta.join("; ")}.
+            </p>
+          )}
           <Cronograma k={k} />
           <p className="text-[12px] text-cinza">
             O reajuste anual pelo {k.indice} continua à parte. Se ele só começa depois, preencha “Primeiro reajuste em”, em Condições especiais.

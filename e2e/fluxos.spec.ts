@@ -258,7 +258,7 @@ test.describe("certidões no checklist", () => {
     await page.getByRole("button", { name: /^Concluir: \d+ a emitir$/ }).click();
     await expect(page.getByRole("button", { name: /A emitir$/ }).first()).toBeVisible();
     await expect(page).toHaveURL(/\/locacao\/contratacao/);
-    await page.getByRole("tab", { name: "Proposta" }).click();
+    await page.getByRole("tab", { name: "Checklist e documentos" }).click();
     await expect(page.getByText(/^0 de \d+ em dia$/)).toBeVisible();
     await expect(page.getByText(/: a emitir$/).first()).toBeVisible();
     await expect(page.getByRole("link", { name: "Ver e anexar as certidões" })).toHaveCount(0);
@@ -988,7 +988,11 @@ test.describe("funil de contrato de locação", () => {
     let g = page.getByRole("dialog");
     await expect(g.getByRole("heading", { name: "Casa da proposta" })).toBeVisible();
     await expect(g.getByRole("textbox", { name: /^Nome/ }).last()).toHaveValue("Dona da casa");
+    // a ficha-resumo vai ao jurídico com o que falta combinar
+    await expect(g.getByRole("button", { name: "Encaminhar ao jurídico" })).toBeVisible();
+    await expect(g.getByRole("button", { name: "Copiar ficha" })).toBeVisible();
     // link do Drive só https
+    await g.getByRole("tab", { name: "Checklist e documentos" }).click();
     await g.getByLabel("Link da pasta no Drive").fill("http://drive.google.com/x");
     await g.getByRole("button", { name: "Ligar pasta" }).click();
     await expect(page.getByText("Use o link da pasta, começando com https://")).toBeVisible();
@@ -996,9 +1000,6 @@ test.describe("funil de contrato de locação", () => {
     await g.getByRole("button", { name: "Ligar pasta" }).click();
     await expect(g.getByRole("checkbox", { name: /no painel \(ou pasta do Drive\)/ })).toBeChecked();
     await expect(g.getByRole("link", { name: "Abrir a pasta da documentação" })).toHaveAttribute("href", "https://drive.google.com/drive/folders/proposta");
-    // a ficha-resumo vai ao jurídico com o que falta combinar
-    await expect(g.getByRole("button", { name: "Encaminhar ao jurídico" })).toBeVisible();
-    await expect(g.getByRole("button", { name: "Copiar ficha" })).toBeVisible();
     // locação não dá parecer
     await expect(g.getByRole("button", { name: "Aceitar documentação" })).toHaveCount(0);
     await g.getByRole("button", { name: "Salvar", exact: true }).click();
@@ -1008,6 +1009,7 @@ test.describe("funil de contrato de locação", () => {
     await page.goto("/locacao/contratacao");
     await page.getByRole("button", { name: /Casa da proposta/ }).click();
     g = page.getByRole("dialog");
+    await g.getByRole("tab", { name: "Checklist e documentos" }).click();
     await g.getByRole("button", { name: "Recusar documentação" }).click();
     await expect(page.getByText("Para recusar, escreva o que precisa ser feito.")).toBeVisible();
     await g.getByLabel(/^Observações do jurídico/).fill("Falta o comprovante de renda do fiador");
@@ -1016,6 +1018,7 @@ test.describe("funil de contrato de locação", () => {
     await g.getByRole("button", { name: "Fechar" }).click();
     await expect(page.getByRole("button", { name: /Casa da proposta/ })).toContainText("Recusada pelo jurídico");
     await page.getByRole("button", { name: /Casa da proposta/ }).click();
+    await g.getByRole("tab", { name: "Checklist e documentos" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Aceitar documentação" }).click();
     await expect(page.getByRole("dialog").getByRole("checkbox", { name: "Documentação aceita pelo jurídico" })).toBeChecked();
     await page.getByRole("dialog").getByRole("button", { name: "Fechar" }).click();
@@ -1024,24 +1027,28 @@ test.describe("funil de contrato de locação", () => {
     await page.getByLabel("Usando como").filter({ visible: true }).selectOption({ value: "p:locacao" });
     await page.goto("/locacao/contratacao?c=ctl_9");
     g = page.getByRole("dialog");
-    // intermediação é uma operação do funil: pede os honorários e não um contrato que já existe
-    await g.getByLabel("Operação").selectOption({ label: "Intermediação" });
-    await expect(g.getByRole("textbox", { name: "Honorários da intermediação" })).toBeVisible();
-    await expect(g.getByLabel("Contrato que muda")).toHaveCount(0);
-    await g.getByLabel("Operação").selectOption({ label: "Nova locação" });
     await expect(g.getByRole("checkbox", { name: "Termo de entrega de chaves assinado na entrega" })).toBeDisabled();
     await expect(g.getByText(/^Travado: as chaves só saem/)).toBeVisible();
+    // intermediação é uma operação do funil: pede os honorários e não um contrato que já existe
+    await g.getByRole("tab", { name: "Dados", exact: true }).click();
+    await g.getByRole("combobox", { name: /^Tipo de operação/ }).selectOption({ label: "Intermediação" });
+    await expect(g.getByRole("textbox", { name: "Honorários da intermediação" })).toBeVisible();
+    await expect(g.getByLabel("Contrato que muda")).toHaveCount(0);
+    await g.getByRole("combobox", { name: /^Tipo de operação/ }).selectOption({ label: "Nova locação" });
     // contrato atípico: as condições especiais entram no card e vão para o contrato ao ativar
-    await g.getByText("Condições especiais").click();
+    await g.locator("summary", { hasText: "Condições especiais" }).click();
     await g.getByLabel("Carência (nº dos aluguéis sem cobrança)").fill("2");
     await g.getByLabel("Carência (nº dos aluguéis sem cobrança)").blur();
     // escalonado sem o valor trava a ativação
     await g.getByRole("radio", { name: "Escalonado (mais de um valor)" }).check();
+    await g.getByRole("tab", { name: "Checklist e documentos" }).click();
     await expect(g.getByRole("button", { name: "Ativar contrato" })).toBeDisabled();
+    await g.getByRole("tab", { name: "Dados", exact: true }).click();
     await g.getByLabel("2º valor do aluguel", { exact: true }).fill("3500");
     await g.getByLabel("Prazo da administração").selectOption({ label: "Indeterminado" });
     await expect(g.getByRole("listitem").filter({ hasText: /^Aluguel nº 2de/ })).toContainText("carência");
     await expect(g.getByRole("listitem").filter({ hasText: /^Aluguéis nº 13 a 36/ })).toContainText("3.500");
+    await g.getByRole("tab", { name: "Checklist e documentos" }).click();
     await g.getByRole("button", { name: "Ativar contrato" }).click();
     await expect(page.getByRole("button", { name: /Casa assinada/ })).toHaveCount(0);
 
@@ -1049,6 +1056,7 @@ test.describe("funil de contrato de locação", () => {
     await page.goto("/locacao");
     await page.getByRole("button", { name: "Casa assinada" }).click();
     g = page.getByRole("dialog");
+    await g.getByRole("tab", { name: "Checklist e documentos" }).click();
     await expect(g.getByRole("checkbox", { name: "Documentação completa" })).toBeChecked();
     await expect(g.getByRole("checkbox", { name: "Garantia formalizada" })).not.toBeChecked();
     await expect(g.getByRole("checkbox", { name: "Chaves entregues" })).toBeDisabled();
@@ -1062,12 +1070,15 @@ test.describe("funil de contrato de locação", () => {
     await expect(g.getByLabel("Índice de reajuste")).toHaveValue("IGP-M");
 
     // documentos no painel: o que está ok e o que falta; o RG do dono fica ligado a ele
-    await g.getByRole("tab", { name: "Documentos" }).click();
+    await g.getByRole("tab", { name: "Checklist e documentos" }).click();
     await expect(g.getByText(/documentos ok\. Faltam/)).toBeVisible();
     // a escolha feita no card veio junto
     await expect(g.getByText("Pacto antenupcial", { exact: true })).toBeVisible();
     const pdf = Buffer.from("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF");
-    await g.getByLabel("Anexar Documento com foto (CNH, ou RG e CPF)").first().setInputFiles({ name: "rg-dono.pdf", mimeType: "application/pdf", buffer: pdf });
+    await g
+      .getByRole("region", { name: "Proprietário" })
+      .getByLabel("Anexar Documento com foto (CNH, ou RG e CPF)")
+      .setInputFiles({ name: "rg-dono.pdf", mimeType: "application/pdf", buffer: pdf });
     await expect(g.getByRole("button", { name: "rg-dono.pdf" })).toBeVisible();
     await g.getByRole("button", { name: "Não se aplica" }).first().click();
     await expect(page.getByText(/: fora da seleção$/)).toBeVisible();

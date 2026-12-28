@@ -1,5 +1,6 @@
 import { aluguelVigente } from "./condicoes";
 import { competencia, type Dia, diasEntre, hoje, maisDias } from "./datas";
+import { comDocsNoContrato } from "./docsNoChecklist";
 import { alertasContrato, intermediacao, situacao, totalCobranca } from "./locacao";
 import type { Base, GrupoRelatorio, Relatorio } from "./relatorioLocacao";
 import type { Contrato, Regras } from "./tipos";
@@ -133,7 +134,7 @@ export function graficosLocacao(b: Base, r: Regras, comp: string = competencia(h
   };
 
   // ---------- Carteira: situação de cada contrato ativo
-  const alertas = new Map(ativos.map((x) => [x.id, alertasContrato(x, [], b.contasInquilino, r, ref)]));
+  const alertas = new Map(ativos.map((x) => [x.id, alertasContrato(comDocsNoContrato(x, b.documentos ?? [], ref).k, [], b.contasInquilino, r, ref)]));
   const tem = (x: Contrato, tipo: string, vermelho = false) => (alertas.get(x.id) ?? []).some((a) => a.tipo === tipo && (!vermelho || a.cor === "vermelho"));
   const semSeguro = (x: Contrato) => !x.seguroVence || x.seguroVence < ref;
   const fim90 = (x: Contrato) => x.fim <= maisDias(ref, 90);

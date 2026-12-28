@@ -37,9 +37,11 @@ test("contrato novo: matrícula, finalidade, qualificação, dois inquilinos e d
   await qualificar(g.getByRole("group", { name: "Inquilino", exact: true }), "professora");
   const outros = g.getByRole("region", { name: "Outros inquilinos" });
   await outros.getByRole("button", { name: "Outro inquilino" }).click();
-  // aberto e sem nome, não deixa seguir
+  // aberto e sem nome, avisa, mas deixa seguir e voltar
+  await expect(g.getByText(/^Falta aqui, para salvar: .*nome do outro inquilino/)).toBeVisible();
   await g.getByRole("button", { name: "Continuar para valores" }).click();
-  await expect(g.getByText(/nome do outro inquilino/i).first()).toBeVisible();
+  await expect(g.getByRole("heading", { name: "Valores" })).toBeVisible();
+  await g.getByRole("navigation", { name: "Etapas do contrato" }).getByRole("button", { name: "Inquilino" }).click();
   await outros.getByLabel(/^Nome do outro inquilino/).fill("Bia Junto");
   await g.getByRole("group", { name: "Garantia e seguro" }).getByLabel("Tipo").selectOption("fiador");
   await g
@@ -124,6 +126,7 @@ test("funil: as partes, a matrícula e a finalidade seguem para o contrato", asy
   });
   await page.goto("/locacao/contratacao?c=ctl_pt");
   const g = page.getByRole("dialog");
+  await g.getByRole("tab", { name: "Dados", exact: true }).click();
   await g.getByLabel("Matrícula do imóvel").fill("98.765");
   await g.getByLabel("Cartório de registro").fill("Registro de Imóveis de Teste");
   await g.getByLabel("Finalidade").selectOption("comercial");
@@ -137,13 +140,14 @@ test("funil: as partes, a matrícula e a finalidade seguem para o contrato", asy
   await semRolagem(page);
   await g.getByRole("button", { name: "Salvar", exact: true }).click();
 
-  await page.goto("/locacao/contratacao?c=ctl_pt");
+  await page.goto("/locacao/contratacao?c=ctl_pt&aba=dados");
   await expect(outros.getByLabel(/^Nome do outro inquilino/)).toHaveValue("Bia Junto");
   await expect(fiadores.getByLabel(/^Nome do outro fiador/)).toHaveValue("Eva Fiadora");
   await expect(g.getByLabel("Matrícula do imóvel")).toHaveValue("98.765");
   await expect(g.getByRole("group", { name: "Proprietário", exact: true }).locator("summary").first()).toContainText("Completa");
   await semRolagem(page);
 
+  await g.getByRole("tab", { name: "Checklist e documentos" }).click();
   await g.getByRole("button", { name: /^Ativar contrato/ }).click();
   await expect(page.getByText(/^Contrato ativo em Contratos/)).toBeVisible();
   await page.goto("/locacao?busca=98.765");

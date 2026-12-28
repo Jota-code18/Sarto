@@ -25,7 +25,11 @@ function Rotulo({ nome, className, obrigatorio, children }: { nome: string; clas
     // biome-ignore lint/a11y/noLabelWithoutControl: o campo vem em children
     <label className={cx("block min-w-0 text-[12px] font-medium", className)}>
       {nome}
-      {obrigatorio && <span className="text-erro"> *</span>}
+      {obrigatorio && (
+        <span className="text-erro" data-obrigatorio>
+          {" *"}
+        </span>
+      )}
       {children}
     </label>
   );
@@ -199,7 +203,11 @@ export function ContasPagamento({
                 </span>
               </div>
               <UmaConta c={c} onMuda={(n) => onMuda(contas.map((x) => (x.id === c.id ? n : x)))} />
-              {falta.length > 0 && <p className="mt-3 text-[13px] text-cinza">Falta: {falta.join(", ")}.</p>}
+              {falta.length > 0 && (
+                <p data-falta className="mt-3 text-[13px] text-cinza">
+                  Falta: {falta.join(", ")}.
+                </p>
+              )}
             </li>
           );
         })}

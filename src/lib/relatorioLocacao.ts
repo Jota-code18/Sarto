@@ -1,8 +1,9 @@
 import { aluguelVigente } from "./condicoes";
 import { competencia, type Dia, diasEntre, hoje, maisComp } from "./datas";
 import { arred, brl, num } from "./formato";
+import { comDocsNoContrato } from "./docsNoChecklist";
 import { alertasContrato, intermediacao, situacao, totalCobranca } from "./locacao";
-import type { Chamado, Cobranca, ContaInquilino, Contrato, FunilLocacao, MultaProposta, Regras, Repasse } from "./tipos";
+import type { Chamado, Cobranca, ContaInquilino, Contrato, Documento, FunilLocacao, MultaProposta, Regras, Repasse } from "./tipos";
 
 /**
  * Relatório da gestão de locação: indicadores com meta, o que está fora do lugar e o que está certo.
@@ -47,6 +48,8 @@ export interface Base {
   chamados: Chamado[];
   multas: MultaProposta[];
   funil: FunilLocacao[];
+  /** o que está anexado também marca o checklist do contrato */
+  documentos?: Documento[];
 }
 
 const pct = (a: number, b: number) => (b ? (a / b) * 100 : 0);
@@ -324,7 +327,7 @@ export function relatorioLocacao(b: Base, r: Regras, comp: string = competencia(
     fora.push({ grupo: "Carteira", gravidade: "atencao", imovel: f.imovel, texto: `No funil há ${diasEntre(f.criadoEm, ref)} dias: rever preço ou anúncio` });
 
   // ---------- Proteção: seguro, garantia, reajuste, fim e checklist (alertas por contrato)
-  const alertas = ativos.flatMap((k) => alertasContrato(k, [], b.contasInquilino, r, ref).map((a) => ({ ...a, imovel: k.imovel })));
+  const alertas = ativos.flatMap((k) => alertasContrato(comDocsNoContrato(k, b.documentos ?? [], ref).k, [], b.contasInquilino, r, ref).map((a) => ({ ...a, imovel: k.imovel })));
   const conta = (tipo: string) => alertas.filter((a) => a.tipo === tipo);
   const semSeguro = ativos.filter((k) => !k.seguroVence || k.seguroVence < ref);
   add({
