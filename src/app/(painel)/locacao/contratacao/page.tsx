@@ -186,7 +186,7 @@ export default function FunilContrato() {
           },
           parecer: {
             texto: parecer ? `${parecer.aceita ? "Aceita" : "Recusada"}, parecer registrado por ${parecer.por}` : "Parecer do jurídico pendente",
-            regra: `Quem decide é o jurídico (${quemPode("parecer")}). O parecer dele é registrado aqui no card, com o nome de quem registrou.`,
+            regra: `Quem decide é o jurídico (${quemPode("parecer")}). Registre aqui o parecer recebido: ficam o seu nome e a hora.`,
             ...(parecer ? {} : { aviso: "Falta o parecer. Registre logo abaixo se o jurídico aceitou ou recusou a documentação." }),
           },
           certidoes: autoCertidoes(lido.cert),

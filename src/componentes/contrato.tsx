@@ -5,7 +5,7 @@ import { Botao, Selo } from "@/componentes/ui";
 import { driveValido } from "@/lib/contratacao";
 import { brHora } from "@/lib/datas";
 import { linkSeguro } from "@/lib/protecao";
-import { pode, podeParecer, quemPode } from "@/lib/regras";
+import { podeParecer, quemPode } from "@/lib/regras";
 import { acao, useSarto } from "@/lib/store";
 import type { Parecer } from "@/lib/tipos";
 
@@ -65,9 +65,6 @@ export function Pareceres({ pareceres, origem, onParecer }: { pareceres?: Parece
       )}
       {podeParecer(perfil, origem) ? (
         <div className="space-y-2">
-          {!pode(perfil, "parecer") && (
-            <p className="text-[13px] text-cinza">Quem decide é o jurídico ({quemPode("parecer")}). Registre aqui o parecer recebido: ficam o seu nome e a hora.</p>
-          )}
           <label htmlFor={id} className="block text-[12px] font-medium">
             Observações do jurídico (obrigatório para recusar)
           </label>
