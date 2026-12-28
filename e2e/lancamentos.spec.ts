@@ -37,7 +37,7 @@ test.describe("lançamentos", () => {
     await page.goto("/lancamentos");
     await setinha(page, "Residencial Exemplo").click();
     const exemplo = cartao(page, "Residencial Exemplo");
-    await expect(exemplo.getByText("Tabela V2, importada em")).toBeVisible();
+    await expect(exemplo.locator("[role=tooltip]").getByText("Tabela V2, importada em")).toBeAttached();
     await expect(exemplo.getByRole("button", { name: "Unidade 203, Studio amplo, reservada" })).toBeVisible();
 
     await exemplo.getByLabel("Só livres").check();
@@ -110,7 +110,7 @@ test.describe("lançamentos", () => {
     await expect(page.getByText("Tabela montada: 6 unidades.")).toBeVisible();
 
     const torre = cartao(page, "Torre Montada");
-    await expect(torre.getByText("Tabela V1, montada no painel em")).toBeVisible();
+    await expect(torre.locator("[role=tooltip]").getByText("Tabela V1, montada no painel em")).toBeAttached();
     await expect(torre.getByText("6 unidades em 3 andares.")).toBeVisible();
     await torre.getByRole("button", { name: "Unidade 301, Studio, livre" }).click();
     const gaveta = page.getByRole("dialog");
@@ -192,7 +192,7 @@ test.describe("lançamentos", () => {
     });
     await page.goto("/lancamentos");
     const exemplo = cartao(page, "Residencial Exemplo");
-    await expect(exemplo.getByText("Situação do site lida em")).toBeVisible();
+    await expect(exemplo.locator("[role=tooltip]").getByText("Situação do site lida em")).toBeAttached();
     await expect(exemplo.getByText("de 8").first()).toBeVisible();
     await setinha(page, "Residencial Exemplo").click();
     await expect(exemplo.getByRole("button", { name: "Unidade 301, Studio, vendida" })).toBeVisible();
@@ -227,7 +227,7 @@ test.describe("lançamentos", () => {
         : r.fulfill({ json: { unidades: {}, vagasOcupadas: [], em: "2026-12-19T13:00:00.000Z" } }),
     );
     await page.goto("/lancamentos");
-    await expect(cartao(page, "Residencial Exemplo").getByText("Situação do site lida em")).toBeVisible({ timeout: 15_000 });
+    await expect(cartao(page, "Residencial Exemplo").locator("[role=tooltip]").getByText("Situação do site lida em")).toBeAttached({ timeout: 15_000 });
     await expect(page.getByText("ainda não chegou ao banco")).toHaveCount(0);
   });
 

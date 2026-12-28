@@ -1,7 +1,7 @@
 "use client";
 import { Ban, ChartNoAxesColumn, ChevronDown, CircleCheck, Clock, LayoutGrid, Pencil, Plus, RefreshCw, TrendingUp, Upload, UserRound } from "lucide-react";
 import { type ChangeEvent, type ReactNode, useEffect, useId, useState } from "react";
-import { Dinheiro } from "@/componentes/formulario";
+import { Dinheiro, Informacao } from "@/componentes/formulario";
 import { Botao, Confirmar, cx, Escolha, estiloBotao, Gaveta, ListaInfo, Nota, Selo, type Tom, Vazio } from "@/componentes/ui";
 import { useAgora } from "@/componentes/uso";
 import { bate } from "@/lib/busca";
@@ -39,7 +39,7 @@ import { PlantaMarcada } from "./planta";
 import { GavetaReserva } from "./reserva";
 import { GavetaResultado } from "./resultado";
 import { GavetaRitmo } from "./ritmo";
-import { NovidadesDoLancamento } from "./site";
+import { NovidadesDoLancamento, tabelaConferida } from "./site";
 
 type ReservaNumerada = ReservaLancamento & { numero: number };
 
@@ -227,15 +227,8 @@ export function CartaoLancamento({
       </h2>
 
       <div className="mt-1 space-y-1 text-[13px] text-cinza">
-        {e.tabela ? (
-          <p>
-            Tabela {e.tabela.versao || "sem versão"},{" "}
-            {e.planta ? `montada no painel em ${br(e.tabela.importadaEm)}.` : `importada em ${br(e.tabela.importadaEm)} (${e.tabela.arquivo}).`}
-          </p>
-        ) : (
-          <p>Sem tabela de vendas ainda.</p>
-        )}
-        <LinhaSituacao e={e} viva={viva} />
+        {!e.tabela && <p>Sem tabela de vendas ainda.</p>}
+        <LinhaSituacao e={e} viva={viva} conferida={grava ? tabelaConferida(e, doSite) : undefined} />
         <LinhaRegistro e={e} />
         {grava && <NovidadesDoLancamento e={e} leitura={doSite} onAplica={aplicarSite} />}
       </div>
@@ -491,20 +484,59 @@ function PrecoDaUnidade({ unidade, manual, onMuda }: { unidade: UnidadeVenda; ma
   );
 }
 
-function LinhaSituacao({ e, viva }: { e: Empreendimento; viva: Leitura<SituacaoAoVivo> }) {
-  if (!e.fonteSituacao) return <p>Situação marcada à mão: toque na unidade para mudar.</p>;
+/**
+ * À vista fica só o "Ler agora"; de onde veio a tabela e quando o site foi lido ficam no "i". Quem pede a leitura vê a
+ * hora dela quando chega. Erro aparece sempre.
+ */
+function LinhaSituacao({ e, viva, conferida }: { e: Empreendimento; viva: Leitura<SituacaoAoVivo>; conferida?: string }) {
+  // a leitura que estava na tela no clique: a hora aparece quando chega outra no lugar dela
+  const [noClique, setNoClique] = useState<SituacaoAoVivo | null>();
+  const t = e.tabela;
+  const lida = e.fonteSituacao && viva.dados ? `Situação do site lida em ${brHora(viva.dados.em)}.` : undefined;
+  const sobre = [
+    t && `Tabela ${t.versao || "sem versão"}, ${e.planta ? `montada no painel em ${br(t.importadaEm)}` : `importada em ${br(t.importadaEm)} (${t.arquivo})`}.`,
+    lida,
+    conferida,
+  ].filter((x) => !!x);
   return (
-    <div className="flex flex-wrap items-center gap-2" role="status">
-      {viva.lendo && !viva.dados ? <span>Lendo a situação no site…</span> : viva.dados ? <span>Situação do site lida em {brHora(viva.dados.em)}.</span> : null}
-      {viva.erro && (
-        <span className="text-erro">
-          {viva.erro}
-          {viva.dados && " Mostrando a última leitura."}
-        </span>
+    <div className="relative flex flex-wrap items-center gap-x-2">
+      {e.fonteSituacao ? (
+        <Botao
+          pequeno
+          tom="texto"
+          icone={RefreshCw}
+          carregando={viva.lendo}
+          onClick={() => {
+            setNoClique(viva.dados);
+            viva.ler();
+          }}
+        >
+          Ler agora
+        </Botao>
+      ) : (
+        <span>Situação marcada à mão: toque na unidade para mudar.</span>
       )}
-      <Botao pequeno tom="texto" icone={RefreshCw} carregando={viva.lendo} onClick={viva.ler}>
-        Ler agora
-      </Botao>
+      {sobre.length > 0 && (
+        <Informacao
+          naLinha
+          sobre="a tabela e a situação"
+          texto={sobre.map((x) => (
+            <span key={x} className="block">
+              {x}
+            </span>
+          ))}
+        />
+      )}
+      <span role="status">
+        {viva.erro ? (
+          <span className="text-erro">
+            {viva.erro}
+            {viva.dados && " Mostrando a última leitura."}
+          </span>
+        ) : (
+          noClique !== undefined && viva.dados !== noClique && lida
+        )}
+      </span>
     </div>
   );
 }

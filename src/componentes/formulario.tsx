@@ -330,13 +330,16 @@ export function Secao({
   );
 }
 
-/** Ícone "i" que mostra um texto curto ao passar o mouse, focar pelo teclado ou tocar */
-function Informacao({ sobre, texto }: { sobre: string; texto: string }) {
+/**
+ * Ícone "i" que mostra um texto curto ao passar o mouse, focar pelo teclado ou tocar. Com `naLinha`, o balão se alinha
+ * ao bloco `relative` em volta, e não ao ícone: no meio de uma linha ele sairia da tela do celular.
+ */
+export function Informacao({ sobre, texto, naLinha }: { sobre: string; texto: ReactNode; naLinha?: boolean }) {
   const id = useId();
   // null: abre com o mouse ou o foco; false: a pessoa fechou, e fica fechada até sair e voltar
   const [aberta, setAberta] = useState<boolean | null>(null);
   return (
-    <span className="group relative inline-flex">
+    <span className={cx("group inline-flex", !naLinha && "relative")}>
       <button
         type="button"
         aria-label={`Sobre ${sobre}`}

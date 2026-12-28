@@ -31,6 +31,11 @@ function frase(x: NovidadesDoSite, site: SiteDoLancamento): string {
   return `${versao}${partes.length ? `: ${partes.join(", ")}` : ""}.`;
 }
 
+/** Quando a tabela do site foi conferida e está igual à do painel. Com diferença, quem fala é o aviso do card. */
+export function tabelaConferida(e: Empreendimento, { dados: site }: Leitura<SiteDoLancamento>): string | undefined {
+  return e.fonteTour && site?.tabela && !novidadesDoSite(e, site) ? `Tabela igual à do site, conferida em ${brHora(site.em)}.` : undefined;
+}
+
 /**
  * O que o site da incorporadora tem de diferente do painel. A tabela não troca sozinha: a pessoa vê o que mudou e
  * confirma. Quem já reservou mantém o preço.
@@ -52,7 +57,7 @@ export function NovidadesDoLancamento({ e, leitura, onAplica }: { e: Empreendime
   return (
     <>
       {site.erroTabela && <Nota tom="alerta">{site.erroTabela}</Nota>}
-      {x ? (
+      {x && (
         <Nota tom="alerta">
           <span className="flex flex-wrap items-center justify-between gap-2">
             <span>{frase(x, site)}</span>
@@ -61,8 +66,6 @@ export function NovidadesDoLancamento({ e, leitura, onAplica }: { e: Empreendime
             </Botao>
           </span>
         </Nota>
-      ) : (
-        site.tabela && <p className="text-[13px] text-cinza">Tabela igual à do site, conferida em {brHora(site.em)}.</p>
       )}
       <Gaveta
         aberta={aberta && !!x}
