@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { comExemplos } from "./apoio";
+import { dadosVazios } from "../src/lib/base";
 
 // pessoas e imóveis inventados
 const semRolagem = async (page: Page) => expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
@@ -279,4 +280,40 @@ test("funil: sem conta do jurídico, a locação registra o parecer do dossiê, 
   await g.getByRole("button", { name: "Com ressalva", exact: true }).click();
   await expect(g.getByText(/^Com ressalva por /)).toBeVisible();
   await semRolagem(page);
+});
+
+test("funil: card na coluna de cancelados não conta dias parado, no quadro nem no Início", async ({ page }) => {
+  await comExemplos(page, "locacao", (d) => {
+    const c = {
+      ...d.contratacoes[0],
+      checklist: {},
+      pareceres: [],
+      etapas: undefined,
+      drive: "",
+      driveEm: undefined,
+      criadoEm: "2026-01-05",
+      entrouEm: "2026-01-05T12:00:00.000Z",
+    };
+    // só estes dois cards: o Início mostra os 14 primeiros lembretes
+    Object.assign(d, dadosVazios());
+    d.contratacoes = [
+      { ...c, id: "ctl_vivo", imovel: "Casa que segue", coluna: "proposta" },
+      { ...c, id: "ctl_cancelado", imovel: "Casa que parou", coluna: "col_fim" },
+    ];
+    d.quadros = [
+      {
+        id: "contratoLocacao",
+        colunas: [
+          { id: "proposta", nome: "Proposta fechada" },
+          { id: "col_fim", nome: "Contrato Cancelado" },
+        ],
+      },
+    ];
+  });
+  await page.goto("/locacao/contratacao");
+  await expect(page.getByRole("button", { name: /Casa que segue/ })).toContainText(/Parado há \d+ dias/);
+  await expect(page.getByRole("button", { name: /Casa que parou/ })).not.toContainText("Parado");
+  await page.goto("/");
+  await expect(page.getByText(/^Parado há .*Casa que segue/).first()).toBeVisible();
+  await expect(page.getByText(/^Parado há .*Casa que parou/)).toHaveCount(0);
 });
