@@ -1,7 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { cobrarCertidoes, comLeitura, jaAssinado, lerCertidao, montarDossie, nomeCertidao, parteDoNegocio, resumoDossie, situacaoCert } from "./certidoes";
+import {
+  certidoesPadrao,
+  certidoesPorEscolher,
+  cobrarCertidoes,
+  comLeitura,
+  jaAssinado,
+  lerCertidao,
+  montarDossie,
+  nomeCertidao,
+  parteDoNegocio,
+  resumoDossie,
+  situacaoCert,
+} from "./certidoes";
 import type { Partes } from "./documentos";
-import { certidaoPeloNome, certidoesSoltas, dossieDe, dossieQueRecebe, guardarCertidao, levarAoDossie, quemTemCertidao, tituloDoDossie } from "./dossieLocacao";
+import { acompanharPessoas, certidaoPeloNome, certidoesSoltas, dossieDe, dossieQueRecebe, guardarCertidao, levarAoDossie, quemTemCertidao, tituloDoDossie } from "./dossieLocacao";
 import { REGRAS } from "./regras";
 import type { Documento } from "./tipos";
 
@@ -216,4 +228,46 @@ it("no contrato assinado, certidão vencida não é pendência; no card, é", ()
   expect(jaAssinado({ origem: "locacao", origemId: "k1" }, [{ id: "k1" }])).toBe(true);
   expect(jaAssinado({ origem: "locacao", origemId: "card" }, [{ id: "k1" }])).toBe(false);
   expect(jaAssinado({ origem: "venda", origemId: "k1" }, [{ id: "k1" }])).toBe(false);
+});
+
+describe("o dossiê ainda em rascunho segue as pessoas do contrato", () => {
+  const id = ids();
+  const parte = (papel: string, nome: string, documento = "") => parteDoNegocio(papel, pessoa(nome, documento), id());
+  const lia = parte("Inquilino", "Lia Exemplo");
+  const beto = parte("Fiador", "Beto Exemplo");
+  const base = montarDossie({ titulo: "Teste", origem: "locacao", partes: [lia, beto] }, id, "2026-12-22");
+  /** a equipe já tirou a primeira certidão da inquilina */
+  const escolhido = { ...base, certidoes: base.certidoes.slice(1), selecao: { feita: { por: "V", em: "2026-12-22" } } };
+  const de = (d: typeof base, parteId: string) => d.certidoes.filter((c) => c.parteId === parteId).map((c) => c.tipo);
+
+  it("corrigir o nome ou o CPF mantém o que foi escolhido", () => {
+    const d = acompanharPessoas(escolhido, [parte("Inquilino", "Lia Exemplo Corrigida", "111.444.777-35"), parte("Fiador", "Beto Exemplo")], id);
+    expect(d.partes.map((x) => [x.id, x.nome, x.doc])).toEqual([
+      [lia.id, "Lia Exemplo Corrigida", "111.444.777-35"],
+      [beto.id, "Beto Exemplo", ""],
+    ]);
+    expect(d.certidoes).toEqual(escolhido.certidoes);
+    expect(certidoesPorEscolher(d)).toBe(false);
+  });
+  it("quem saiu leva as suas, e quem entrou traz as de uso comum e pede a escolha de novo", () => {
+    const sem = acompanharPessoas(escolhido, [parte("Inquilino", "Lia Exemplo")], id);
+    expect(de(sem, beto.id)).toEqual([]);
+    expect(certidoesPorEscolher(sem)).toBe(false);
+    const rui = parte("Inquilino", "Rui Exemplo");
+    const com = acompanharPessoas(escolhido, [parte("Inquilino", "Lia Exemplo"), rui, parte("Fiador", "Beto Exemplo")], id);
+    expect(de(com, lia.id)).toEqual(de(escolhido, lia.id));
+    expect(de(com, rui.id)).toEqual(certidoesPadrao("PF"));
+    expect(certidoesPorEscolher(com)).toBe(true);
+  });
+  it("de pessoa para empresa a lista é outra", () => {
+    const empresa = parte("Fiador", "Beto Exemplo", "11.222.333/0001-81");
+    const d = acompanharPessoas(escolhido, [parte("Inquilino", "Lia Exemplo"), empresa], id);
+    expect(empresa.tipo).toBe("PJ");
+    expect(de(d, empresa.id)).toEqual(certidoesPadrao("PJ"));
+    expect(certidoesPorEscolher(d)).toBe(true);
+  });
+  it("dossiê antigo, sem escolha, não é cobrado", () => {
+    expect(certidoesPorEscolher({})).toBe(false);
+    expect(certidoesPorEscolher({ selecao: {} })).toBe(true);
+  });
 });

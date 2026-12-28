@@ -1,5 +1,5 @@
 import { arquivosDe } from "./anexos";
-import { montarDossie, parteDoNegocio } from "./certidoes";
+import { certidoesPadrao, montarDossie, parteDoNegocio } from "./certidoes";
 import { type Dia, hoje } from "./datas";
 import type { Partes } from "./documentos";
 import { semAcento, soDigitos } from "./formato";
@@ -72,7 +72,7 @@ const PAPEL: Record<string, string> = {
 };
 
 /** De quem é o documento: o papel guardado nele ou, no que foi anexado sem dizer, o que o nome conta */
-function donoDoDocumento(d: Pick<Documento, "nome" | "papel">, quem: QuemTemCertidao[]): QuemTemCertidao {
+export function donoDoDocumento(d: Pick<Documento, "nome" | "papel">, quem: QuemTemCertidao[]): QuemTemCertidao {
   const n = semAcento(d.nome);
   const papel = PAPEL[d.papel ?? ""] ?? (/fiador/.test(n) ? "Fiador" : /proprietari|locador/.test(n) ? "Proprietário" : /imovel/.test(n) ? "Imóvel" : "Inquilino");
   // fiador que não está no cadastro do contrato entra sem nome, para alguém completar no dossiê
@@ -109,6 +109,28 @@ const parteDe = (d: Dossie, de: QuemTemCertidao) => {
   const iguais = d.partes.filter((p) => p.papel === de.papel);
   return iguais.find((p) => mesmoNome(p.nome, de.nome)) ?? (de.papel === "Coproprietário" || de.varios ? undefined : iguais[0]);
 };
+
+/**
+ * O dossiê ainda em rascunho segue as pessoas do contrato: quem entrou traz as certidões de uso comum,
+ * quem saiu leva as suas, e quem só teve o nome ou o CPF corrigido mantém o que já foi escolhido. De
+ * pessoa para empresa a lista é outra, então a escolha dela recomeça.
+ */
+export function acompanharPessoas(d: Dossie, pessoas: Parte[], id: () => string): Dossie {
+  const livres = [...d.partes];
+  const tirar = (serve: (x: Parte) => boolean) => {
+    const i = livres.findIndex(serve);
+    return i < 0 ? undefined : livres.splice(i, 1)[0];
+  };
+  const peloNome = pessoas.map((p) => tirar((x) => x.papel === p.papel && mesmoNome(x.nome, p.nome)));
+  let recomeca = false;
+  const pares = pessoas.map((p, i) => {
+    const antes = peloNome[i] ?? tirar((x) => x.papel === p.papel);
+    if (antes && antes.tipo === p.tipo) return { parte: { ...antes, nome: p.nome, doc: p.doc }, certidoes: d.certidoes.filter((c) => c.parteId === antes.id) };
+    recomeca = true;
+    return { parte: p, certidoes: certidoesPadrao(p.tipo).map((tipo): Certidao => ({ id: id(), parteId: p.id, tipo, status: "pendente" })) };
+  });
+  return { ...d, partes: pares.map((x) => x.parte), certidoes: pares.flatMap((x) => x.certidoes), ...(recomeca ? { selecao: {} } : {}) };
+}
 
 /**
  * Guarda o arquivo na certidão que estava a emitir ou, se ela já tem arquivo, numa nova. Entra sem

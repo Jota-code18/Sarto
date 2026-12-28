@@ -1,7 +1,8 @@
 import { faltaAniversario } from "./agenda";
 import { jaAssinado, ondeFicaODossie, resumoDossie } from "./certidoes";
 import { CHECK_CORRETOR } from "./comercial";
-import { atraso, ETAPAS_CONTRATO } from "./contratacao";
+import { lerCard } from "./cardDaLocacao";
+import { atraso } from "./contratacao";
 import { agora, br, competencia, diasEntre, hoje, maisComp, maisDias, prazo } from "./datas";
 import { pendenciasDosCasos } from "./acordo";
 import { paraNotificar, prazosAbertos } from "./despejo";
@@ -12,6 +13,7 @@ import { aDescontar, DESCONTAR_DE, nomeConta } from "./financeiro";
 import { brl } from "./formato";
 import { dividirComissao, ETAPAS_VENDA, emContrato, horasAte, prazoPix } from "./juridico";
 import { alertasContrato, gerarCobrancas, intermediacao, situacao, totalCobranca } from "./locacao";
+import { avisosDoCard, escolhidosDa } from "./prazosEtapa";
 import { colunaDoCard, colunasDe } from "./quadro";
 import { pendenciasDosContratos } from "./contratoReserva";
 import { pendenciasDasReservas } from "./reservas";
@@ -219,17 +221,22 @@ function pendencias(d: Dados, r: Regras): Pend[] {
       grave: false,
       perfis: ["locacao"],
     });
+  const doFunil = colunasDe(d.quadros, "contratoLocacao");
   for (const c of d.contratacoes ?? []) {
-    const h = atraso(c, r.prazoAnaliseHoras);
-    if (h !== null)
+    const nomeColuna = doFunil.find((x) => x.id === colunaDoCard(doFunil, c.coluna))?.nome;
+    for (const a of avisosDoCard(c, lerCard(c, d, h).check, { horas: r.prazoAnaliseHoras, diasParado: r.contratoParadoDias, hoje: h, docs: d.documentos ?? [], nomeColuna }))
       add({
-        id: `ctl${c.id}`,
+        id: a.tipo === "horas" ? `ctl${c.id}` : `ctl${c.id}:${a.tipo}:${a.etapa}`,
         area: "Locação",
-        texto: `${ETAPAS_CONTRATO.find((e) => e.id === c.coluna)?.nome ?? "Contrato"} passou de ${r.prazoAnaliseHoras}h: ${c.imovel}`,
+        texto: `${a.texto}: ${c.imovel}`,
         detalhe: c.inquilino.nome,
         href: `/locacao/contratacao?c=${encodeURIComponent(c.id)}`,
-        grave: true,
-        perfis: ["locacao", "juridico", "socios"],
+        grave: a.grave,
+        // o lembrete vai a quem cuida da etapa; o atraso chega também aos sócios
+        perfis:
+          a.tipo === "horas" && !escolhidosDa(c, a.etapa).length
+            ? ["locacao", "juridico", "socios"]
+            : [...new Set<Perfil>([...a.responsaveis, ...(a.grave ? (["socios"] as const) : [])])],
       });
   }
   for (const c of d.chamados.filter((c) => c.status === "aberto"))

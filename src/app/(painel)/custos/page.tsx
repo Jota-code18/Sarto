@@ -160,7 +160,7 @@ export default function Custos() {
               )}
               <Botao
                 tom="cheio"
-                disabled={!ed.valor}
+                falta={[!ed.valor && "valor"]}
                 onClick={() => {
                   salvar("custos", ed);
                   avisar("Custo lançado");

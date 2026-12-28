@@ -147,8 +147,8 @@ export default function Consulta() {
                   ))}
                 </select>
               </label>
-              <Botao type="submit" tom="cheio" disabled={st === "buscando" || nome.trim().split(/\s+/).length < 2}>
-                {st === "buscando" ? "Buscando…" : "Buscar"}
+              <Botao type="submit" tom="cheio" carregando={st === "buscando"} falta={[nome.trim().split(/\s+/).length < 2 && "nome completo"]}>
+                Buscar
               </Botao>
             </form>
           </Cartao>
@@ -217,8 +217,8 @@ export default function Consulta() {
               CNPJ
               <input className="campo mt-1" inputMode="numeric" value={cnpj} onChange={(e) => setCnpj(e.target.value)} />
             </label>
-            <Botao type="submit" disabled={soDigitos(cnpj).length !== 14 || stE === "buscando"}>
-              {stE === "buscando" ? "Buscando…" : "Consultar"}
+            <Botao type="submit" carregando={stE === "buscando"} falta={[soDigitos(cnpj).length !== 14 && "CNPJ com 14 números"]}>
+              Consultar
             </Botao>
           </form>
           {stE === "erro" && <p className="mt-3 text-[13px] text-erro">Não encontrei ou o serviço está ocupado. Confira o número e tente de novo.</p>}

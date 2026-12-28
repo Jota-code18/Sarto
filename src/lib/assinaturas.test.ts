@@ -8,6 +8,7 @@ import {
   corpoQualificacao,
   eventoDoWebhook,
   faltaNoAssinante,
+  faltaNosAssinantes,
   statusDoEnvelope,
   validarEnvio,
   validarEnvioAcordo,
@@ -215,5 +216,13 @@ describe("permissão das assinaturas", () => {
     expect(posso({ perfil: "juridico", acessos: [] }, "modelos", true)).toBe(true);
     expect(posso({ perfil: "socios", acessos: [] }, "modelos", true)).toBe(true);
     expect(posso({ perfil: "comercial", acessos: [] }, "minutas", true)).toBe(true);
+  });
+});
+
+describe("o que falta na lista de quem assina", () => {
+  it("diz de quem é cada falta, e lista vazia também falta", () => {
+    expect(faltaNosAssinantes([])).toEqual(["quem assina"]);
+    expect(faltaNosAssinantes([ana])).toEqual([]);
+    expect(faltaNosAssinantes([{ ...ana, email: "ana@" }, { ...ana, nome: "" }, ana])).toEqual(["Ana Exemplo Teste (e-mail válido)", "nome e sobrenome"]);
   });
 });

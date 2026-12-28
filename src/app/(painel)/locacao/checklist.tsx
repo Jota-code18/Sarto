@@ -1,8 +1,10 @@
 "use client";
 import type { ReactNode } from "react";
-import { type DocsDe, DocsNoItem, EscolhaDosDocumentos, ForaDaSelecao, ListaDocs, OutrosDocumentos, ResumoDosDocumentos } from "@/componentes/documentos";
-import { ComIndice, irPara, SecaoComTitulo } from "@/componentes/indice";
-import { Anexar, Fita, type ItemAuto, Itens, Nota } from "@/componentes/ui";
+import { type DocsDe, DocsNoItem, ForaDaSelecao, ListaDocs, OutrosDocumentos, ResumoDosDocumentos } from "@/componentes/documentos";
+import { ComDocumentoAoLado } from "@/componentes/documentoAoLado";
+import { ComIndice, SecaoComTitulo } from "@/componentes/indice";
+import { ReceberArquivos } from "@/componentes/receberArquivos";
+import { Anexar, Botao, Fita, type ItemAuto, Itens, Nota } from "@/componentes/ui";
 import { brHora, hoje } from "@/lib/datas";
 import { comDocsNoContrato, lugarNaSaida, lugarNoContrato, porLugar } from "@/lib/docsNoChecklist";
 import { type Dono, faltaEscolher, GRUPOS_DOC, resumoDocumentos, situacaoDocumentos } from "@/lib/documentos";
@@ -54,7 +56,7 @@ const trocarAntigo =
  * O checklist do contrato e os documentos numa lista só: cada arquivo embaixo do item que ele prova, e
  * no fim só o que não é de nenhum. Na intermediação não há itens a cobrar: ficam os documentos.
  */
-export function ChecklistDoContrato({ k, onMuda, de: base, escolhendo, onEscolhendo }: Props & { escolhendo: boolean; onEscolhendo: (sim: boolean) => void }) {
+export function ChecklistDoContrato({ k, onMuda, de: base, onEscolher }: Props & { /** abre a escolha dos documentos, que ocupa a tela */ onEscolher: () => void }) {
   const documentos = useSarto((s) => s.dados.documentos);
   const adm = !intermediacao(k);
   const de: DocsDe = { ...base, onAntigo: trocarAntigo(k, onMuda) };
@@ -84,77 +86,77 @@ export function ChecklistDoContrato({ k, onMuda, de: base, escolhendo, onEscolhe
   );
 
   return (
-    <ComIndice
-      rotulo="Partes do checklist"
-      topo={adm ? <Fita parte={feitos} total={CHECK_CONTRATO.length} rotulo="Checklist" /> : undefined}
-      secoes={[
-        { id: ancora("documentos"), nome: "Documentação", feito: !!check.documentos },
-        ...grupos.map((x) => ({ id: ancora(`doc-${x.g}`), nome: nomeDoGrupo(x.g), dentro: true, nota: ate(x.r.ok, x.r.total), feito: x.r.total > 0 && x.r.faltam === 0 })),
-        ...(adm
-          ? PARTES.map((p) => ({
-              id: ancora(p.id),
-              nome: p.nome,
-              feito: p.itens.every((i) => check[i]),
-              ...(p.itens.length > 1 ? { nota: ate(p.itens.filter((i) => check[i]).length, p.itens.length) } : {}),
-            }))
-          : []),
-        { id: ancora("outros"), nome: "Outros documentos" },
-      ]}
-    >
-      <div className="space-y-6">
-        <SecaoComTitulo id={ancora("documentos")} titulo="Documentação">
-          <div className="space-y-2">
-            {adm && lista(["documentos"], { documentos: <Avulso anexo={avulso("documentos")} nome="Documentação completa" onMuda={mudarAvulso("documentos")} /> })}
-            {porEscolher || escolhendo ? (
-              <div className="rounded-[var(--radius-cartao)] border border-linha p-4">
-                <EscolhaDosDocumentos
-                  {...de}
-                  onPronto={() => {
-                    onEscolhendo(false);
-                    irPara(ancora("documentos"));
-                  }}
-                />
-              </div>
-            ) : (
-              <>
-                <ResumoDosDocumentos partes={de.partes} docs={docs.filter((x) => x.item.dono !== "saida")} onMudar={() => onEscolhendo(true)} />
-                <ForaDaSelecao docs={docs} {...de} />
-              </>
-            )}
-            {k.status !== "ativo" && <Nota>Os documentos da saída ficam na aba Saída.</Nota>}
-          </div>
-        </SecaoComTitulo>
-        {grupos.map((x) => (
-          <SecaoComTitulo key={x.g} id={ancora(`doc-${x.g}`)} titulo={nomeDoGrupo(x.g)} nota={ate(x.r.ok, x.r.total)}>
-            <div className="pt-1">
-              <ListaDocs docs={x.docs} {...de} />
+    <ComDocumentoAoLado>
+      <ComIndice
+        rotulo="Partes do checklist"
+        topo={adm ? <Fita parte={feitos} total={CHECK_CONTRATO.length} rotulo="Checklist" /> : undefined}
+        secoes={[
+          { id: ancora("documentos"), nome: "Documentação", feito: !!check.documentos },
+          ...grupos.map((x) => ({ id: ancora(`doc-${x.g}`), nome: nomeDoGrupo(x.g), dentro: true, nota: ate(x.r.ok, x.r.total), feito: x.r.total > 0 && x.r.faltam === 0 })),
+          ...(adm
+            ? PARTES.map((p) => ({
+                id: ancora(p.id),
+                nome: p.nome,
+                feito: p.itens.every((i) => check[i]),
+                ...(p.itens.length > 1 ? { nota: ate(p.itens.filter((i) => check[i]).length, p.itens.length) } : {}),
+              }))
+            : []),
+          { id: ancora("outros"), nome: "Outros documentos" },
+        ]}
+      >
+        <div className="space-y-6">
+          <SecaoComTitulo id={ancora("documentos")} titulo="Documentação">
+            <div className="space-y-2">
+              {adm && lista(["documentos"], { documentos: <Avulso anexo={avulso("documentos")} nome="Documentação completa" onMuda={mudarAvulso("documentos")} /> })}
+              {porEscolher ? (
+                <div className="space-y-2 rounded-[var(--radius-cartao)] bg-linho p-4 text-[13px]">
+                  <p>Escolha o que este contrato precisa. A lista aparece aqui, separada por pessoa.</p>
+                  <Botao pequeno tom="cheio" onClick={onEscolher}>
+                    Escolher documentos
+                  </Botao>
+                </div>
+              ) : (
+                <>
+                  <ResumoDosDocumentos partes={de.partes} docs={docs.filter((x) => x.item.dono !== "saida")} onMudar={onEscolher} />
+                  <ForaDaSelecao docs={docs} {...de} />
+                  <ReceberArquivos partes={de.partes} docs={docs} />
+                </>
+              )}
+              {k.status !== "ativo" && <Nota>Os documentos da saída ficam na aba Saída.</Nota>}
             </div>
           </SecaoComTitulo>
-        ))}
-        {adm &&
-          PARTES.map((p) => (
-            <SecaoComTitulo key={p.id} id={ancora(p.id)} titulo={p.nome}>
-              {lista(
-                p.itens,
-                Object.fromEntries(
-                  p.itens.map((i) => [
-                    i,
-                    lugares[i] || avulso(i) ? (
-                      <div key={i} className="space-y-2">
-                        <DocsNoItem do={lugares[i]} {...de} />
-                        <Avulso anexo={avulso(i)} nome={p.nome} onMuda={mudarAvulso(i)} />
-                      </div>
-                    ) : null,
-                  ]),
-                ),
-              )}
+          {grupos.map((x) => (
+            <SecaoComTitulo key={x.g} id={ancora(`doc-${x.g}`)} titulo={nomeDoGrupo(x.g)} nota={ate(x.r.ok, x.r.total)}>
+              <div className="pt-1">
+                <ListaDocs docs={x.docs} {...de} />
+              </div>
             </SecaoComTitulo>
           ))}
-        <SecaoComTitulo id={ancora("outros")} titulo="Outros documentos">
-          <OutrosDocumentos docs={docs} soltos={[]} {...de} />
-        </SecaoComTitulo>
-      </div>
-    </ComIndice>
+          {adm &&
+            PARTES.map((p) => (
+              <SecaoComTitulo key={p.id} id={ancora(p.id)} titulo={p.nome}>
+                {lista(
+                  p.itens,
+                  Object.fromEntries(
+                    p.itens.map((i) => [
+                      i,
+                      lugares[i] || avulso(i) ? (
+                        <div key={i} className="space-y-2">
+                          <DocsNoItem do={lugares[i]} {...de} />
+                          <Avulso anexo={avulso(i)} nome={p.nome} onMuda={mudarAvulso(i)} />
+                        </div>
+                      ) : null,
+                    ]),
+                  ),
+                )}
+              </SecaoComTitulo>
+            ))}
+          <SecaoComTitulo id={ancora("outros")} titulo="Outros documentos">
+            <OutrosDocumentos docs={docs} soltos={[]} {...de} />
+          </SecaoComTitulo>
+        </div>
+      </ComIndice>
+    </ComDocumentoAoLado>
   );
 }
 

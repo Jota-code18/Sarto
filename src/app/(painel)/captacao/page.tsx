@@ -124,7 +124,8 @@ function Fotos({ c, onMuda }: { c: Captacao; onMuda: (c: Captacao) => void }) {
           <Botao
             tom="cheio"
             pequeno
-            disabled={c.fotos.length < min || !pode(perfil, "fotos")}
+            disabled={!pode(perfil, "fotos")}
+            falta={c.fotos.length < min && `Faltam fotos: ${c.fotos.length} de ${min}.`}
             title={!pode(perfil, "fotos") ? `Quem aprova: ${quemPode("fotos")}` : undefined}
             onClick={() => {
               const f = acao().feito();
@@ -522,7 +523,7 @@ export default function Pagina() {
                         {i + 1}. {e.nome}
                       </h3>
                       {e.id === "juridico" && (
-                        <Botao pequeno onClick={() => setAba("dossie")} disabled={!existe} title={!existe ? "Salve o card antes" : undefined}>
+                        <Botao pequeno onClick={() => setAba("dossie")} falta={!existe && "Salve o card antes de abrir o dossiê."}>
                           Dossiê de certidões
                         </Botao>
                       )}

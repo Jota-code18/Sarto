@@ -174,7 +174,7 @@ export function Finalizar({
   if (!f.mostra)
     return (
       <p className="text-[13px] text-cinza">
-        {QUADROS[quadro].finalizar} fica na coluna {ultima}.{falta.length > 0 && ` Até lá falta ${falta.length === 1 ? "1 item" : `${falta.length} itens`}.`}
+        {QUADROS[quadro].finalizar} fica na coluna {ultima}.{falta.length > 0 && ` Até lá ${falta.length === 1 ? "falta 1 item" : `faltam ${falta.length} itens`}.`}
       </p>
     );
   return (
@@ -191,7 +191,7 @@ export function Finalizar({
           </ul>
         </div>
       )}
-      <Botao tom="cheio" disabled={!f.pode} onClick={onFinalizar}>
+      <Botao tom="cheio" falta={f.pode ? undefined : falta.length ? falta : "O card ainda não chegou à última coluna."} onClick={onFinalizar}>
         {QUADROS[quadro].finalizar}
       </Botao>
     </div>

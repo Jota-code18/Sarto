@@ -135,7 +135,7 @@ export function LancamentosContrato({ contratoId, comp, onMuda }: { contratoId: 
           <div className="mt-4 flex flex-wrap items-center gap-2">
             <Botao
               tom="cheio"
-              disabled={falta.length > 0}
+              falta={falta}
               onClick={() => {
                 const novo = !lista.some((l) => l.id === ed.id);
                 // locador fora da conta: taxa e DIMOB não se aplicam

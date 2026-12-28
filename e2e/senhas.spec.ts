@@ -76,15 +76,20 @@ test.describe("banco de senhas", () => {
     // cadastro
     await page.getByRole("button", { name: "Nova senha" }).click();
     const g = page.getByRole("dialog");
-    await expect(g.getByRole("button", { name: "Salvar" })).toBeDisabled();
+    await g.getByRole("button", { name: "Salvar" }).click();
+    await expect(page.getByText("Falta: a que se refere, tipo, senha.", { exact: true })).toBeVisible();
     await g.getByLabel("A que se refere").fill("Alarme da porta dos fundos");
     await g.getByLabel("Senha", { exact: true }).fill("1234#");
     await expect(g.getByLabel("Senha", { exact: true })).toHaveAttribute("type", "password");
     // sem o tipo, e sem o nome quando é de uma pessoa, não salva
-    await expect(g.getByRole("button", { name: "Salvar" })).toBeDisabled();
+    await g.getByRole("button", { name: "Salvar" }).click();
+    await expect(page.getByText("Falta: tipo.", { exact: true })).toBeVisible();
     await g.getByLabel("Tipo").selectOption("alarme");
     await g.getByLabel("De quem é").selectOption("pessoa");
-    await expect(g.getByRole("button", { name: "Salvar" })).toBeDisabled();
+    await g.getByRole("button", { name: "Salvar" }).click();
+    await expect(page.getByText("Falta: pessoa.", { exact: true })).toBeVisible();
+    await expect(g.getByLabel("Pessoa")).toBeFocused();
+    expect(pedidos.some((p) => p.metodo === "POST")).toBe(false);
     await g.getByLabel("Pessoa").fill("Pessoa A");
     await g.getByLabel("Login").fill("usuário 3");
     await g.getByLabel("Observações").fill("teclado ao lado do portão");

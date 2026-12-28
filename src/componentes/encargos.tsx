@@ -384,7 +384,7 @@ function FormConta({
 
       {rodape &&
         createPortal(
-          <Botao tom="cheio" className="max-sm:flex-auto" onClick={guardar} disabled={!!erroLinha || lendo}>
+          <Botao tom="cheio" className="max-sm:flex-auto" onClick={guardar} disabled={lendo} falta={erroLinha}>
             Salvar conta
           </Botao>,
           rodape,

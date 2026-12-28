@@ -1423,7 +1423,7 @@ export default function Financeiro() {
               )}
               {salva && tipoDe(cp) === "pagar" && !cp.aprovada && aprova && !cp.pagoEm && (
                 <Botao
-                  disabled={!cp.valor}
+                  falta={[!cp.valor && "valor"]}
                   onClick={() => {
                     const { jaPago, ...c } = cp;
                     setCp({ ...aprovar(c), jaPago });
@@ -1432,7 +1432,7 @@ export default function Financeiro() {
                   Aprovar
                 </Botao>
               )}
-              <Botao tom="cheio" disabled={!cp.valor || !cp.categoria.trim()} onClick={() => salvarConta(cp)}>
+              <Botao tom="cheio" falta={[!cp.valor && "valor", !cp.categoria.trim() && "categoria"]} onClick={() => salvarConta(cp)}>
                 {cp.jaPago ? (tipoDe(cp) === "pagar" ? "Lançar como paga" : "Lançar como recebida") : salva ? "Salvar" : "Lançar"}
               </Botao>
             </>
@@ -1456,7 +1456,7 @@ export default function Financeiro() {
               )}
               <Botao
                 tom="cheio"
-                disabled={!la.descricao || !la.valor}
+                falta={[!la.descricao && "descrição", !la.valor && "valor"]}
                 onClick={() => {
                   const { sai: s, ...l } = la;
                   salvar("lancamentos", comCentro({ ...l, valor: s ? -Math.abs(l.valor) : Math.abs(l.valor) }, centros));

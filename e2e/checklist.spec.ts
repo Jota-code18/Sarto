@@ -55,10 +55,11 @@ test("funil: card novo escolhe os documentos, e o arquivo marca o item do checkl
   await page.goto("/locacao/contratacao");
   await page.getByRole("button", { name: "Nova proposta" }).click();
   const g = page.getByRole("dialog");
-  // o Salvar travado diz o que falta e leva ao campo, de qualquer aba
+  // o Salvar diz o que falta e leva ao campo, de qualquer aba
   await g.getByRole("tab", { name: "Dossiê" }).click();
-  await expect(g.getByRole("button", { name: "Salvar", exact: true })).toBeDisabled();
-  await g.getByRole("button", { name: "Falta para salvar: imóvel" }).click();
+  await expect(g.getByRole("button", { name: "Falta para salvar: imóvel" })).toBeVisible();
+  await g.getByRole("button", { name: "Salvar", exact: true }).click();
+  await expect(page.getByText("Falta: imóvel.", { exact: true })).toBeVisible();
   await expect(g.getByRole("textbox", { name: /^Imóvel/ })).toBeFocused();
   await page.keyboard.type("Casa do checklist");
   await g.getByRole("group", { name: "Inquilino", exact: true }).getByLabel(/^Nome/).first().fill("Lia Teste");
@@ -68,7 +69,7 @@ test("funil: card novo escolhe os documentos, e o arquivo marca o item do checkl
   await g.getByRole("button", { name: "Escolher documentos" }).click();
   const inquilino = g.getByRole("group", { name: /^Inquilino/ });
   await inquilino.getByRole("checkbox", { name: /residência/ }).uncheck();
-  await g.getByRole("button", { name: /^Concluir: \d+ a obter$/ }).click();
+  await g.getByRole("button", { name: /^Concluir sem certidões: \d+ a obter$/ }).click();
   await expect(g.getByText(/^Escolhidos por /)).toBeVisible();
   await expect(g.getByLabel(FOTO)).toHaveCount(0);
   await g.getByRole("button", { name: "Salvar e continuar" }).click();

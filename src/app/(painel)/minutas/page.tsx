@@ -130,24 +130,19 @@ function EditarMinuta({ m, onFecha }: { m: Minuta; onFecha: () => void }) {
             )}
             {f.status === "em_revisao" && (
               <>
-                <Botao
-                  disabled={!gabi || !f.notas.trim()}
-                  title={!f.notas.trim() ? "Escreva o que ajustar" : undefined}
-                  onClick={() => gravar({ ...f, status: "ajustar", revisao: feito() })}
-                >
+                <Botao disabled={!gabi} falta={[!f.notas.trim() && "notas da revisão, com o que ajustar"]} onClick={() => gravar({ ...f, status: "ajustar", revisao: feito() })}>
                   Devolver
                 </Botao>
                 <Botao
                   tom="cheio"
-                  disabled={!gabi || !modelo?.validado || (vazios.length > 0 && !manual) || (manual && /\{\{/.test(f.texto))}
-                  title={
-                    !gabi
-                      ? `Quem libera: ${quemPode("minuta")}`
-                      : !modelo?.validado
-                        ? "O modelo ainda não foi validado pela Gabi"
-                        : vazios.length
-                          ? `Campos vazios: ${vazios.map(nomeCampo).join(", ")}`
-                          : undefined
+                  disabled={!gabi}
+                  title={gabi ? undefined : `Quem libera: ${quemPode("minuta")}`}
+                  falta={
+                    !modelo?.validado
+                      ? "O modelo ainda não foi validado pela Gabi."
+                      : manual
+                        ? /\{\{/.test(f.texto) && "O texto ainda tem campo entre chaves, como {{nome}}: preencha ou apague."
+                        : vazios.map(nomeCampo)
                   }
                   onClick={() => {
                     const r = feito();
@@ -361,7 +356,7 @@ function EditarModelo({ m, onFecha }: { m: Modelo; onFecha: () => void }) {
               Excluir
             </Botao>
             <Botao
-              disabled={!f.nome || !f.corpo}
+              falta={[!f.nome && "nome", !f.corpo && "texto do modelo"]}
               onClick={() => {
                 // qualquer mudança no texto derruba a validação
                 salvar("modelos", { ...f, validado: f.corpo === m.corpo ? f.validado : undefined });
@@ -373,7 +368,8 @@ function EditarModelo({ m, onFecha }: { m: Modelo; onFecha: () => void }) {
             </Botao>
             <Botao
               tom="cheio"
-              disabled={!gabi || !f.corpo || !f.nome}
+              disabled={!gabi}
+              falta={[!f.nome && "nome", !f.corpo && "texto do modelo"]}
               title={gabi ? undefined : `Quem valida: ${quemPode("minuta")}`}
               onClick={() => {
                 salvar("modelos", { ...f, validado: feito() });
@@ -601,7 +597,7 @@ export default function Minutas() {
         rodape={
           <Botao
             tom="cheio"
-            disabled={!modSel}
+            falta={[!modSel && "modelo"]}
             onClick={() => {
               const x = dados.modelos.find((y) => y.id === modSel);
               if (x) criar(x, origem);

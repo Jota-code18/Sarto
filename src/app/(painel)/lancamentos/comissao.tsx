@@ -196,7 +196,7 @@ export function ComissaoDaReserva({ e, r, naoSalva }: { e: Empreendimento; r: Re
             tom="cheio"
             icone={HandCoins}
             carregando={indo}
-            disabled={!certo || naoSalva}
+            falta={naoSalva ? "Salve a reserva antes de lançar." : [!certo && (primeiro ? `em quantas parcelas a Sarto recebe, de 1 a ${MAX_VEZES}` : "primeiro recebimento")]}
             onClick={() => void mandar({ acao: "comissao", vezes, primeiro }, "Comissão lançada no financeiro.")}
           >
             Lançar no financeiro

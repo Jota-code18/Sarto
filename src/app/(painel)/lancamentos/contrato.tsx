@@ -6,7 +6,7 @@ import { useState } from "react";
 import { comChave, conferirNoClicksign, EnvioFeito, ListaAssinantes, mandarAoClicksign, TOM_CONTRATO, useClicksign } from "@/componentes/assinatura";
 import { Botao, Confirmar, estiloBotao, Nota, Selo } from "@/componentes/ui";
 import { abrir } from "@/lib/arquivos";
-import { faltaNoAssinante } from "@/lib/assinaturas";
+import { faltaNosAssinantes } from "@/lib/assinaturas";
 import {
   assinantesDaReserva,
   atualizarMinuta,
@@ -116,7 +116,7 @@ export function ContratoDaReserva({ e, r, instante, naoSalva }: { e: Empreendime
             <p className="text-[13px] text-cinza">Dá para gerar assim: o que falta aparece em destaque no contrato, e a Gabi só libera completo.</p>
           )}
           {naoSalva && <p className="text-[13px] text-cinza">Salve a reserva antes de gerar: o contrato usa o que está salvo.</p>}
-          <Botao tom="cheio" icone={FilePlus2} disabled={naoSalva} onClick={gerar}>
+          <Botao tom="cheio" icone={FilePlus2} falta={naoSalva && "Salve a reserva antes de gerar o contrato."} onClick={gerar}>
             Gerar contrato
           </Botao>
         </>
@@ -169,7 +169,7 @@ export function ContratoDaReserva({ e, r, instante, naoSalva }: { e: Empreendime
             <Botao tom="texto" onClick={() => setAssinantes(null)}>
               Cancelar
             </Botao>
-            <Botao tom="cheio" disabled={!assinantes.length || assinantes.some(faltaNoAssinante)} carregando={indo} onClick={mandar}>
+            <Botao tom="cheio" falta={faltaNosAssinantes(assinantes)} carregando={indo} onClick={mandar}>
               {`Enviar para ${assinantes.length} ${assinantes.length === 1 ? "assinante" : "assinantes"}`}
             </Botao>
           </div>

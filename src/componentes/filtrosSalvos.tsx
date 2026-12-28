@@ -68,7 +68,7 @@ export function FiltrosSalvos<T extends Record<string, string>>({ lista, atual, 
             value={nome}
             onChange={(e) => setNome(e.target.value)}
           />
-          <Botao pequeno type="submit" disabled={!nome.trim()}>
+          <Botao pequeno type="submit" falta={!nome.trim() && "Dê um nome ao filtro."}>
             Salvar
           </Botao>
           <Botao pequeno tom="texto" onClick={() => setNome(null)}>

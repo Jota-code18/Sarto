@@ -6,6 +6,7 @@ import { NOMES_FINALIDADE, NOMES_MOBILIA, temMoveis } from "@/lib/locacao";
 import { ehPJ, emFrase, ESTADOS_CIVIS, faltaNaQualificacao } from "@/lib/partes";
 import type { Pessoa, PrazoAdministracao, Qualificacao } from "@/lib/tipos";
 import { ComIndice } from "./indice";
+import { irAoQueFalta } from "./irAoQueFalta";
 
 const mostrarNumero = (v: number) => (v ? v.toLocaleString("pt-BR", { maximumFractionDigits: 4 }) : "");
 import { Botao, cx } from "./ui";
@@ -47,23 +48,7 @@ export function obrigatoriosVazios(campos: CampoDef[], v: unknown) {
   return campos.filter((c) => c.obrigatorio && (!c.se || c.se(v as Record<string, unknown>)) && !lerCaminho(v, c.k)).map((c) => c.nome.toLowerCase());
 }
 
-/**
- * Leva ao que falta no formulário aberto: o primeiro campo obrigatório vazio ou, sem nenhum, o primeiro
- * aviso de falta. Espera a aba dos dados aparecer.
- */
-function irAoQueFalta() {
-  requestAnimationFrame(() =>
-    requestAnimationFrame(() => {
-      const campos = [...document.querySelectorAll<HTMLLabelElement>("dialog[open] label:has([data-obrigatorio])")].map((l) => l.control);
-      const vazio = campos.find((c) => c instanceof HTMLInputElement && !c.value.trim());
-      const alvo = vazio ?? document.querySelector<HTMLElement>("dialog[open] [data-falta]");
-      if (vazio) vazio.focus({ preventScroll: true });
-      alvo?.scrollIntoView({ block: "center" });
-    }),
-  );
-}
-
-/** Ao lado do Salvar travado: o que falta, e o caminho até lá */
+/** Ao lado do Salvar: o que falta, e o caminho até lá */
 export function FaltaParaSalvar({ falta, onDados }: { falta: string[]; onDados: () => void }) {
   if (!falta.length) return null;
   return (
@@ -72,7 +57,7 @@ export function FaltaParaSalvar({ falta, onDados }: { falta: string[]; onDados: 
       className="min-h-11 min-w-0 flex-1 basis-full text-left text-[13px] underline underline-offset-4 sm:basis-0"
       onClick={() => {
         onDados();
-        irAoQueFalta();
+        irAoQueFalta(falta);
       }}
     >
       Falta para salvar: {falta.join(", ")}
@@ -348,24 +333,24 @@ export function Secao({
 /** Ícone "i" que mostra um texto curto ao passar o mouse, focar pelo teclado ou tocar */
 function Informacao({ sobre, texto }: { sobre: string; texto: string }) {
   const id = useId();
-  const [aberta, setAberta] = useState(false);
+  // null: abre com o mouse ou o foco; false: a pessoa fechou, e fica fechada até sair e voltar
+  const [aberta, setAberta] = useState<boolean | null>(null);
   return (
     <span className="group relative inline-flex">
       <button
         type="button"
         aria-label={`Sobre ${sobre}`}
         aria-describedby={id}
-        aria-expanded={aberta}
+        aria-expanded={!!aberta}
         className="toque -my-2 inline-flex items-center justify-center rounded-full text-cinza transition-colors hover:text-tinta focus-visible:text-tinta"
-        onClick={(e) => {
-          if (aberta) e.currentTarget.blur();
-          setAberta(!aberta);
-        }}
-        onBlur={() => setAberta(false)}
+        onClick={() => setAberta(!aberta)}
+        onMouseEnter={() => aberta === false && setAberta(null)}
+        onBlur={() => setAberta(null)}
         onKeyDown={(e) => {
           if (e.key !== "Escape") return;
+          // o Esc fecha só o balão, não a gaveta atrás dele
+          e.preventDefault();
           setAberta(false);
-          e.currentTarget.blur();
         }}
       >
         <Info aria-hidden className="size-4" />
@@ -375,7 +360,8 @@ function Informacao({ sobre, texto }: { sobre: string; texto: string }) {
         role="tooltip"
         className={cx(
           "absolute top-full left-0 z-20 w-72 max-w-[calc(100vw-3rem)] rounded-[var(--radius-campo)] bg-carvao px-3 py-2 text-[13px] leading-relaxed font-normal text-papel shadow-[var(--shadow-flutua)]",
-          aberta ? "block" : "hidden group-hover:block group-focus-within:block",
+          aberta ? "block" : "hidden",
+          aberta === null && "group-hover:block group-focus-within:block",
         )}
       >
         {texto}

@@ -114,7 +114,7 @@ export default function Pendencias() {
               </Botao>
               <Botao
                 tom="cheio"
-                disabled={!ed.item || !ed.quem}
+                falta={[!ed.item && "item", !ed.quem && "quem envia"]}
                 onClick={() => {
                   salvar("pendencias", ed);
                   setEd(null);

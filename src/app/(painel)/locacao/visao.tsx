@@ -133,12 +133,12 @@ export function VisaoDoContrato({
 
   if (!adm)
     return (
-      <div className="space-y-4">
+      <div className="@container space-y-4">
         <Nota>
           Intermediação: a Sarto fez a locação. Cobrança, repasse e manutenção ficam com o proprietário, então este contrato não entra no semáforo, nas cobranças nem nos relatórios
           da administração.
         </Nota>
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid gap-4 @2xl:grid-cols-2">
           <Bloco titulo="Valores e prazo" acao={editar}>
             <ListaInfo
               itens={[
@@ -162,7 +162,7 @@ export function VisaoDoContrato({
     );
 
   return (
-    <div className="space-y-4">
+    <div className="@container space-y-4">
       {alertas && alertas.length > 0 && (
         <Bloco titulo={alertas.length === 1 ? "1 ponto pede atenção" : `${alertas.length} pontos pedem atenção`}>
           <ul className="divide-y divide-linha/70">
@@ -184,7 +184,7 @@ export function VisaoDoContrato({
         </Bloco>
       )}
       {alertas?.length === 0 && <Nota tom="ok">Contrato em dia.</Nota>}
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid gap-4 @2xl:grid-cols-2">
         <Bloco titulo="Aluguel e repasse" acao={editar}>
           <ListaInfo
             itens={[

@@ -74,7 +74,10 @@ test("a promessa assinada libera a comissão, que entra parcelada no financeiro 
   await expect(comissao(page).getByLabel("Em quantas parcelas a Sarto recebe")).toHaveValue("3");
   await expect(comissao(page).getByRole("list", { name: "Parcelas da comissão" }).getByRole("listitem")).toHaveCount(3);
   await comissao(page).getByLabel("Em quantas parcelas a Sarto recebe").fill("0");
-  await expect(comissao(page).getByRole("button", { name: "Lançar no financeiro" })).toBeDisabled();
+  await comissao(page).getByRole("button", { name: "Lançar no financeiro" }).click();
+  await expect(page.getByText(/^Falta: em quantas parcelas a Sarto recebe/)).toBeVisible();
+  await expect(comissao(page).getByLabel("Em quantas parcelas a Sarto recebe")).toBeFocused();
+  expect(pedidos).toEqual([]);
   await comissao(page).getByLabel("Em quantas parcelas a Sarto recebe").fill("2");
   await comissao(page).getByRole("button", { name: "Lançar no financeiro" }).click();
   await expect(page.getByText("Comissão lançada no financeiro.")).toBeVisible();

@@ -53,6 +53,8 @@ export interface DocsDoItem {
   ok: number;
   total: number;
   completos: boolean;
+  /** aceitos com pendência: contam como ok, mas não podem sumir da vista */
+  ressalvas: number;
 }
 export interface DocsPorLugar {
   lugares: Record<string, DocsDoItem>;
@@ -73,8 +75,8 @@ export function porLugar(s: SituacaoDoc[], lugar: (x: Lugar) => string | undefin
     Object.entries(juntos).map(([id, docs]) => {
       // e-mail e telefone aparecem junto, mas não seguram um item que é de papel
       const papeis = docs.filter((x) => !x.item.dado);
-      const { ok, total, faltam } = resumoDocumentos(papeis.length ? papeis : docs);
-      return [id, { docs, ok, total, completos: total > 0 && faltam === 0 }];
+      const { ok, total, faltam, ressalvas } = resumoDocumentos(papeis.length ? papeis : docs);
+      return [id, { docs, ok, total, completos: total > 0 && faltam === 0, ressalvas }];
     }),
   );
   return { lugares, soltos };

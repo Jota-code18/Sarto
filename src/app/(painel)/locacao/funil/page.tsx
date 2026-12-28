@@ -242,7 +242,7 @@ export default function CaptacaoLocacao() {
               )}
               <Botao
                 tom="cheio"
-                disabled={!ed.imovel}
+                falta={[!ed.imovel && "imóvel"]}
                 onClick={() => {
                   salvar("funil", ed);
                   avisar("Salvo");

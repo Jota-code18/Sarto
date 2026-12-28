@@ -15,6 +15,7 @@ export default {
     "src/lib/financeiro.ts",
     "src/lib/recorrencia.ts",
     "src/lib/contratacao.ts",
+    "src/lib/prazosEtapa.ts",
     "src/lib/fin/comissao.ts",
     "src/lib/fin/dinheiro.ts",
     "src/lib/fin/compromissos.ts",

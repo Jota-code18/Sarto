@@ -159,7 +159,8 @@ export default function Aprovacoes() {
                       <Botao
                         pequeno
                         tom="cheio"
-                        disabled={!pode(perfil, "comissao") || !c.valido}
+                        disabled={!pode(perfil, "comissao")}
+                        falta={!c.valido && "A soma dos participantes passa de 100%: reveja na venda."}
                         title={pode(perfil, "comissao") ? undefined : `Quem aprova: ${quemPode("comissao")}`}
                         onClick={() => {
                           mudar("vendas", v.id, { comissaoStatus: "aprovada", comissaoAprovada: feito(), checklist: { ...v.checklist, ok: feito() } });

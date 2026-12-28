@@ -138,7 +138,7 @@
     max-height: none;
     color: inherit;
   }
-  html:has(dialog[open]) {
+  html:has(dialog[open]:not(.lado)) {
     overflow: hidden;
   }
   dialog::backdrop {
@@ -247,6 +247,9 @@
   text-align: right;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+.tabela tr.aberta td {
+  background: var(--color-linho);
 }
 .tabela tbody tr:last-child td {
   border-bottom: 0;
@@ -377,6 +380,30 @@ label:has(> input[type="file"]) {
 }
 .gaveta.larga {
   width: min(1040px, 100vw);
+}
+/* o cadastro grande, no computador: tudo ao lado do menu fixo (252px)… */
+.gaveta.cheia {
+  inset: 0 0 0 252px;
+  z-index: 35;
+  width: auto;
+  height: 100dvh;
+  border-radius: 0;
+  box-shadow: none;
+}
+/* …ou um painel à direita, e a página de trás encolhe para a lista continuar inteira e em uso */
+:root {
+  --painel-ao-lado: clamp(480px, 42vw, 760px);
+}
+.gaveta.lado {
+  inset: 0 0 0 auto;
+  z-index: 35;
+  width: var(--painel-ao-lado);
+  height: 100dvh;
+  border-left: 1px solid var(--color-linha);
+  border-radius: 0;
+}
+html:has(.gaveta.lado[open]) .moldura {
+  padding-right: var(--painel-ao-lado);
 }
 .caixa {
   margin: auto;

@@ -372,7 +372,7 @@ export function PainelVendas({ fase }: { fase: "pos" | "contrato" }) {
               {(aba === "dados" || !existe) && (
                 <Botao
                   tom="cheio"
-                  disabled={!ed.imovel}
+                  falta={[!ed.imovel && "imóvel"]}
                   onClick={() => {
                     if (!existe) registrar(emContrato(ed) ? "Contrato de venda" : "Pós-captação", `incluiu ${ed.imovel} no quadro`);
                     gravar(ed);
@@ -624,7 +624,7 @@ export function PainelVendas({ fase }: { fase: "pos" | "contrato" }) {
                   {ed.comissaoStatus === "calcular" && (
                     <Botao
                       tom="cheio"
-                      disabled={!div.valido || !existe}
+                      falta={existe ? !div.valido && "A soma passa de 100%. Reveja os participantes." : "Salve a venda antes de enviar o relatório."}
                       onClick={() => {
                         gravar({ ...ed, comissaoStatus: "enviada", checklist: { ...ed.checklist, relatorio: feito() } });
                         registrar("Comissão", `enviou relatório de ${brl(div.total)} (${ed.imovel})`);
@@ -763,7 +763,7 @@ function NovoParticipante({ onIncluir }: { onIncluir: (p: { nome: string; papel:
       <Botao
         className="mt-3"
         pequeno
-        disabled={!p.nome || !p.pct}
+        falta={[!p.nome && "nome", !p.pct && "% da comissão"]}
         onClick={() => {
           onIncluir(p);
           setP({ nome: "", papel: "", pct: 0 });

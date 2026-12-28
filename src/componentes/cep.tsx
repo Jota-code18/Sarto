@@ -48,7 +48,7 @@ export function BuscarCep({ cep, onAchou, sozinho }: { cep: string; onAchou: (e:
   }, [d, sozinho]);
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-      <Botao pequeno icone={MapPin} disabled={d.length !== 8} carregando={estado === "buscando"} onClick={() => buscar(d)}>
+      <Botao pequeno icone={MapPin} falta={d.length !== 8 && "Digite o CEP com 8 números para buscar o endereço."} carregando={estado === "buscando"} onClick={() => buscar(d)}>
         Preencher o endereço pelo CEP
       </Botao>
       <span className="text-[13px] text-cinza" role="status">

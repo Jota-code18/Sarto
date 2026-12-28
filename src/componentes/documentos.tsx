@@ -1,26 +1,26 @@
 "use client";
-import { useState } from "react";
+import { useId, useRef, useState } from "react";
 import {
+  aceitarComRessalva,
   anexoAntigoDe,
-  concluirEscolha,
   type EscolhaDocs,
   escolherDocs,
   GRUPOS_DOC,
   novoDocumento,
   type Partes,
   resumoDocumentos,
+  semRessalva,
   type SituacaoDoc,
-  situacaoDocumentos,
 } from "@/lib/documentos";
 import { arquivosDe } from "@/lib/anexos";
 import { brHora } from "@/lib/datas";
 import type { DocsDoItem } from "@/lib/docsNoChecklist";
 import { certidaoPeloNome, dossieQueRecebe, guardarCertidao, quemTemCertidao } from "@/lib/dossieLocacao";
 import { novoId } from "@/lib/formato";
+import { apagarRascunho, chaveRascunho, guardarRascunho, lerRascunho } from "@/lib/rascunho";
 import { acao, useSarto } from "@/lib/store";
 import type { Anexo, Documento } from "@/lib/tipos";
 import { CertidoesSoltas } from "./certidoesSoltas";
-import { EscolherDocumentos } from "./escolherDocumentos";
 import { usePosso } from "./ficha";
 import { Anexar, Botao, Fita, Nota, Selo } from "./ui";
 
@@ -31,6 +31,8 @@ const SELO: Record<SituacaoDoc["estado"], [string, "ok" | "alerta" | "erro" | "n
   opcional: ["Se aplicável", "neutro"],
   dispensado: ["Não se aplica", "neutro"],
 };
+
+const COM_RESSALVA: (typeof SELO)["ok"] = ["Com ressalva", "alerta"];
 
 /** O contrato ou card de que são os documentos, e o que a tela faz com cada um */
 export interface DocsDe {
@@ -55,6 +57,100 @@ function ArquivoDoc({ doc, rotulo }: { doc: Documento; rotulo: string }) {
       comObs={comObs(doc.tipo)}
       onMuda={(a) => (a ? salvar("documentos", { ...doc, arquivo: a }) : remover("documentos", doc.id))}
     />
+  );
+}
+
+/**
+ * Aceitar um documento que tem uma pendência: ele deixa de travar, e o motivo fica à vista até alguém
+ * resolver. O motivo digitado fica neste aparelho até ser aceito ou cancelado.
+ */
+function RessalvaDoDoc({ doc, nome, vale }: { doc: Documento; nome: string; vale: boolean }) {
+  const { salvar, feito, avisar } = acao();
+  const chave = chaveRascunho("ressalva", doc.id);
+  const [motivo, setMotivo] = useState<string | null>(() => lerRascunho<string>(localStorage, chave, Date.now())?.valor ?? null);
+  const [erro, setErro] = useState(false);
+  const campo = useRef<HTMLInputElement>(null);
+  const id = useId();
+  const fechar = () => {
+    apagarRascunho(localStorage, chave);
+    setMotivo(null);
+    setErro(false);
+  };
+  // venceu depois da ressalva: ela não cobre mais, e dá para aceitar de novo
+  if (doc.ressalva && vale)
+    return (
+      <div className="flex w-full flex-wrap items-center gap-x-3 rounded-[var(--radius-campo)] bg-linho px-3 py-1">
+        <p className="min-w-40 flex-1 py-1.5">
+          {doc.ressalva.motivo}{" "}
+          <span className="text-cinza">
+            Aceito por {doc.ressalva.por}, {brHora(doc.ressalva.em)}
+          </span>
+        </p>
+        <button
+          type="button"
+          aria-label={`Ressalva resolvida: ${nome}`}
+          className="min-h-11 text-[12px] underline underline-offset-4"
+          onClick={() => {
+            salvar("documentos", semRessalva(doc));
+            avisar(`${nome}: ressalva resolvida`, "ok", () => salvar("documentos", doc));
+          }}
+        >
+          Resolvida
+        </button>
+      </div>
+    );
+  if (motivo === null)
+    return (
+      <button type="button" aria-label={`Aceitar com ressalva: ${nome}`} className="min-h-11 text-[12px] text-cinza underline underline-offset-4" onClick={() => setMotivo("")}>
+        Aceitar com ressalva
+      </button>
+    );
+  const aceitar = () => {
+    const n = aceitarComRessalva(doc, motivo, feito());
+    if (!n) {
+      setErro(true);
+      return campo.current?.focus();
+    }
+    salvar("documentos", n);
+    fechar();
+  };
+  return (
+    <div className="flex w-full flex-wrap items-end gap-2 pb-1.5">
+      <label className="min-w-48 flex-1 text-[12px] font-medium" htmlFor={id}>
+        O que ficou pendente em {nome}
+        <input
+          ref={campo}
+          id={id}
+          // biome-ignore lint/a11y/noAutofocus: quem clicou para abrir o campo vai escrever nele; com rascunho, o foco não pula
+          autoFocus={motivo === ""}
+          className="campo mt-1"
+          value={motivo}
+          maxLength={200}
+          placeholder="Ex.: conta de luz de 4 meses atrás, manda a nova até sexta"
+          aria-invalid={erro}
+          aria-describedby={erro ? `${id}-erro` : undefined}
+          onChange={(e) => {
+            setMotivo(e.target.value);
+            setErro(false);
+            guardarRascunho(localStorage, chave, e.target.value, Date.now());
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") aceitar();
+          }}
+        />
+        {erro && (
+          <span id={`${id}-erro`} role="alert" className="mt-1 block text-erro">
+            Escreva o motivo: é ele que lembra a pendência depois.
+          </span>
+        )}
+      </label>
+      <Botao pequeno tom="cheio" onClick={aceitar}>
+        Aceitar
+      </Botao>
+      <Botao pequeno tom="texto" onClick={fechar}>
+        Cancelar
+      </Botao>
+    </div>
   );
 }
 
@@ -86,7 +182,7 @@ export function ListaDocs({ docs, ...de }: DocsDe & { docs: SituacaoDoc[] }) {
   return (
     <ul className="divide-y divide-linha/70 rounded-[var(--radius-campo)] border border-linha px-3">
       {lista.map((x) => {
-        const [texto, tom] = SELO[x.estado];
+        const [texto, tom] = x.ressalva ? COM_RESSALVA : SELO[x.estado];
         const dispensavel = !x.item.dado && (x.estado === "falta" || x.estado === "opcional" || x.estado === "dispensado");
         const antigo = anexoAntigoDe(x.item.id);
         return (
@@ -104,7 +200,10 @@ export function ListaDocs({ docs, ...de }: DocsDe & { docs: SituacaoDoc[] }) {
                 <span className="text-[12px] text-cinza">Preencha nos dados</span>
               )
             ) : x.doc ? (
-              <ArquivoDoc doc={x.doc} rotulo={x.item.nome} />
+              <>
+                <ArquivoDoc doc={x.doc} rotulo={x.item.nome} />
+                {(x.estado === "ok" || x.estado === "vencido") && <RessalvaDoDoc doc={x.doc} nome={x.item.nome} vale={!!x.ressalva} />}
+              </>
             ) : x.anexo ? (
               <Anexar
                 anexo={x.anexo}
@@ -139,37 +238,11 @@ export function DocsNoItem({ do: d, ...de }: DocsDe & { do: DocsDoItem | undefin
   return (
     <details open={aberto} onToggle={(e) => setAberto(e.currentTarget.open)}>
       <summary className="flex min-h-11 cursor-pointer items-center text-[12px] text-cinza underline underline-offset-4">
-        {d.completos ? `${d.total === 1 ? "1 documento, completo" : `${d.total} documentos, completos`}` : `${d.ok} de ${d.total} documentos`}
+        {d.completos ? (d.total === 1 ? "1 documento, completo" : `${d.total} documentos, completos`) : `${d.ok} de ${d.total} documentos`}
+        {d.ressalvas > 0 && `, ${d.ressalvas} com ressalva`}
       </summary>
       <ListaDocs docs={d.docs} {...de} />
     </details>
-  );
-}
-
-/** Quais documentos pedir. Vale também antes de salvar: a escolha fica junto do que foi digitado. */
-export function EscolhaDosDocumentos({ partes, onEscolha, onPronto }: DocsDe & { onPronto: () => void }) {
-  const documentos = useSarto((s) => s.dados.documentos);
-  const { feito } = acao();
-  const s = situacaoDocumentos(partes, documentos);
-  return (
-    <div className="space-y-6">
-      <div>
-        <h3 className="text-[16px] font-semibold">Quais documentos este contrato precisa?</h3>
-        <p className="mt-1 text-[13px] text-cinza">
-          A lista já vem marcada pelo caso: garantia, mobília e pessoa física ou empresa. Desmarque o que não vai pedir. Dá para mudar depois.
-        </p>
-      </div>
-      <EscolherDocumentos partes={partes} onMuda={onEscolha} />
-      <Botao
-        tom="cheio"
-        onClick={() => {
-          onEscolha(concluirEscolha(partes, feito()));
-          onPronto();
-        }}
-      >
-        Concluir: {resumoDocumentos(s.filter((x) => !x.item.dado)).faltam} a obter
-      </Botao>
-    </div>
   );
 }
 
@@ -177,12 +250,25 @@ export function EscolhaDosDocumentos({ partes, onEscolha, onPronto }: DocsDe & {
 export function ResumoDosDocumentos({ partes, docs, onMudar }: { partes: Partes; docs: SituacaoDoc[]; onMudar: () => void }) {
   const r = resumoDocumentos(docs);
   const feita = partes.docsSelecao?.feita;
+  const comRessalva = docs.filter((x) => x.ressalva);
   return (
     <div>
       <p className="mb-2 text-[13px]">
         {r.faltam === 0 ? "Documentação completa." : `${r.ok} de ${r.total} documentos ok. ${r.faltam === 1 ? "Falta 1." : `Faltam ${r.faltam}.`}`}
       </p>
       <Fita parte={r.ok} total={r.total} />
+      {comRessalva.length > 0 && (
+        <div className="mt-3 rounded-[var(--radius-campo)] bg-linho px-3 py-2 text-[13px]">
+          <p className="font-medium">{comRessalva.length === 1 ? "1 documento aceito com ressalva" : `${comRessalva.length} documentos aceitos com ressalva`}</p>
+          <ul className="mt-1 space-y-0.5">
+            {comRessalva.map((x) => (
+              <li key={x.item.id}>
+                {x.item.nome} ({GRUPOS_DOC[x.item.dono]}): {x.ressalva?.motivo}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       <div className="mt-2 flex flex-wrap items-center gap-x-3">
         <Botao pequeno onClick={onMudar}>
           {feita ? "Mudar a seleção" : "Escolher documentos"}

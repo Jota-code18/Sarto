@@ -3,6 +3,7 @@ import { ArrowLeftRight, Check, ChevronLeft, ChevronRight, Plus, Repeat, Tag, Un
 import { useCallback, useEffect, useId, useState } from "react";
 import { useRascunho } from "@/componentes/rascunho";
 import { Abas, Botao, Cartao, Escolha, Esqueleto, Gaveta, Nota, Numero, Numeros, Segurar, Selo, Tabela, Vazio } from "@/componentes/ui";
+import type { Falta } from "@/lib/falta";
 import { br, brComp, brCompLongo, brCurto, competencia, hoje, maisComp } from "@/lib/datas";
 import { reais } from "@/lib/fin/dinheiro";
 import { CONTA_A_CLASSIFICAR, CONTA_SALDOS_INICIAIS } from "@/lib/fin/lancamentos";
@@ -57,6 +58,11 @@ interface NovaConta {
 }
 
 /** transferência entre bancos da Sarto (ex.: do Inter para o Sicoob, antes de a parcela sair) */
+const faltaNaTransferencia = (x: EmTransferencia | null): Falta =>
+  x?.de && x.de === x.para
+    ? "Escolha bancos diferentes: um de onde sai e outro para onde vai."
+    : [!x?.de && "saiu de qual banco", !x?.para && "entrou em qual banco", paraCentavos(x?.valor ?? "") <= 0 && "valor"];
+
 interface EmTransferencia {
   pedido: string;
   de: string;
@@ -746,7 +752,7 @@ export function MesNovo() {
         sub={pg ? `${pg.t.descricao} · ${dinheiro(pg.t.valor)}` : undefined}
         onFecha={() => setPg(null)}
         rodape={
-          <Botao tom="cheio" carregando={ocupado} disabled={!pg?.contaId} onClick={() => void pagar()}>
+          <Botao tom="cheio" carregando={ocupado} falta={[!pg?.contaId && (pg?.t.lado === "pagar" ? "saiu de qual banco" : "entrou em qual banco")]} onClick={() => void pagar()}>
             {`${pg?.t.lado === "receber" ? "Receber" : "Pagar"} ${dinheiro(totalPg)}`}
           </Botao>
         }
@@ -806,7 +812,7 @@ export function MesNovo() {
         sub="Não é receita nem despesa: o dinheiro só muda de banco."
         onFecha={() => setTr(null)}
         rodape={
-          <Botao tom="cheio" carregando={ocupado} disabled={!tr?.de || !tr?.para || tr.de === tr.para || paraCentavos(tr.valor) <= 0} onClick={() => void transferirAgora()}>
+          <Botao tom="cheio" carregando={ocupado} falta={faltaNaTransferencia(tr)} onClick={() => void transferirAgora()}>
             {`Transferir ${dinheiro(tr ? Math.max(paraCentavos(tr.valor), 0) : 0)}`}
           </Botao>
         }
@@ -869,7 +875,7 @@ export function MesNovo() {
         sub={cl ? `${br(cl.data)} · ${cl.original || "Sem descrição"} · ${cl.valor < 0 ? "saiu" : "entrou"} ${dinheiro(Math.abs(cl.valor))}` : undefined}
         onFecha={() => setCl(null)}
         rodape={
-          <Botao tom="cheio" icone={Check} carregando={ocupado} disabled={!cl?.contaId} onClick={() => void classificarAgora()}>
+          <Botao tom="cheio" icone={Check} carregando={ocupado} falta={[!cl?.contaId && "categoria"]} onClick={() => void classificarAgora()}>
             {cl?.juntos && cl.iguais.length ? `Classificar ${cl.iguais.length + 1} movimentos` : "Classificar"}
           </Botao>
         }

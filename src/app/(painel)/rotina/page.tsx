@@ -215,7 +215,7 @@ export default function Rotina() {
               </Botao>
               <Botao
                 tom="cheio"
-                disabled={!es.item}
+                falta={[!es.item && "item"]}
                 onClick={() => {
                   salvar("estoque", es);
                   setEs(null);
@@ -264,7 +264,7 @@ export default function Rotina() {
               </Botao>
               <Botao
                 tom="cheio"
-                disabled={!an.nome || !an.data}
+                falta={[!an.nome && "nome", !an.data && "data"]}
                 onClick={() => {
                   const { data, ...a } = an;
                   salvar("aniversarios", { ...a, dia: data.slice(5) });

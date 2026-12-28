@@ -12,6 +12,7 @@ import { Download, FileText, Plus, Trash2, Upload } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { usePosso } from "@/componentes/ficha";
+import { EscolhaDoContrato, gravarDossieNovo, semDossieNovo, useEscolhaDoContrato } from "@/componentes/escolhaDoContrato";
 import { CampoNumero, FaltaParaSalvar, Formulario, obrigatoriosVazios } from "@/componentes/formulario";
 import { BuscarCep } from "@/componentes/cep";
 import { ReguaDoContrato } from "@/componentes/emails";
@@ -22,7 +23,7 @@ import { ConfirmarSenha } from "@/componentes/senha";
 import { comContas, contasDe, faltaNasContas } from "@/lib/contasPagamento";
 import { Abas, Botao, Busca, Cabecalho, Confirmar, Copiar, cx, Escolha, estiloBotao, Gaveta, ListaInfo, Nota, Numero, Numeros, Selo, Vazio, Tabela } from "@/componentes/ui";
 import { useParam } from "@/componentes/uso";
-import { montarDossie } from "@/lib/certidoes";
+import { certidoesPorEscolher, montarDossie } from "@/lib/certidoes";
 import { br, brComp, competencia, hoje, lerData, maisComp, maisMeses, prazo } from "@/lib/datas";
 import { lerCsv } from "@/lib/extrato";
 import { baixarArquivo, brl, csv, lerValor, novoId, num, semAcento } from "@/lib/formato";
@@ -58,7 +59,7 @@ import { dosOutros } from "@/lib/busca";
 import { faltaNosDonos, faltaNosOcupantes, mudouDestino } from "@/lib/donos";
 import { GRUPOS } from "./campos";
 import { ChecklistDaSaida, ChecklistDoContrato } from "./checklist";
-import { CadastroEmEtapas, etapaGuardada } from "./etapas";
+import { CadastroEmEtapas, type ContratoNovo, etapaDeEscolha, etapaGuardada } from "./etapas";
 import { COR, VisaoDoContrato } from "./visao";
 
 type Aba = "visao" | "dados" | "documentos" | "dossie" | "faturas" | "contas" | "saida";
@@ -106,7 +107,10 @@ function Renovar({ k, r, onRenovar }: { k: Contrato; r: Regras; onRenovar: (n: C
           Novo aluguel
           <input className="campo mt-1 tabular-nums" inputMode="decimal" value={valor} onChange={(e) => setValor(e.target.value)} />
         </label>
-        <Botao disabled={!fim || fim <= k.fim || !(lerValor(valor) > 0)} onClick={() => onRenovar(renovar(k, fim, lerValor(valor), feito()))}>
+        <Botao
+          falta={fim > k.fim ? [!(lerValor(valor) > 0) && "novo aluguel"] : `O novo fim precisa ser depois de ${br(k.fim)}.`}
+          onClick={() => onRenovar(renovar(k, fim, lerValor(valor), feito()))}
+        >
           Registrar renovação
         </Botao>
       </div>
@@ -159,8 +163,8 @@ function Rescisoria({ k }: { k: Contrato }) {
       </p>
       <Botao
         pequeno
-        disabled={!m.valor || !livre}
-        title={!aberta ? "Gere a cobrança do mês em Cobranças primeiro" : !livre ? "A cobrança aberta já tem outro valor extra" : undefined}
+        disabled={!m.valor}
+        falta={aberta ? !livre && "A cobrança aberta já tem outro valor extra." : "Gere a cobrança do mês em Cobranças primeiro."}
         onClick={() => {
           if (!aberta) return;
           salvar("cobrancas", { ...aberta, extra: m.valor, extraMotivo: "Multa rescisória" });
@@ -223,8 +227,8 @@ function Reajuste({ k, onAplicar }: { k: Contrato; onAplicar: (valor: number, da
             <Botao
               pequeno
               tom="cheio"
-              disabled={!pode(perfil, "reajuste") || !r.completo || data > hoje()}
-              title={data > hoje() ? `Só pode aplicar a partir de ${br(data)}` : undefined}
+              disabled={!pode(perfil, "reajuste")}
+              falta={r.completo ? data > hoje() && `Só pode aplicar a partir de ${br(data)}.` : "O índice do mês do reajuste ainda não saiu: este valor é prévia."}
               onClick={() => onAplicar(n.valor, data)}
             >
               Aplicar reajuste
@@ -341,15 +345,15 @@ export default function Locacao() {
   const { dados, regras, perfil, sessao } = useSarto();
   const { salvar, remover, avisar, registrar, varios } = acao();
   const editaContrato = usePosso("contratos", true);
+  const gravaDossie = usePosso("dossies", true);
   const pc = useParam("c");
   const [aberto, setAberto] = useState<string | null>(pc);
-  const [ed, setEd] = useState<Contrato | null>(null);
+  const [ed, setEd] = useState<ContratoNovo | null>(null);
   const pAba = useParam("aba");
   const [aba, setAba] = useState<Aba>(ABAS.find((a) => a.id === pAba)?.id ?? "visao");
-  const [escolhendo, setEscolhendo] = useState(false);
   const [q, setQ] = useBusca("/locacao");
   const [f, setF] = useState<"" | "vermelho" | "amarelo" | "verde">("");
-  const [fd, setFd] = useState<"" | "faltando" | "completos">("");
+  const [fd, setFd] = useState<"" | "faltando" | "completos" | "ressalva">("");
   // administração (cobra e repassa) ou intermediação (só a locação): cada uma na sua aba
   const [modo, setModo] = useState<"adm" | "inter">(() => (dados.contratos.some((k) => k.id === pc && intermediacao(k)) ? "inter" : "adm"));
   const [apaga, setApaga] = useState(false);
@@ -415,19 +419,22 @@ export default function Locacao() {
   const t = semAcento(q);
   const lista = daAba
     .filter((l) => modo === "inter" || !f || l.cor === f)
-    .filter((l) => !fd || (fd === "faltando" ? l.docs.faltam > 0 : l.docs.faltam === 0))
+    .filter((l) => !fd || (fd === "faltando" ? l.docs.faltam > 0 : fd === "ressalva" ? l.docs.ressalvas > 0 : l.docs.faltam === 0))
     .filter((l) => !t || semAcento(`${l.k.codigo} ${l.k.imovel} ${l.k.inquilino.nome} ${l.k.proprietario.nome} ${l.k.matricula ?? ""} ${dosOutros(l.k).join(" ")}`).includes(t))
     .sort((a, b) => ["vermelho", "amarelo", "verde"].indexOf(a.cor) - ["vermelho", "amarelo", "verde"].indexOf(b.cor));
   const ver = linhas.find((l) => l.k.id === aberto);
 
+  const atual: ContratoNovo | null = ed ?? ver?.k ?? null;
+  const existe = !!atual && dados.contratos.some((c) => c.id === atual.id);
+  const doss = atual ? dossieDe(dados.dossies, atual.id) : undefined;
+  const partes = atual ? { ...atual, contratoId: atual.id } : null;
+  const escolha = useEscolhaDoContrato<Contrato>(ed, setEd, { partes, existe, doss });
   const abrir = (k: Contrato, a: Aba = "visao") => {
     setAberto(k.id);
     setEd(comPadroes(k));
     setAba(a);
-    setEscolhendo(false);
+    escolha.fechar();
   };
-  const atual = ed ?? ver?.k ?? null;
-  const existe = !!atual && dados.contratos.some((c) => c.id === atual.id);
   const faltam = atual
     ? [
         ...obrigatoriosVazios(
@@ -451,9 +458,9 @@ export default function Locacao() {
     abrir(novo(), "dados");
   };
   /** Grava o contrato. Se o destino do repasse mudou, pede a senha antes: sem ela, o servidor recusa. */
-  const guardar = (n: Contrato, depois?: () => void) => {
+  const guardar = (n: ContratoNovo, depois?: () => void) => {
     const grava = () => {
-      salvar("contratos", n);
+      salvar("contratos", semDossieNovo(n));
       depois?.();
     };
     if (
@@ -467,16 +474,18 @@ export default function Locacao() {
     else grava();
   };
   /** Marca, arquivo e escolha de documentos gravam na hora: não esperam o Salvar */
-  const gravarJa = (n: Contrato) => {
+  const gravarJa = (n: ContratoNovo) => {
     setEd(n);
     if (existe) guardar(n);
   };
-  const depoisDeCadastrar = (n: Contrato) => {
+  const depoisDeCadastrar = (n: ContratoNovo) => {
     registrar("Locação", `cadastrou o contrato de ${n.imovel}`);
+    gravarDossieNovo(n, { ...n, contratoId: n.id });
     avisar(faltaEscolher(n) ? "Contrato salvo. Agora escolha os documentos." : "Contrato salvo. Agora anexe os documentos.");
     setAberto(n.id);
-    setEscolhendo(false);
+    setEd(semDossieNovo(n));
     setAba("documentos");
+    if (faltaEscolher(n)) escolha.abrir("documentos");
   };
 
   const importar = async (arq?: File) => {
@@ -582,6 +591,8 @@ export default function Locacao() {
     dados.contratos,
   );
   const emEtapas = !!atual && !existe && !inteiro;
+  // dossiê novo: a escolha das certidões também ocupa a tela, até alguém concluir ou deixar para depois
+  const passo = escolha.passo ?? (aba === "dossie" && gravaDossie && doss && certidoesPorEscolher(doss) ? "certidoes" : null);
   const daSaida = atual ? comDocsNoContrato(atual, dados.documentos).k.saida : {};
   const naSaida = CHECK_SAIDA.filter((c) => !daSaida[c.id]);
   return (
@@ -666,6 +677,7 @@ export default function Locacao() {
             { id: "", nome: "Todos" },
             { id: "faltando", nome: "Com documento pendente" },
             { id: "completos", nome: "Documentação completa" },
+            { id: "ressalva", nome: "Com ressalva" },
           ]}
         />
         <FiltrosSalvos
@@ -715,7 +727,7 @@ export default function Locacao() {
           </thead>
           <tbody>
             {lista.map(({ k, docs }) => (
-              <tr key={k.id} className="clica">
+              <tr key={k.id} className={cx("clica", atual?.id === k.id && "aberta")}>
                 <td>
                   <button type="button" className="min-h-11 text-left font-medium hover:underline" onClick={() => abrir(k)}>
                     {k.imovel}
@@ -733,6 +745,7 @@ export default function Locacao() {
                 <td>
                   <button type="button" className="min-h-11 text-left text-[13px] hover:underline" title={docs.nomes.join("\n")} onClick={() => abrir(k, "documentos")}>
                     {faltaEscolher(k) ? <Selo tom="alerta">A escolher</Selo> : docs.faltam === 0 ? <Selo tom="ok">Completos</Selo> : `Faltam ${docs.faltam}`}
+                    {docs.ressalvas > 0 && <span className="block text-[12px] text-cinza">{docs.ressalvas} com ressalva</span>}
                   </button>
                 </td>
               </tr>
@@ -755,7 +768,7 @@ export default function Locacao() {
           </thead>
           <tbody>
             {lista.map(({ k, al, cor, docs, checklist }) => (
-              <tr key={k.id} className="clica">
+              <tr key={k.id} className={cx("clica", atual?.id === k.id && "aberta")}>
                 <td>
                   <button type="button" className="text-left font-medium hover:underline" onClick={() => abrir(k)}>
                     {k.imovel}
@@ -773,7 +786,8 @@ export default function Locacao() {
                   </span>
                 </td>
                 <td className="n">
-                  <TaxaNaLinha k={k} regras={regras} editavel={editaContrato} />
+                  {/* o contrato aberto ao lado muda a taxa lá: dois lugares gravando o mesmo campo se atropelam */}
+                  <TaxaNaLinha k={k} regras={regras} editavel={editaContrato && atual?.id !== k.id} />
                 </td>
                 <td>
                   <span className="flex gap-1" title={CHECK_CONTRATO.map((c) => `${c.curto}: ${checklist[c.id] ? "ok" : "falta"}`).join("\n")}>
@@ -788,6 +802,7 @@ export default function Locacao() {
                 <td>
                   <button type="button" className="min-h-11 text-left text-[13px] hover:underline" title={docs.nomes.join("\n")} onClick={() => abrir(k, "documentos")}>
                     {faltaEscolher(k) ? <Selo tom="alerta">A escolher</Selo> : docs.faltam === 0 ? <Selo tom="ok">Completos</Selo> : `Faltam ${docs.faltam}`}
+                    {docs.ressalvas > 0 && <span className="block text-[12px] text-cinza">{docs.ressalvas} com ressalva</span>}
                     <span className="block text-[12px] text-cinza">
                       {docs.ok} de {docs.total} ok
                     </span>
@@ -812,13 +827,16 @@ export default function Locacao() {
       )}
 
       <Gaveta
+        tela={passo || (emEtapas && etapaDeEscolha(atual, etapa, gravaDossie)) ? "inteira" : true}
         larga
+        chave={atual?.id}
         aberta={!!atual && (!!aberto || !!ed)}
         titulo={atual?.imovel || "Novo contrato"}
         sub={atual && [atual.codigo, atual.inquilino.nome].filter(Boolean).join(", ")}
         onFecha={fechar}
         rodape={
           atual &&
+          !passo &&
           !emEtapas && (
             <>
               {existe && (
@@ -834,7 +852,8 @@ export default function Locacao() {
               <FaltaParaSalvar falta={faltam} onDados={() => setAba("dados")} />
               <Botao
                 tom="cheio"
-                disabled={faltam.length > 0}
+                falta={faltam}
+                aoFaltar={() => setAba("dados")}
                 onClick={() =>
                   guardar(atual, () => {
                     if (existe) {
@@ -862,7 +881,19 @@ export default function Locacao() {
             onSalvar={() => guardar(atual, () => depoisDeCadastrar(atual))}
           />
         )}
-        {atual && !emEtapas && (
+        {atual && partes && passo && (
+          <EscolhaDoContrato
+            {...escolha.tela}
+            passo={passo}
+            partes={partes}
+            onEscolha={(e) => gravarJa({ ...atual, ...e })}
+            onPasso={(p) => {
+              escolha.tela.onPasso(p);
+              if (!p && aba === "dossie") setAba("documentos");
+            }}
+          />
+        )}
+        {atual && !passo && !emEtapas && (
           <>
             <Abas atual={aba} onMuda={setAba} itens={ABAS.filter((a) => !a.soAdm || !intermediacao(atual)).map(({ id, nome }) => ({ id, nome }))} />
             {aba === "visao" && (
@@ -912,8 +943,7 @@ export default function Locacao() {
                   key={atual.id}
                   k={atual}
                   onMuda={gravarJa}
-                  escolhendo={escolhendo}
-                  onEscolhendo={setEscolhendo}
+                  onEscolher={() => escolha.abrir("documentos")}
                   de={{ partes: { ...atual, contratoId: atual.id }, onEscolha: (e) => gravarJa({ ...atual, ...e }), onDados: () => setAba("dados") }}
                 />
               ) : (
@@ -926,7 +956,7 @@ export default function Locacao() {
             )}
             {aba === "dossie" && (
               <AbaDossie
-                ds={dossieDe(dados.dossies, atual.id)}
+                ds={doss}
                 podeAbrir={existe && !!atual.inquilino.nome}
                 aviso={!existe ? "Salve o contrato antes de abrir o dossiê." : "Preencha o nome do inquilino para abrir o dossiê."}
                 onAbrir={() => {
@@ -1020,7 +1050,8 @@ export default function Locacao() {
                     {existe && <Rescisoria k={atual} />}
                     <Botao
                       tom="cheio"
-                      disabled={naSaida.length > 0 || !pode(perfil, "reajuste")}
+                      disabled={!pode(perfil, "reajuste")}
+                      falta={naSaida.map((c) => c.nome.toLowerCase())}
                       onClick={() =>
                         guardar({ ...atual, status: "encerrado" }, () => {
                           registrar("Locação", `encerrou o contrato de ${atual.imovel}`);

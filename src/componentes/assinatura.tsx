@@ -1,7 +1,7 @@
 "use client";
 import { Plus, X } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
-import { type Assinante, assinantesDoCard, type DocDoCard, faltaNoAssinante, NOMES_DOC, NOMES_PAPEL } from "@/lib/assinaturas";
+import { type Assinante, assinantesDoCard, type DocDoCard, faltaNoAssinante, faltaNosAssinantes, NOMES_DOC, NOMES_PAPEL } from "@/lib/assinaturas";
 import { AGUARDA_MINUTA } from "@/lib/contratacao";
 import type { SituacaoContrato } from "@/lib/contratoReserva";
 import { brHora } from "@/lib/datas";
@@ -136,7 +136,6 @@ export function EnvioClickSign({ card, doc, aguardaMinuta = false }: { card: Con
   const envios = dados.assinaturas.filter((a) => a.contratacaoId === card.id && a.doc === doc).sort((x, y) => y.enviado.em.localeCompare(x.enviado.em));
   const pdfs = dados.documentos.filter((d) => d.contratacaoId === card.id && /\.pdf$/i.test(d.arquivo?.chave ?? ""));
   const pendente = envios.some((a) => a.status === "enviado");
-  const pronto = !!pdf && lista.length > 0 && !lista.some(faltaNoAssinante);
 
   const abrir = () => {
     setLista(
@@ -231,7 +230,7 @@ export function EnvioClickSign({ card, doc, aguardaMinuta = false }: { card: Con
             <Botao pequeno tom="texto" onClick={() => setAberto(false)}>
               Cancelar
             </Botao>
-            <Botao pequeno tom="cheio" disabled={!pronto} carregando={indo} onClick={mandar}>
+            <Botao pequeno tom="cheio" falta={[!pdf && "PDF", ...faltaNosAssinantes(lista)]} carregando={indo} onClick={mandar}>
               {`Enviar para ${lista.length} ${lista.length === 1 ? "assinante" : "assinantes"}`}
             </Botao>
           </div>
@@ -285,7 +284,9 @@ export function ListaAssinantes({ lista, onMuda, papeis, novo }: { lista: Linha[
             </select>
           </label>
           <div className="col-span-6 flex flex-wrap items-center justify-between gap-2">
-            <span className={faltas[i] ? "text-[12px] text-erro" : "text-[12px] text-cinza"}>{faltas[i] ? `Falta ${faltas[i]}` : "Pronto"}</span>
+            <span data-falta={faltas[i] ? "" : undefined} className={faltas[i] ? "text-[12px] text-erro" : "text-[12px] text-cinza"}>
+              {faltas[i] ? `Falta ${faltas[i]}` : "Pronto"}
+            </span>
             <Botao pequeno tom="texto" aria-label={`Tirar ${a.nome || `assinante ${i + 1}`}`} onClick={() => onMuda(lista.filter((_, j) => j !== i))}>
               <X size={14} aria-hidden /> Tirar
             </Botao>

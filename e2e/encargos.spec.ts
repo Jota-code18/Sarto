@@ -55,7 +55,9 @@ test("registra a conta de luz pela linha digitável, com o código do imóvel", 
   // número trocado não passa
   await g.getByLabel("Linha digitável ou código de barras").fill(CONSUMO.replace("1435", "1436").replace("017", "018"));
   await expect(g.getByText("Tem número trocado ou faltando")).toBeVisible();
-  await expect(g.getByRole("button", { name: "Salvar conta" })).toBeDisabled();
+  await g.getByRole("button", { name: "Salvar conta" }).click();
+  await expect(page.getByText("Conta salva", { exact: false })).toHaveCount(0);
+  await expect(g).toBeVisible();
   await g.getByLabel("Linha digitável ou código de barras").fill(CONSUMO);
   await expect(g.getByLabel("Valor", { exact: true })).toHaveValue(/143,59/);
   await expect(g.getByText("preencha a data")).toBeVisible();
