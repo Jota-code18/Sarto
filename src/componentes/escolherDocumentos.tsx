@@ -4,6 +4,7 @@ import { useState } from "react";
 import { type Dono, type EscolhaDocs, escolherDocs, GRUPOS_DOC, incluirExtra, type Partes, situacaoDocumentos, tirarExtra } from "@/lib/documentos";
 import { certidaoPeloNome } from "@/lib/dossieLocacao";
 import { novoId } from "@/lib/formato";
+import { semInquilino } from "@/lib/locacao";
 import { acao, useSarto } from "@/lib/store";
 import type { DocExtra } from "@/lib/tipos";
 import { ColunasDeEscolha, GrupoDeEscolha } from "./escolhas";
@@ -19,7 +20,8 @@ export function EscolherDocumentos({ partes, onMuda }: { partes: Partes; onMuda:
   const documentos = useSarto((s) => s.dados.documentos);
   const { feito, avisar } = acao();
   const [nome, setNome] = useState("");
-  const [dono, setDono] = useState<DocExtra["dono"]>("inquilino");
+  const deQuem = semInquilino(partes) ? DONOS_EXTRA.filter((d) => d === "proprietario" || d === "imovel") : DONOS_EXTRA;
+  const [dono, setDono] = useState<DocExtra["dono"]>(deQuem[0]);
   // e-mail, telefone e Pix são conferidos pelos dados, e o que a Sarto faz não se pede a ninguém: não há o que escolher
   const s = situacaoDocumentos(partes, documentos).filter((x) => !x.item.dado && !x.item.daSarto);
   const extras = partes.docsSelecao?.extras ?? [];
@@ -83,7 +85,7 @@ export function EscolherDocumentos({ partes, onMuda }: { partes: Partes; onMuda:
         )}
         <div className="mt-2 flex flex-wrap items-end gap-2">
           <label className="w-full text-[12px] font-medium">
-            Documento só deste contrato
+            Documento só deste {semInquilino(partes) ? "imóvel" : "contrato"}
             <input
               className="campo mt-1"
               value={nome}
@@ -100,14 +102,14 @@ export function EscolherDocumentos({ partes, onMuda }: { partes: Partes; onMuda:
           <label className="min-w-32 flex-1 text-[12px] font-medium">
             De quem
             <select className="campo mt-1" value={dono} onChange={(e) => setDono(e.target.value as DocExtra["dono"])}>
-              {DONOS_EXTRA.map((d) => (
+              {deQuem.map((d) => (
                 <option key={d} value={d}>
                   {GRUPOS_DOC[d]}
                 </option>
               ))}
             </select>
           </label>
-          <Botao icone={Plus} falta={[!nome.trim() && "documento só deste contrato"]} onClick={incluir}>
+          <Botao icone={Plus} falta={[!nome.trim() && `documento só deste ${semInquilino(partes) ? "imóvel" : "contrato"}`]} onClick={incluir}>
             Incluir
           </Botao>
         </div>

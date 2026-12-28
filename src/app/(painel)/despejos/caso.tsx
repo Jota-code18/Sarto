@@ -26,7 +26,7 @@ import {
   quitouAntes,
 } from "@/lib/despejo";
 import { baixarArquivo, brl, csv, novoId, num } from "@/lib/formato";
-import { NOMES_GARANTIA, tipoGarantia } from "@/lib/locacao";
+import { NOMES_GARANTIA, semInquilino, tipoGarantia } from "@/lib/locacao";
 import { acao, useSarto } from "@/lib/store";
 import { podeVer } from "@/lib/telas";
 import type { Anexo, Contrato, Despejo } from "@/lib/tipos";
@@ -374,7 +374,7 @@ export function GavetaCaso({ ed, setEd }: { ed: Despejo | null; setEd: Dispatch<
 
   const k = dados.contratos.find((x) => x.id === ed?.contratoId);
   const contratos = dados.contratos
-    .filter((x) => x.status !== "encerrado" || x.id === ed?.contratoId)
+    .filter((x) => (x.status !== "encerrado" && !semInquilino(x)) || x.id === ed?.contratoId)
     .map((x) => ({ id: x.id, nome: [x.imovel, x.inquilino.nome].filter(Boolean).join(", ") || x.codigo }))
     .sort((a, b) => a.nome.localeCompare(b.nome));
   const outroAberto = ed && !ed.fim && dados.despejos.some((x) => x.id !== ed.id && x.contratoId === ed.contratoId && !x.fim && ed.contratoId);

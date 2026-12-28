@@ -4,6 +4,7 @@ export default {
   plugins: ["@stryker-mutator/vitest-runner"],
   mutate: [
     "src/lib/locacao.ts",
+    "src/lib/administracao.ts",
     "src/lib/encargos.ts",
     "src/lib/boleto.ts",
     "src/lib/condicoes.ts",

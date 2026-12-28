@@ -2,7 +2,7 @@ import { aluguelVigente } from "./condicoes";
 import { competencia, type Dia, diasEntre, hoje, maisComp } from "./datas";
 import { arred, brl, num } from "./formato";
 import { comDocsNoContrato } from "./docsNoChecklist";
-import { alertasContrato, intermediacao, situacao, totalCobranca } from "./locacao";
+import { alertasContrato, emLocacao, situacao, totalCobranca } from "./locacao";
 import type { Chamado, Cobranca, ContaInquilino, Contrato, Documento, FunilLocacao, MultaProposta, Regras, Repasse } from "./tipos";
 
 /**
@@ -59,7 +59,7 @@ const pior = (a: Estado, b: Estado): Estado => (["fora", "atencao", "ok", "sem_d
 const faixa = (v: number, bom: (x: number) => boolean, ruim: (x: number) => boolean): Estado => (bom(v) ? "ok" : ruim(v) ? "fora" : "atencao");
 
 export function relatorioLocacao(b: Base, r: Regras, comp: string = competencia(hoje()), ref: Dia = hoje()): Relatorio {
-  const ativos = b.contratos.filter((k) => k.status !== "encerrado" && !intermediacao(k));
+  const ativos = b.contratos.filter((k) => k.status !== "encerrado" && emLocacao(k));
   const vigente = (k: Contrato) => competencia(k.inicio) < comp && competencia(k.fim) >= comp;
   const doMes = b.cobrancas.filter((c) => c.comp === comp && !c.cancelada);
   const porContrato = new Map(b.contratos.map((k) => [k.id, k]));
@@ -288,7 +288,7 @@ export function relatorioLocacao(b: Base, r: Regras, comp: string = competencia(
   });
   if (ativos.length && !semCob.length && !duplas.length) ok("Carteira", "Todo contrato vigente tem uma cobrança no mês, sem repetição");
   const ano = maisComp(comp, -11);
-  const encerrados12 = b.contratos.filter((k) => k.status === "encerrado" && !intermediacao(k) && competencia(k.fim) >= ano);
+  const encerrados12 = b.contratos.filter((k) => k.status === "encerrado" && emLocacao(k) && competencia(k.fim) >= ano);
   add({
     id: "rotatividade",
     grupo: "Carteira",

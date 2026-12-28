@@ -12,6 +12,27 @@ export async function comExemplos(page: Page, perfil = "socios", ajuste?: (d: Da
   await page.addInitScript((e) => localStorage.getItem("sarto-painel") ?? localStorage.setItem("sarto-painel", e), estado);
 }
 
+/** Os dados como ficaram guardados neste navegador: a cópia mora no IndexedDB (copiaLocal.ts); o localStorage é só o de antes da mudança. A gravação leva um instante: leia com expect.poll. */
+export const dadosGuardados = (page: Page) =>
+  page.evaluate(async () => {
+    type Estado = { state?: { dados?: Dados } };
+    const doIdb = await new Promise<Estado | undefined>((ok) => {
+      const pedido = indexedDB.open("sarto-copia");
+      // chegou antes do painel: não cria o banco vazio, senão o painel não grava e avisa "Sem espaço" no lugar do Desfazer
+      pedido.onupgradeneeded = () => pedido.transaction?.abort();
+      pedido.onerror = () => ok(undefined);
+      pedido.onsuccess = () => {
+        const db = pedido.result;
+        if (!db.objectStoreNames.contains("copia")) return ok(undefined);
+        const ler = db.transaction("copia").objectStore("copia").get("sarto-painel");
+        ler.onerror = () => ok(undefined);
+        ler.onsuccess = () => ok((ler.result as { valor?: Estado } | undefined)?.valor);
+      };
+    });
+    const e = doIdb ?? (JSON.parse(localStorage.getItem("sarto-painel") ?? "{}") as Estado);
+    return e.state?.dados;
+  });
+
 /** Um .xlsx mínimo, só com a primeira aba, como o Canal Pro exporta o relatório de qualidade */
 export function xlsx(linhas: string[][]) {
   const cel = (v: string, c: number, r: number) => `<c r="${String.fromCharCode(65 + c)}${r}" t="inlineStr"><is><t>${v}</t></is></c>`;

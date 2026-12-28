@@ -20,6 +20,7 @@ import {
   nomeConta,
   nomeNaFrase,
   paraContasPagar,
+  quemManda,
   quemPaga,
   repasseDesatualizado,
   type SituacaoEncargo,
@@ -96,7 +97,7 @@ export function PedirComprovantes({ es, nome }: { es: Encargo[]; nome: string })
   return (
     <a
       className={estiloBotao("linha", true)}
-      href={linkWhats(k.inquilino.tel, textoPedido(k, es))}
+      href={linkWhats(quemManda(k, comp).tel, textoPedido(k, es))}
       target="_blank"
       rel="noreferrer"
       aria-label={`${nome} comprovantes de ${k.imovel} no WhatsApp`}
@@ -198,7 +199,7 @@ function FormConta({
     setEd(n);
   };
 
-  const quem = quemPaga(k, tipo);
+  const quem = quemPaga(k, tipo, comp);
   const limpo: ContaDetalhe = {
     valor: ed.valor,
     vencimento: ed.vencimento,

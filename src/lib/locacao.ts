@@ -1,6 +1,6 @@
 import { competencia, type Dia, diaNoMes, diasEntre, hoje, maisDias, maisDiasUteis, maisMeses } from "./datas";
 import { aluguelDaComp, aluguelVigente, alugueisRestantes, comNovoAluguel, primeiraComp, primeiraCompPaga, proximaFaixa } from "./condicoes";
-import { avisoDaGarantia, descontoDoDono, encargosDoMes, encargosInclusosDoMes, encargosNoBoletoDoMes, nomeNaFrase } from "./encargos";
+import { avisoDaGarantia, descontoDoDono, encargosDoMes, encargosInclusosDoMes, encargosNoBoletoDoMes, NOME_DE_QUEM_PAGA, nomeNaFrase } from "./encargos";
 import { dividir, donosDe, parteDoDono } from "./donos";
 import { baseDaTaxa, emAberto, lancamentosDoMes, type LinhaFatura, linhasDaFatura, saldoDo, valorDaFatura } from "./fatura";
 import { arred, brl, idFixo } from "./formato";
@@ -87,6 +87,10 @@ export function acrescimos(c: Cobranca, k: Pick<Contrato, "multaPct" | "jurosMes
 
 /** Intermediação: a Sarto só fez a locação. Não gera cobrança, repasse, alerta nem entra nos números da administração. */
 export const intermediacao = (k: Pick<Contrato, "modalidade">) => k.modalidade === "intermediacao";
+/** Só a administração: a Sarto cuida do imóvel, mas ainda não há inquilino nem contrato de locação */
+export const semInquilino = (k: Pick<Contrato, "modalidade">) => k.modalidade === "sem_inquilino";
+/** Locação que a Sarto administra: cobra do inquilino e repassa ao proprietário. Só ela tem cobrança, repasse e reajuste. */
+export const emLocacao = (k: Pick<Contrato, "modalidade">) => !intermediacao(k) && !semInquilino(k);
 
 /**
  * Uma cobrança por competência até o fim do contrato. Vencido: a primeira é do mês seguinte ao
@@ -102,7 +106,7 @@ export function gerarCobrancas(contratos: Contrato[], existentes: Cobranca[], co
   const tem = new Set(existentes.map((c) => `${c.contratoId}|${c.comp}`));
   return (
     contratos
-      .filter((k) => k.status !== "encerrado" && !intermediacao(k))
+      .filter((k) => k.status !== "encerrado" && emLocacao(k))
       .filter((k) => cobra(k, comp))
       .filter((k) => !tem.has(`${k.id}|${comp}`))
       .map((k): Cobranca => {
@@ -297,6 +301,9 @@ export interface Alerta {
   tipo: "pagamento" | "conta" | "checklist" | "seguro" | "garantia" | "reajuste" | "fim" | "repasse" | "administracao";
 }
 
+const PESO = { vermelho: 0, amarelo: 1, verde: 2 };
+const doMaisGrave = (a: Alerta[]) => a.sort((x, y) => PESO[x.cor] - PESO[y.cor]);
+
 /** Tudo que está fora do lugar em um contrato, do mais grave para o menos grave */
 export function alertasContrato(k: Contrato, cobrancas: Cobranca[], contas: ContaInquilino[], r: Regras, ref: Dia = hoje(), repasses: Repasse[] = []): Alerta[] {
   const a: Alerta[] = [];
@@ -324,7 +331,7 @@ export function alertasContrato(k: Contrato, cobrancas: Cobranca[], contas: Cont
         add(
           "vermelho",
           "conta",
-          `Conta de ${nome} em atraso (${mes})${e.det.valor ? `: ${brl(e.det.valor)}` : ""}${g?.acionar ? `. ${g.texto}` : e.quem === "sarto" ? ". Quem paga é a Sarto" : ""}`,
+          `Conta de ${nome} em atraso (${mes})${e.det.valor ? `: ${brl(e.det.valor)}` : ""}${g?.acionar ? `. ${g.texto}` : e.quem === "inquilino" ? "" : `. Quem paga é ${NOME_DE_QUEM_PAGA[e.quem]}`}`,
           e.det.vencimento,
         );
       } else if (e.sit === "pedida" && ct.comp < competencia(ref))
@@ -332,6 +339,18 @@ export function alertasContrato(k: Contrato, cobrancas: Cobranca[], contas: Cont
         add(e.tipo === "iptu" || e.tipo === "condominio" ? "vermelho" : "amarelo", "conta", `Sem comprovante de ${nome} (${mes})`);
     }
   }
+
+  const vence = (d: Dia, tipo: Alerta["tipo"], nome: string, aviso: number) => {
+    if (!d) return;
+    const n = diasEntre(ref, d);
+    if (n < 0) add("vermelho", tipo, `${nome} há ${-n} dias`.replace("vence", "venceu"), d);
+    else if (n <= aviso) add(n <= 15 ? "vermelho" : "amarelo", tipo, `${nome} em ${n} dias`, d);
+  };
+  // com renovação automática não há o que fazer: o painel só lembra a data em que o dono pode avisar
+  const fa = fimAdministracao(k, r, ref);
+  if (fa && k.adm?.renovaAuto === false) vence(fa, "administracao", "Contrato de administração vence", (k.adm.avisoDias || r.admAvisoDias) + 30);
+  // sem inquilino não há vistoria, garantia, prazo nem reajuste a cobrar
+  if (semInquilino(k)) return doMaisGrave(a);
 
   const idade = diasEntre(k.inicio, ref);
   for (const it of CHECK_CONTRATO) {
@@ -344,18 +363,9 @@ export function alertasContrato(k: Contrato, cobrancas: Cobranca[], contas: Cont
     } else if (idade > 0) add(idade > 15 ? "vermelho" : "amarelo", "checklist", `Pendente: ${it.nome.toLowerCase()}`);
   }
 
-  const vence = (d: Dia, tipo: Alerta["tipo"], nome: string, aviso: number) => {
-    if (!d) return;
-    const n = diasEntre(ref, d);
-    if (n < 0) add("vermelho", tipo, `${nome} há ${-n} dias`.replace("vence", "venceu"), d);
-    else if (n <= aviso) add(n <= 15 ? "vermelho" : "amarelo", tipo, `${nome} em ${n} dias`, d);
-  };
   vence(k.seguroVence, "seguro", "Seguro incêndio vence", 45);
   vence(k.garantiaVence, "garantia", "Garantia vence", 45);
   vence(k.fim, "fim", "Contrato vence", 90);
-  // com renovação automática não há o que fazer: o painel só lembra a data em que o dono pode avisar
-  const fa = fimAdministracao(k, r, ref);
-  if (fa && k.adm?.renovaAuto === false) vence(fa, "administracao", "Contrato de administração vence", (k.adm.avisoDias || r.admAvisoDias) + 30);
 
   const pf = proximaFaixa(k, ref);
   if (pf && diasEntre(ref, pf.em) <= 45) add("amarelo", "reajuste", `Aluguel passa a ${brl(pf.aluguel)} em ${diasEntre(ref, pf.em)} dias, pelo escalonamento`, pf.em);
@@ -365,8 +375,7 @@ export function alertasContrato(k: Contrato, cobrancas: Cobranca[], contas: Cont
   if (n <= 0 && pr <= k.fim) add("vermelho", "reajuste", `Reajuste pelo ${k.indice} já pode ser aplicado`, pr);
   else if (n <= 45 && pr <= k.fim) add("amarelo", "reajuste", `Reajuste pelo ${k.indice} em ${n} dias`, pr);
 
-  const peso = { vermelho: 0, amarelo: 1, verde: 2 };
-  return a.sort((x, y) => peso[x.cor] - peso[y.cor]);
+  return doMaisGrave(a);
 }
 
 export const corContrato = (a: Alerta[]): Cor => (a.some((x) => x.cor === "vermelho") ? "vermelho" : a.length ? "amarelo" : "verde");

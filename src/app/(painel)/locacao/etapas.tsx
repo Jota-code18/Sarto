@@ -14,6 +14,7 @@ import { usePosso } from "@/componentes/ficha";
 import { type LigacaoEmail, useLigacao } from "@/componentes/ligacoes";
 import { Coproprietarios, OutrosFiadores, QuemMaisAluga } from "@/componentes/partesDoContrato";
 import { Botao, cx, ListaInfo, Nota } from "@/componentes/ui";
+import { prazoDaAdministracao, trocarModalidade } from "@/lib/administracao";
 import { certidoesPorEscolher, resumoDossie } from "@/lib/certidoes";
 import { faltaNasFaixas } from "@/lib/condicoes";
 import { comContas, contasDe, faltaNasContas } from "@/lib/contasPagamento";
@@ -24,12 +25,12 @@ import { coproprietariosDe, donosDe, faltaNosDonos, faltaNosOcupantes, ocupantes
 import { nomePasso, reguaDe } from "@/lib/emails";
 import { encargosNoBoletoDoMes } from "@/lib/encargos";
 import { brl, num } from "@/lib/formato";
-import { intermediacao, NOMES_FINALIDADE, NOMES_GARANTIA, taxaAdm, tipoGarantia } from "@/lib/locacao";
+import { emLocacao, intermediacao, NOMES_FINALIDADE, NOMES_GARANTIA, semInquilino, taxaAdm, tipoGarantia } from "@/lib/locacao";
 import { emFrase, faltaNaQualificacao, faltaNasOutrasPartes, fiadoresDe, outrosInquilinosDe } from "@/lib/partes";
 import { chaveRascunho, guardarRascunho, lerRascunho } from "@/lib/rascunho";
 import { acao, useSarto } from "@/lib/store";
 import type { Contrato, Pessoa } from "@/lib/tipos";
-import { GRUPOS } from "./campos";
+import { GRUPOS, gruposDe } from "./campos";
 
 const CHAVE = chaveRascunho("contrato-etapa", "novo");
 /** A etapa em que o cadastro parou neste aparelho */
@@ -86,13 +87,13 @@ const ETAPAS: Etapa[] = [
     id: "inquilino",
     nome: "Inquilino",
     grupos: [secao("Inquilino"), secao("Garantia e seguro")],
-    falta: (k) => [...faltaNasOutrasPartes(k), ...faltaNosOcupantes(k.ocupantes)],
+    falta: (k) => (semInquilino(k) ? [] : [...faltaNasOutrasPartes(k), ...faltaNosOcupantes(k.ocupantes)]),
   },
   {
     id: "valores",
     nome: "Valores",
     grupos: [secao("Prazo e reajuste", ["inicio", "fim", "indice"]), secao("Aluguel e encargos"), secao("Multas")],
-    falta: (k) => faltaNasFaixas(k.faixas),
+    falta: (k) => (semInquilino(k) ? [] : faltaNasFaixas(k.faixas)),
   },
   { id: "mensagens", nome: "Mensagens", grupos: [] },
   {
@@ -106,11 +107,12 @@ const ETAPAS: Etapa[] = [
   { id: "certidoes", nome: "Certidões", grupos: [], aberto: (k) => !k.dossieNovo || certidoesPorEscolher(k.dossieNovo) },
   { id: "conferir", nome: "Conferir", grupos: [] },
 ];
-/** Na intermediação não há cobrança nem repasse: some a etapa das mensagens */
+/** Sem cobrança não há mensagem a mandar; no imóvel ainda sem inquilino, some também a etapa dele */
 const etapasDe = (k: Contrato, comDossie: boolean) => {
   // quem não monta dossiê não vê a etapa das certidões
   const lista = comDossie ? ETAPAS : ETAPAS.filter((e) => e.id !== "certidoes");
-  return intermediacao(k) ? lista.filter((e) => e.id !== "mensagens").map((e) => (e.id === "repasse" ? { ...e, nome: "Proprietário" } : e)) : lista;
+  if (emLocacao(k)) return lista;
+  return lista.filter((e) => e.id !== "mensagens" && !(semInquilino(k) && e.id === "inquilino")).map((e) => (e.id === "repasse" ? { ...e, nome: "Proprietário" } : e));
 };
 /** As duas escolhas ocupam a tela: sem texto sobrando, para caber sem rolar */
 const DE_ESCOLHA: Record<string, string> = {
@@ -168,6 +170,7 @@ function Conferir({ k, etapas, onIr, resumoDoQueFalta }: { k: ContratoNovo; etap
   const s = situacaoDocumentos({ ...k, contratoId: k.id }, documentos);
   const docs = resumoDocumentos(s.filter((x) => !x.item.dado));
   const adm = !intermediacao(k);
+  const vago = semInquilino(k);
   const garantia = tipoGarantia(k);
   const regua = reguaDe(k, regras);
   const donos = donosDe(k);
@@ -177,7 +180,7 @@ function Conferir({ k, etapas, onIr, resumoDoQueFalta }: { k: ContratoNovo; etap
       ["Endereço", [k.endereco, k.bairro, k.cidade, k.uf].filter(Boolean).join(", ")],
       ["Matrícula", [k.matricula, k.cartorio].filter(Boolean).join(", ") || "a informar"],
       ["Finalidade", k.finalidade ? NOMES_FINALIDADE[k.finalidade] : "a definir"],
-      ["A Sarto", adm ? "administra: cobra e repassa" : "só intermediou a locação"],
+      ["A Sarto", vago ? "administra, ainda sem inquilino" : adm ? "administra: cobra e repassa" : "só intermediou a locação"],
     ],
     inquilino: [
       ["Inquilino", k.inquilino.nome],
@@ -186,12 +189,18 @@ function Conferir({ k, etapas, onIr, resumoDoQueFalta }: { k: ContratoNovo; etap
       ["Garantia", [garantia ? NOMES_GARANTIA[garantia] : "a definir", nomes(fiadoresDe(k))].filter(Boolean).join(": ")],
       ["Qualificação", qualificacoes([k.inquilino, ...outrosInquilinosDe(k), ...fiadoresDe(k)])],
     ],
-    valores: [
-      ["Aluguel", brl(k.aluguel)],
-      ["Boleto do mês", brl(k.aluguel + encargosNoBoletoDoMes(k))],
-      ["Vigência", `${br(k.inicio)} a ${br(k.fim)}`],
-      ["Vencimento", `dia ${k.diaVencimento}`],
-    ],
+    valores: vago
+      ? [
+          ["Aluguel pretendido", k.aluguel ? brl(k.aluguel) : "a combinar"],
+          ["Condomínio", k.condominio ? brl(k.condominio) : "não informado"],
+          ["IPTU por mês", k.iptuMensal ? brl(k.iptuMensal) : "não informado"],
+        ]
+      : [
+          ["Aluguel", brl(k.aluguel)],
+          ["Boleto do mês", brl(k.aluguel + encargosNoBoletoDoMes(k))],
+          ["Vigência", `${br(k.inicio)} a ${br(k.fim)}`],
+          ["Vencimento", `dia ${k.diaVencimento}`],
+        ],
     mensagens: [["Avisos por e-mail", regua.length ? regua.map((p) => nomePasso(p).toLowerCase()).join(", ") : "não manda"]],
     repasse: [
       ["Proprietário", k.proprietario.nome],
@@ -203,6 +212,7 @@ function Conferir({ k, etapas, onIr, resumoDoQueFalta }: { k: ContratoNovo; etap
             ["Repasse", donos.map((d) => `${d.nome}: ${num(d.parte)}%, ${[d.pix && `Pix ${d.pix}`, d.conta].filter(Boolean).join(", ") || "sem conta nem Pix"}`).join("; ")],
           ] as [string, string][])
         : []),
+      ...(vago ? ([["Contrato de administração", prazoDaAdministracao(k, regras) || "sem data de assinatura"]] as [string, string][]) : []),
     ],
     documentos: [
       ...(faltaEscolher(k) ? ([["Escolha", "a concluir; o contrato pode ser salvo antes dela"]] as [string, string][]) : []),
@@ -251,7 +261,9 @@ function Conferir({ k, etapas, onIr, resumoDoQueFalta }: { k: ContratoNovo; etap
         );
       })}
       <p className="text-[13px] text-cinza">
-        Depois de salvar, o contrato abre em Checklist e documentos. Códigos das contas, DIMOB e condições especiais ficam em Dados do contrato.
+        {vago
+          ? "Depois de salvar, o imóvel abre em Checklist e documentos. Os códigos das contas ficam em Dados do contrato."
+          : "Depois de salvar, o contrato abre em Checklist e documentos. Códigos das contas, DIMOB e condições especiais ficam em Dados do contrato."}
       </p>
     </div>
   );
@@ -319,7 +331,8 @@ export function CadastroEmEtapas({
     if (e.id === "certidoes" && k.dossieNovo) return ir(n + 1, { ...k, dossieNovo: { ...k.dossieNovo, selecao: { feita } } });
     ir(n + 1);
   };
-  const deEscolha = DE_ESCOLHA[e.id];
+  const deEscolha = DE_ESCOLHA[e.id]?.replace("garantia, ", semInquilino(k) ? "" : "garantia, ");
+  const quemTemCertidao = semInquilino(k) ? { etapa: "repasse", nome: "proprietário" } : { etapa: "inquilino", nome: "inquilino" };
   const botoes = (
     <>
       {n > 0 && (
@@ -377,9 +390,9 @@ export function CadastroEmEtapas({
           <EscolherCertidoes ds={k.dossieNovo} onMuda={(dossieNovo) => onMuda({ ...k, dossieNovo })} />
         ) : (
           <Nota>
-            As certidões são de quem aluga e de quem garante.{" "}
-            <button type="button" className="min-h-11 underline underline-offset-4" onClick={() => ir(etapas.findIndex((x) => x.id === "inquilino"))}>
-              Preencha o nome do inquilino
+            As certidões são {semInquilino(k) ? "de quem é dono do imóvel" : "de quem aluga e de quem garante"}.{" "}
+            <button type="button" className="min-h-11 underline underline-offset-4" onClick={() => ir(etapas.findIndex((x) => x.id === quemTemCertidao.etapa))}>
+              Preencha o nome do {quemTemCertidao.nome}
             </button>{" "}
             para escolher.
           </Nota>
@@ -387,12 +400,12 @@ export function CadastroEmEtapas({
       ) : (
         <Formulario
           key={e.id}
-          grupos={e.grupos}
+          grupos={gruposDe(e.grupos, k)}
           valor={k}
-          onMuda={onMuda}
+          onMuda={(n) => onMuda(trocarModalidade(k, n))}
           depois={{
             cep: <BuscarCep sozinho cep={k.cep ?? ""} onAchou={(x) => onMuda({ ...k, ...x })} />,
-            iptuMensal: <AluguelEscalonado k={k} onMuda={(m) => onMuda({ ...k, ...m })} />,
+            ...(semInquilino(k) ? {} : { iptuMensal: <AluguelEscalonado k={k} onMuda={(m) => onMuda({ ...k, ...m })} /> }),
             inquilino: <QuemMaisAluga k={k} onMuda={onMuda} />,
             fiador: <OutrosFiadores lista={k.outrosFiadores} onMuda={(outrosFiadores) => onMuda({ ...k, outrosFiadores })} />,
             ...(intermediacao(k)

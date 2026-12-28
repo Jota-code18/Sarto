@@ -407,8 +407,11 @@ export interface Contrato {
   docsDispensados?: Checklist;
   docsSelecao?: SelecaoDocs;
   status: "ativo" | "encerrando" | "encerrado";
-  /** ausente: administração. Intermediação: a Sarto fez a locação e o proprietário cuida do resto (sem cobrança nem repasse) */
-  modalidade?: "administracao" | "intermediacao";
+  /**
+   * Ausente ou "administracao": locação que a Sarto administra. "sem_inquilino": a Sarto administra o imóvel, mas
+   * ainda não há locação. "intermediacao": a Sarto fez a locação e o proprietário cuida do resto (sem cobrança nem repasse).
+   */
+  modalidade?: "administracao" | "sem_inquilino" | "intermediacao";
   /** honorários da intermediação, cobrados uma vez */
   honorarios?: number;
   /** entra no relatório da DIMOB; ausente: sim na administração, não na intermediação */

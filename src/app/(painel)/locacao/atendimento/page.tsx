@@ -36,7 +36,7 @@ export default function Atendimento() {
   const [aba, setAba] = useState<"chamados" | "multas" | "respostas">("chamados");
   const [ch, setCh] = useState<Chamado | null>(null);
   const [mu, setMu] = useState<MultaProposta | null>(null);
-  const contratos = dados.contratos.filter((c) => c.status !== "encerrado").map((c) => ({ id: c.id, nome: `${c.imovel}, ${c.inquilino.nome}` }));
+  const contratos = dados.contratos.filter((c) => c.status !== "encerrado").map((c) => ({ id: c.id, nome: [c.imovel, c.inquilino.nome].filter(Boolean).join(", ") }));
   const k = (id: string) => dados.contratos.find((c) => c.id === id);
   const [q, setQ] = useBusca("/locacao/atendimento");
   const doK = (id: string) => [k(id)?.imovel, k(id)?.codigo, k(id)?.inquilino?.nome, k(id)?.proprietario?.nome];

@@ -5,6 +5,7 @@ import { certidoesPorEscolher, montarDossie, resumoDossie } from "@/lib/certidoe
 import { concluirEscolha, type EscolhaDocs, faltaEscolher, type Partes, resumoDocumentos, situacaoDocumentos } from "@/lib/documentos";
 import { acompanharPessoas, partesDoDossie, tituloDoDossie } from "@/lib/dossieLocacao";
 import { novoId } from "@/lib/formato";
+import { semInquilino } from "@/lib/locacao";
 import { acao, useSarto } from "@/lib/store";
 import type { Dossie } from "@/lib/tipos";
 import { SEM_CERTIDAO } from "./dossie";
@@ -26,7 +27,7 @@ export function semDossieNovo<T extends object>(x: ComDossieNovo<T>): T {
   return resto as T;
 }
 
-/** O rascunho do dossiê com as pessoas de agora; sem inquilino nem fiador com nome, não há de quem pedir certidão */
+/** O rascunho do dossiê com as pessoas de agora; sem ninguém com nome, não há de quem pedir certidão */
 export function comDossieNovo<T extends { id: string }>(x: ComDossieNovo<T>, partes: Partes): ComDossieNovo<T> {
   const pessoas = partesDoDossie(partes, novoId);
   if (!pessoas.length) return semDossieNovo(x);
@@ -155,8 +156,8 @@ export function EscolhaDoContrato({
   };
   return (
     <div key="documentos">
-      <Topo titulo="Quais documentos este contrato precisa?" nota={nota(1)}>
-        A lista já vem marcada pelo caso: garantia, mobília e pessoa física ou empresa. Desmarque o que não vai pedir. Dá para mudar depois.
+      <Topo titulo={`Quais documentos este ${semInquilino(partes) ? "imóvel" : "contrato"} precisa?`} nota={nota(1)}>
+        A lista já vem marcada pelo caso: {semInquilino(partes) ? "" : "garantia, "}mobília e pessoa física ou empresa. Desmarque o que não vai pedir. Dá para mudar depois.
       </Topo>
       <EscolherDocumentos partes={partes} onMuda={onEscolha} />
       <BarraDaEscolha>

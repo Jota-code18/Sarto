@@ -1,7 +1,7 @@
 import { aluguelVigente } from "./condicoes";
 import { competencia, type Dia, diasEntre, hoje, maisDias } from "./datas";
 import { comDocsNoContrato } from "./docsNoChecklist";
-import { alertasContrato, intermediacao, situacao, totalCobranca } from "./locacao";
+import { alertasContrato, emLocacao, situacao, totalCobranca } from "./locacao";
 import type { Base, GrupoRelatorio, Relatorio } from "./relatorioLocacao";
 import type { Contrato, Regras } from "./tipos";
 
@@ -36,7 +36,7 @@ export const valorFatia = (g: Grafico, f: Fatia) => (g.medida === "qtd" ? f.linh
 
 export function graficosLocacao(b: Base, r: Regras, comp: string = competencia(hoje()), ref: Dia = hoje()): Grafico[] {
   const contrato = new Map(b.contratos.map((k) => [k.id, k]));
-  const ativos = b.contratos.filter((k) => k.status !== "encerrado" && !intermediacao(k));
+  const ativos = b.contratos.filter((k) => k.status !== "encerrado" && emLocacao(k));
   const k = (id: string) => contrato.get(id);
   const base = (id: string) => ({ imovel: k(id)?.imovel ?? "Contrato não encontrado", proprietario: k(id)?.proprietario.nome ?? "", inquilino: k(id)?.inquilino.nome ?? "" });
 
@@ -187,7 +187,7 @@ export function graficosLocacao(b: Base, r: Regras, comp: string = competencia(h
   return [cobrancas, idade, repasses, carteira, aluguel];
 }
 
-/** Fora do lugar agrupado por contrato; certos são os ativos sem nenhum ponto */
+/** Fora do lugar agrupado por contrato; certos são os alugados e ativos sem nenhum ponto (o relatório só avalia esses) */
 export function porContrato(rel: Relatorio, contratos: Contrato[]) {
   const grupos = new Map<string, { id: string; imovel: string; fora: number; atencao: number; itens: string[] }>();
   for (const f of rel.fora) {
@@ -201,7 +201,7 @@ export function porContrato(rel: Relatorio, contratos: Contrato[]) {
   return {
     fora: [...grupos.values()].sort((a, b) => b.fora - a.fora || b.atencao - a.atencao || a.imovel.localeCompare(b.imovel, "pt-BR")),
     certos: contratos
-      .filter((k) => k.status !== "encerrado" && !comPonto.has(k.id))
+      .filter((k) => k.status !== "encerrado" && emLocacao(k) && !comPonto.has(k.id))
       .map((k) => k.imovel)
       .sort((a, b) => a.localeCompare(b, "pt-BR")),
   };

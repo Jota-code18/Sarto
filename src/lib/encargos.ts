@@ -1,6 +1,6 @@
 import { arquivosDe } from "./anexos";
 import { formatarLinha } from "./boleto";
-import { br, brComp, type Dia, diasEntre, hoje, maisComp } from "./datas";
+import { br, brComp, competencia, type Dia, diasEntre, hoje, maisComp } from "./datas";
 import { dividir } from "./donos";
 import { arred, brl } from "./formato";
 import { emFrase, fiadoresDe } from "./partes";
@@ -36,9 +36,13 @@ export function temConta(k: Contrato, tipo: ContaTipo) {
   return tipo !== "condominio" || k.condominio > 0 || !!k.codigos?.administradora;
 }
 
-/** Condomínio e IPTU somados ao boleto ou inclusos no aluguel quem paga é a Sarto; o resto é do inquilino */
-export const quemPaga = (k: ComEncargos, tipo: ContaTipo): "sarto" | "inquilino" =>
-  (tipo === "iptu" || tipo === "condominio") && modoEncargos(k) !== "separados" ? "sarto" : "inquilino";
+export type QuemPaga = "sarto" | "inquilino" | "proprietario";
+export const NOME_DE_QUEM_PAGA: Record<QuemPaga, string> = { sarto: "a Sarto", inquilino: "o inquilino", proprietario: "o proprietário" };
+/** O imóvel está vago: ainda sem inquilino, ou num mês antes de o contrato começar */
+const vago = (k: Pick<Contrato, "modalidade" | "inicio">, comp?: string) => k.modalidade === "sem_inquilino" || (!!comp && !!k.inicio && comp < competencia(k.inicio));
+/** Condomínio e IPTU somados ao boleto ou inclusos no aluguel quem paga é a Sarto; o resto é do inquilino. Imóvel vago: tudo é do proprietário. */
+export const quemPaga = (k: ComEncargos & Pick<Contrato, "modalidade" | "inicio">, tipo: ContaTipo, comp?: string): QuemPaga =>
+  vago(k, comp) ? "proprietario" : (tipo === "iptu" || tipo === "condominio") && modoEncargos(k) !== "separados" ? "sarto" : "inquilino";
 
 export type SituacaoEncargo = "paga" | "atrasada" | "a_vencer" | "pedida" | "sem" | "nao_tem";
 export interface Encargo {
@@ -46,7 +50,7 @@ export interface Encargo {
   tipo: ContaTipo;
   comp: string;
   sit: SituacaoEncargo;
-  quem: "sarto" | "inquilino";
+  quem: QuemPaga;
   det: ContaDetalhe;
   /** dias depois do vencimento, quando em atraso com data */
   dias: number;
@@ -67,7 +71,7 @@ function situacaoDaConta(ci: Pick<ContaInquilino, "itens" | "detalhes">, tipo: C
 export function encargo(k: Contrato, tipo: ContaTipo, comp: string, contas: ContaInquilino[], ref: Dia = hoje()): Encargo {
   const ci = contaDoMes(k.id, comp, contas);
   const det = ci.detalhes?.[tipo] ?? {};
-  const base = { k, tipo, comp, quem: quemPaga(k, tipo), det, dias: 0 };
+  const base = { k, tipo, comp, quem: quemPaga(k, tipo, comp), det, dias: 0 };
   const sit = situacaoDaConta(ci, tipo, ref);
   if (sit === "sem" || sit === "pedida") {
     const unica = tipo === "iptu" && contas.find((x) => x.contratoId === k.id && x.comp.slice(0, 4) === comp.slice(0, 4) && x.detalhes?.iptu?.anual && x.detalhes.iptu.pagoEm);
@@ -113,20 +117,23 @@ export function comDetalhe(ci: ContaInquilino, tipo: ContaTipo, d: ContaDetalhe)
   return { ...ci, itens, detalhes };
 }
 
-/** Marca o mês como pedido ao inquilino: só o que ele paga e ainda não apareceu */
+/** Quem manda os comprovantes do mês: o inquilino ou, no imóvel vago, o proprietário */
+export const quemManda = (k: Contrato, comp?: string) => (vago(k, comp) ? k.proprietario : k.inquilino);
+
+/** Marca o mês como pedido a quem paga: só o que é dele e ainda não apareceu */
 export function comPedido(k: Contrato, comp: string, contas: ContaInquilino[], dia: Dia): ContaInquilino {
   const ci = contaDoMes(k.id, comp, contas);
   const itens = { ...ci.itens };
-  for (const e of encargosDoMes(k, comp, contas, dia)) if (e.sit === "sem" && e.quem === "inquilino") itens[e.tipo] = "pendente";
+  for (const e of encargosDoMes(k, comp, contas, dia)) if (e.sit === "sem" && e.quem !== "sarto") itens[e.tipo] = "pendente";
   return { ...ci, itens, pedidoEm: dia };
 }
 
 const lista = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(", ")} e ${xs[xs.length - 1]}` : (xs[0] ?? ""));
-/** O que falta o inquilino mandar no mês; vazio quando não falta nada */
-export const aPedir = (es: Encargo[]) => es.filter((e) => e.quem === "inquilino" && e.sit !== "paga" && e.sit !== "nao_tem");
+/** O que falta o inquilino (ou o proprietário, sem inquilino) mandar no mês; vazio quando não falta nada */
+export const aPedir = (es: Encargo[]) => es.filter((e) => e.quem !== "sarto" && e.sit !== "paga" && e.sit !== "nao_tem");
 
 export function textoPedido(k: Contrato, es: Encargo[]) {
-  const nome = k.inquilino.nome.split(" ")[0];
+  const nome = quemManda(k, es[0]?.comp).nome.split(" ")[0];
   const comp = es[0] ? brComp(es[0].comp) : "";
   const atrasadas = es.filter((e) => e.sit === "atrasada");
   const aviso = atrasadas.length
