@@ -126,6 +126,11 @@ export async function registrarAtividades(itens: AtividadeNova[], quem: string, 
   await pedir("/rest/v1/atividades", { method: "POST", headers: { ...json, Prefer: "return=minimal" }, body: JSON.stringify(itens.map((a) => ({ ...a, quem, origem }))) });
 }
 
+/** O que uma IA leu e em nome de quem: fica em ia_acoes, que só os sócios leem */
+export async function registrarAcaoIa(a: { ferramenta: string; resumo: string; resultado: "feito" | "recusado" | "erro" }) {
+  await pedir("/rest/v1/ia_acoes", { method: "POST", headers: { ...json, Prefer: "return=minimal" }, body: JSON.stringify(a) });
+}
+
 /** Uma leitura por dia da situação de um lançamento (migração 0024), da mais antiga à mais nova */
 export async function lerLeituras(empreendimento: string, desde: string): Promise<LeituraDoDia[]> {
   const filtro = `&empreendimento=eq.${encodeURIComponent(empreendimento)}&dia=gte.${encodeURIComponent(desde)}`;

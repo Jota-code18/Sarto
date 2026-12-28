@@ -69,9 +69,23 @@ export async function renovar(renova: string): Promise<Tokens | null> {
   return r.ok ? tokens(await r.json()) : null;
 }
 
+/**
+ * O token dado a uma IA (OAuth do Supabase) leva o client_id do aplicativo. Ele serve só para /api/mcp: não abre
+ * o painel, não troca senha e não grava. A assinatura quem confere é o Supabase, em quemE.
+ */
+function aplicativoDoToken(acesso: string): string | null {
+  const id = lerToken(acesso)?.client_id;
+  return typeof id === "string" && id ? id : null;
+}
+
+/** A pessoa por trás do token de uma IA. Token do próprio painel não entra por aqui */
+export const quemEPelaIa = async (acesso: string): Promise<Eu | null> => (aplicativoDoToken(acesso) && expiraEm(acesso) > Date.now() ? perguntar(acesso) : null);
+/** Quem é a sessão do painel. O token de uma IA não vale como sessão */
+export const quemE = async (acesso: string): Promise<Eu | null> => (aplicativoDoToken(acesso) ? null : perguntar(acesso));
+
 // quem é cada token, por um minuto: evita perguntar ao Supabase a cada clique
 const memoria = new Map<string, { eu: Eu | null; ate: number }>();
-export async function quemE(acesso: string): Promise<Eu | null> {
+async function perguntar(acesso: string): Promise<Eu | null> {
   if (!ligado() || !acesso) return null;
   const m = memoria.get(acesso);
   if (m && m.ate > Date.now()) return m.eu;
@@ -147,7 +161,7 @@ export async function definirSenha(id: string, acesso: string, nova: string): Pr
 
 /** Dono do token do link de recuperação */
 export async function donoDoToken(acesso: string): Promise<{ id: string; email: string } | null> {
-  if (!ligado() || !acesso) return null;
+  if (!ligado() || !acesso || aplicativoDoToken(acesso)) return null;
   const r = await auth("/user", { token: acesso });
   if (!r.ok) return null;
   const u = (await r.json()) as { id?: string; email?: string };
@@ -230,12 +244,50 @@ export async function mudarConta(id: string, p: { nome?: string; tel?: string; p
 export const opcoesCookie = (maxAge: number) => ({ httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax" as const, path: "/", maxAge });
 export const COOKIE_RENOVA_IDADE = RENOVA_DIAS * 86400;
 
-/** Validade gravada no próprio token de acesso (o Supabase confere a assinatura em quemE) */
-export function expiraEm(acesso: string): number {
+/** O miolo do token, sem conferir a assinatura (quem confere é o Supabase) */
+function lerToken(acesso: string): { exp?: number; client_id?: unknown } | null {
   try {
-    const p = JSON.parse(atob(acesso.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))) as { exp?: number };
-    return (p.exp ?? 0) * 1000;
+    return JSON.parse(atob(acesso.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
   } catch {
-    return 0;
+    return null;
   }
+}
+/** Validade gravada no próprio token de acesso */
+export const expiraEm = (acesso: string): number => (lerToken(acesso)?.exp ?? 0) * 1000;
+
+// ---- IAs conectadas: o OAuth do Supabase, sempre em nome de quem está logado ----
+/** O endereço do servidor de autorização, que a IA descobre pelo painel */
+export const servidorDeAutorizacao = () => (ligado() ? `${base()}/auth/v1` : null);
+
+export type Autorizacao = { volta: string } | { destino: string };
+/** O pedido de uma IA: para onde o código volta ou, se a pessoa já autorizou antes, o destino pronto */
+export async function lerAutorizacao(acesso: string, id: string): Promise<Autorizacao | null> {
+  const r = await auth(`/oauth/authorizations/${encodeURIComponent(id)}`, { token: acesso });
+  if (!r.ok) return null;
+  const j = (await r.json()) as { redirect_uri?: string; redirect_url?: string };
+  if (j.redirect_url) return { destino: j.redirect_url };
+  return j.redirect_uri ? { volta: j.redirect_uri } : null;
+}
+export async function responderAutorizacao(acesso: string, id: string, aceita: boolean): Promise<string | null> {
+  const r = await auth(`/oauth/authorizations/${encodeURIComponent(id)}/consent`, { method: "POST", token: acesso, body: JSON.stringify({ action: aceita ? "approve" : "deny" }) });
+  return r.ok ? (((await r.json()) as { redirect_url?: string }).redirect_url ?? null) : null;
+}
+
+export interface Conexao {
+  id: string;
+  nome: string;
+  desde: string;
+}
+export async function listarConexoes(acesso: string): Promise<Conexao[]> {
+  const r = await auth("/user/oauth/grants", { token: acesso });
+  // com o OAuth desligado no Supabase, o endereço não existe
+  if (r.status === 404) return [];
+  if (!r.ok) throw new Error(`auth respondeu ${r.status}`);
+  const l = (await r.json()) as { client?: { id?: string; name?: string }; granted_at?: string }[];
+  return l.flatMap((g) => (g.client?.id ? [{ id: g.client.id, nome: (g.client.name || "Aplicativo").slice(0, 80), desde: g.granted_at ?? "" }] : []));
+}
+export async function desligarConexao(acesso: string, aplicativo: string): Promise<boolean> {
+  const r = await auth(`/user/oauth/grants?client_id=${encodeURIComponent(aplicativo)}`, { method: "DELETE", token: acesso });
+  memoria.clear();
+  return r.ok;
 }

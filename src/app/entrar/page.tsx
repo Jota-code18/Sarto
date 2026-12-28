@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { botaoEntrada, erroEntrada, TelaEntrada } from "@/componentes/entrada";
 import { COOKIE, DURACAO_DIAS, emitirPasse, senhaConfere } from "@/lib/acesso";
+import { voltaDaEntrada } from "@/lib/autorizacaoIa";
 import { COOKIE_ACESSO, COOKIE_RENOVA, COOKIE_RENOVA_IDADE, entrar as entrarNoSupabase, loginLigado, opcoesCookie } from "@/lib/sessao";
 import { Recuperacao } from "./recuperacao";
 
@@ -34,19 +35,21 @@ async function entrarComEmail(f: FormData) {
     .toLowerCase()
     .slice(0, 254);
   const senha = String(f.get("senha") ?? "").slice(0, 200);
+  const autorizar = f.get("autorizar");
+  const volta = voltaDaEntrada(autorizar);
   const t = email && senha ? await entrarNoSupabase(email, senha).catch(() => null) : null;
   if (!t) {
     await atrasar();
-    redirect("/entrar?erro=1");
+    redirect(volta === "/" ? "/entrar?erro=1" : `/entrar?erro=1&autorizar=${autorizar}`);
   }
   const jar = await cookies();
   jar.set(COOKIE_ACESSO, t.acesso, opcoesCookie(COOKIE_RENOVA_IDADE));
   jar.set(COOKIE_RENOVA, t.renova, opcoesCookie(COOKIE_RENOVA_IDADE));
-  redirect("/");
+  redirect(volta);
 }
 
-export default async function Entrar({ searchParams }: { searchParams: Promise<{ erro?: string; senha?: string }> }) {
-  const { erro, senha: avisoSenha } = await searchParams;
+export default async function Entrar({ searchParams }: { searchParams: Promise<{ erro?: string; senha?: string; autorizar?: string }> }) {
+  const { erro, senha: avisoSenha, autorizar } = await searchParams;
   const porPessoa = await loginLigado();
   if (!porPessoa && !process.env.PAINEL_SENHA) redirect("/");
   const msgErro = porPessoa ? "E-mail ou senha incorretos." : "Senha incorreta.";
@@ -60,6 +63,12 @@ export default async function Entrar({ searchParams }: { searchParams: Promise<{
       )}
       {porPessoa ? (
         <form action={entrarComEmail}>
+          {voltaDaEntrada(autorizar) !== "/" && (
+            <>
+              <input type="hidden" name="autorizar" value={autorizar} />
+              <p className="mb-4 text-[14px] text-papel/85">Entre com a sua conta do painel para ligar a IA.</p>
+            </>
+          )}
           <label className="block text-[13px]">
             E-mail
             <input name="email" type="email" required autoComplete="username" className="campo mt-2 text-carvao" aria-invalid={erro ? true : undefined} />

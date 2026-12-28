@@ -136,5 +136,54 @@ test.describe("login por pessoa", () => {
         await expect(page.getByRole("status")).toContainText("Se este e-mail tiver conta no painel");
       }
     });
+
+    await test.step("liga o Claude ao painel, que lê sem navegador, e desliga", async () => {
+      const ctx = await browser.newContext();
+      const p = await ctx.newPage();
+      await p.route("https://claude.ai/**", (r) => r.fulfill({ body: "de volta ao Claude" }));
+      const usarMcp = (token: string) =>
+        p.request.post(`${PAINEL}/api/mcp`, {
+          headers: { Authorization: `Bearer ${token}`, Accept: "application/json, text/event-stream" },
+          data: { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "secoes", arguments: {} } },
+        });
+
+      // sem sessão, passa pela entrada e volta para a autorização, mesmo errando a senha
+      await p.goto(`${PAINEL}/autorizar?authorization_id=pedido-do-claude`);
+      await expect(p).toHaveURL(`${PAINEL}/entrar?autorizar=pedido-do-claude`);
+      for (const senha of ["senha errada de propósito", LOCACAO.nova]) {
+        await p.getByLabel("E-mail").fill(LOCACAO.email);
+        await p.getByLabel("Senha", { exact: true }).fill(senha);
+        await p.getByRole("button", { name: "Entrar" }).click();
+        if (senha !== LOCACAO.nova) await expect(erro(p)).toHaveText("E-mail ou senha incorretos.");
+      }
+      await expect(p.getByRole("heading", { name: "Conectar Claude?" })).toBeVisible();
+      await p.getByRole("button", { name: "Conectar", exact: true }).click();
+      await expect(p).toHaveURL("https://claude.ai/api/mcp/auth_callback?code=codigo-simulado");
+
+      const { token } = await (await p.request.get(`${SIMULADOR}/token-da-ia?email=${LOCACAO.email}`)).json();
+      const r = await usarMcp(token);
+      expect(r.status()).toBe(200);
+      expect(await r.text()).toContain("contratos_locacao");
+      const descoberta = await p.request.get(`${PAINEL}/.well-known/oauth-protected-resource/api/mcp`);
+      expect(await descoberta.json()).toMatchObject({ resource: `${PAINEL}/api/mcp`, authorization_servers: [`${SIMULADOR}/auth/v1`] });
+
+      // o token da IA não serve de sessão do painel
+      const intruso = await browser.newContext();
+      await intruso.addCookies([{ name: "sarto_sessao", value: token, url: PAINEL }]);
+      expect((await intruso.request.get(`${PAINEL}/api/dados`)).status()).toBe(401);
+      await intruso.close();
+
+      // aplicativo desconhecido com o nome "Claude" não passa
+      await p.goto(`${PAINEL}/autorizar?authorization_id=pedido-golpe-1`);
+      await expect(p.getByRole("heading", { name: "Não deu para conectar" })).toBeVisible();
+
+      await p.goto(`${PAINEL}/config`);
+      const cartao = p.locator("section").filter({ has: p.getByRole("heading", { name: "Usar com o Claude" }) });
+      await expect(cartao.getByText(`${PAINEL}/api/mcp`)).toBeVisible();
+      await cartao.getByRole("button", { name: "Desligar" }).click();
+      await expect(cartao.getByText("Nenhuma IA conectada à sua conta.")).toBeVisible();
+      expect((await usarMcp(token)).status()).toBe(401);
+      await ctx.close();
+    });
   });
 });
