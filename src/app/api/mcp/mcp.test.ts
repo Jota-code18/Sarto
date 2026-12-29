@@ -11,10 +11,14 @@ let anotadas: { ferramenta: string; resumo: string; resultado: string }[] = [];
 let anotar = true;
 let guardados: unknown[] = [];
 let conta: Record<string, unknown> = {};
+let gravacoes: { metodo: string; url: string; corpo: unknown }[] = [];
+let emails = 0;
 
 beforeEach(() => {
   anotadas = [];
   anotar = true;
+  gravacoes = [];
+  emails = 0;
   guardados = [{ colecao: "contratos", id: "k1", dados: { id: "k1", imovel: "Casa de teste", proprietario: { nome: "Dona", pix: "chave-secreta" } } }];
   conta = { id: ID, nome: "Ana Teste", email: "ana@example.com", perfil: "locacao", ativo: true, acessos: [], trocar_senha: false };
   vi.stubEnv("SUPABASE_URL", "https://exemplo.supabase.co");
@@ -29,7 +33,25 @@ beforeEach(() => {
         anotadas.push(JSON.parse(String(init.body)));
         return new Response(null, { status: 201 });
       }
-      if (url.includes("/rest/v1/registros")) return Response.json(guardados);
+      if (url.includes("/rest/v1/atividades")) return new Response(null, { status: 201 });
+      if (url.includes("/rpc/email_evento")) return Response.json(true);
+      if (url.includes("api.resend.com")) {
+        emails++;
+        return Response.json({ id: "e1" });
+      }
+      if (url.includes("/rest/v1/registros") && init.method && init.method !== "GET") {
+        gravacoes.push({ metodo: init.method, url, corpo: init.body ? JSON.parse(String(init.body)) : null });
+        const corpo = gravacoes[gravacoes.length - 1].corpo;
+        // o banco devolve o que entrou
+        return Response.json(Array.isArray(corpo) ? corpo : [{ id: "x" }]);
+      }
+      if (url.includes("/rest/v1/registros")) {
+        const u = new URL(url);
+        const igual = (k: string) => u.searchParams.get(k)?.replace(/^eq\./, "");
+        return Response.json(
+          (guardados as { colecao: string; id: string }[]).filter((r) => (!igual("colecao") || r.colecao === igual("colecao")) && (!igual("id") || r.id === igual("id"))),
+        );
+      }
       return new Response("", { status: 404 });
     }),
   );
@@ -81,12 +103,25 @@ describe("porta das IAs", () => {
     conta = { ...conta, ativo: true, trocar_senha: true };
     expect((await pedir("tools/list")).status).toBe(403);
   });
-  it("conversa no protocolo: apresenta-se e lista só ferramentas de leitura", async () => {
+  it("conversa no protocolo: apresenta-se e diz o que lê e o que muda", async () => {
     const i = await corpo(await pedir("initialize", { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "teste", version: "1" } }));
     expect(i.result).toMatchObject({ protocolVersion: "2025-11-25", serverInfo: { name: "painel-sarto" } });
     const { result } = await corpo(await pedir("tools/list"));
-    expect(result.tools.map((t: { name: string }) => t.name)).toEqual(["secoes", "pendencias_do_dia", "buscar", "listar", "abrir", "financeiro_do_mes"]);
-    expect(result.tools.every((t: { annotations: { readOnlyHint: boolean } }) => t.annotations.readOnlyHint)).toBe(true);
+    expect(result.tools.map((t: { name: string }) => t.name)).toEqual([
+      "secoes",
+      "pendencias_do_dia",
+      "buscar",
+      "listar",
+      "abrir",
+      "financeiro_do_mes",
+      "mudar",
+      "apagar",
+      "enviar",
+    ]);
+    const que_mudam = result.tools.filter(
+      (t: { annotations: { readOnlyHint: boolean; destructiveHint: boolean } }) => !t.annotations.readOnlyHint && t.annotations.destructiveHint,
+    );
+    expect(que_mudam.map((t: { name: string }) => t.name)).toEqual(["mudar", "apagar", "enviar"]);
   });
   it("lê com a permissão da pessoa, sem o Pix, e anota", async () => {
     const r = await usar("abrir", { id: "k1" });
@@ -111,5 +146,73 @@ describe("porta das IAs", () => {
     const r = await usar("abrir", { id: "k1" });
     expect(r.erro).toBe(true);
     expect(JSON.stringify(r.dados)).not.toContain("Casa de teste");
+  });
+});
+
+describe("mudar, apagar e enviar", () => {
+  const chamado = { id: "c1", contratoId: "k1", titulo: "Torneira", descricao: "", quemPaga: "a definir", custo: 90, status: "aberto", abertoEm: "2026-12-01" };
+  const pedido = { secao: "chamados", id: "c1", campos: { status: "concluido" } };
+  beforeEach(() => {
+    guardados = [
+      { colecao: "chamados", id: "c1", dados: chamado },
+      { colecao: "funil", id: "f1", dados: { id: "f1", imovel: "Casa do funil" } },
+    ];
+  });
+
+  it("a primeira chamada só mostra; com o código, grava só o campo pedido e anota", async () => {
+    const previa = await usar("mudar", pedido);
+    expect(previa.dados).toMatchObject({ feito: false, previa: { mudancas: [{ campo: "status", antes: "aberto", depois: "concluido" }] } });
+    expect(gravacoes).toEqual([]);
+    const r = await usar("mudar", { ...pedido, codigo: previa.dados.codigo });
+    expect(r).toEqual({ erro: false, dados: { feito: true } });
+    expect(gravacoes[0].corpo).toEqual([{ colecao: "chamados", id: "c1", dados: { ...chamado, status: "concluido" }, quem: "Ana Teste" }]);
+    expect(anotadas.map((a) => a.resultado)).toEqual(["pendente", "pendente", "feito"]);
+  });
+  it("o código não serve para outro pedido nem depois que o registro mudou", async () => {
+    const { codigo } = (await usar("mudar", pedido)).dados;
+    expect((await usar("mudar", { ...pedido, campos: { status: "orcamento" }, codigo })).dados.feito).toBe(false);
+    guardados = [{ colecao: "chamados", id: "c1", dados: { ...chamado, custo: 500 } }];
+    expect((await usar("mudar", { ...pedido, codigo })).dados.feito).toBe(false);
+    expect(gravacoes).toEqual([]);
+  });
+  it("apaga com o código", async () => {
+    const p = { secao: "captacao_locacao", id: "f1" };
+    const { codigo } = (await usar("apagar", p)).dados;
+    expect(gravacoes).toEqual([]);
+    expect((await usar("apagar", { ...p, codigo })).dados).toEqual({ feito: true });
+    expect(gravacoes).toMatchObject([{ metodo: "DELETE" }]);
+  });
+  it("quem não tem o acesso não muda, não apaga e não envia", async () => {
+    conta.perfil = "marketing";
+    for (const [n, a] of [
+      ["mudar", pedido],
+      ["apagar", { secao: "captacao_locacao", id: "f1" }],
+      ["enviar", { tipo: "aviso", id: "b1" }],
+    ] as const)
+      expect(await usar(n, a)).toMatchObject({ erro: true });
+    expect(gravacoes).toEqual([]);
+  });
+  it("sem anotar, nada muda", async () => {
+    const { codigo } = (await usar("mudar", pedido)).dados;
+    anotar = false;
+    expect((await usar("mudar", { ...pedido, codigo })).erro).toBe(true);
+    expect(gravacoes).toEqual([]);
+  });
+  it("o envio mostra para quem vai e só sai com o código", async () => {
+    vi.stubEnv("RESEND_API_KEY", "chave-de-teste");
+    vi.stubEnv("EMAIL_REMETENTE", "Sarto <teste@example.com>");
+    const d = dadosDemo();
+    const c = d.cobrancas.find((x) => !x.pagoEm && !x.cancelada) as (typeof d.cobrancas)[number];
+    const k = d.contratos.find((x) => x.id === c.contratoId) as (typeof d.contratos)[number];
+    guardados = [
+      { colecao: "cobrancas", id: c.id, dados: c },
+      { colecao: "contratos", id: k.id, dados: { ...k, inquilino: { ...k.inquilino, email: "inquilino@example.com" } } },
+    ];
+    const p = { tipo: "aviso", id: c.id };
+    const previa = await usar("enviar", p);
+    expect(previa.dados).toMatchObject({ feito: false, previa: { para: ["inquilino@example.com"] } });
+    expect(emails).toBe(0);
+    expect((await usar("enviar", { ...p, codigo: previa.dados.codigo })).dados).toEqual({ feito: true });
+    expect(emails).toBe(1);
   });
 });

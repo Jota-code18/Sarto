@@ -126,8 +126,8 @@ export async function registrarAtividades(itens: AtividadeNova[], quem: string, 
   await pedir("/rest/v1/atividades", { method: "POST", headers: { ...json, Prefer: "return=minimal" }, body: JSON.stringify(itens.map((a) => ({ ...a, quem, origem }))) });
 }
 
-/** O que uma IA leu e em nome de quem: fica em ia_acoes, que só os sócios leem */
-export async function registrarAcaoIa(a: { ferramenta: string; resumo: string; resultado: "feito" | "recusado" | "erro" }) {
+/** O que uma IA leu ou mudou, e em nome de quem: fica em ia_acoes, que só os sócios leem */
+export async function registrarAcaoIa(a: { ferramenta: string; resumo: string; resultado: "feito" | "pendente" | "recusado" | "erro" }) {
   await pedir("/rest/v1/ia_acoes", { method: "POST", headers: { ...json, Prefer: "return=minimal" }, body: JSON.stringify(a) });
 }
 

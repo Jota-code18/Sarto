@@ -8,7 +8,7 @@ import { dadosVazios } from "./base";
 
 /**
  * O que uma IA de fora (Claude, ChatGPT) lê do painel, em nome de uma pessoa e só com a permissão dela.
- * Só leitura. Conta no banco, Pix, RG e endereço de arquivo nunca saem, e o CPF sai mascarado: o texto
+ * Aqui é só a leitura; o que ela muda, apaga e envia está em iaEscrita.ts. Conta no banco, Pix, RG e endereço de arquivo nunca saem, e o CPF sai mascarado: o texto
  * vai para a empresa da IA. Sem rede e sem segredo: quem busca no banco é src/app/api/mcp.
  */
 
@@ -44,6 +44,8 @@ const NOMES = Object.keys(SECOES) as SecaoIa[];
 const podeSecao = (q: Quem, s: SecaoIa) => posso(q, SECOES[s].colecao, false) || (s === "minutas" && posso(q, "despejos", false));
 export const secoesDe = (q: Quem) => NOMES.filter((s) => podeSecao(q, s));
 export const colecaoDe = (s: SecaoIa) => SECOES[s].colecao;
+export const nomeDaSecao = (s: SecaoIa) => SECOES[s].nome;
+export const telaDe = (s: SecaoIa) => SECOES[s].tela;
 
 /* ---------- o que não sai ---------- */
 const NAO_SAI = new Set(["pix", "outrosPix", "pixTipo", "agencia", "agenciaDv", "contaDv", "contaBancaria", "titular", "linha", "rg", "chave", "senha", "token", "foto", "fotos"]);
@@ -82,7 +84,7 @@ export const FERRAMENTAS = [
   {
     name: "secoes",
     title: "Seções do painel",
-    description: "Diz quem é a pessoa conectada e quais seções do Painel Sarto ela pode ler. Comece por aqui.",
+    description: "Diz quem é a pessoa conectada e quais seções do Painel Sarto ela pode ler, mudar e apagar. Comece por aqui.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
   },
   {
@@ -144,6 +146,7 @@ const CAMPO = /^[A-Za-z0-9_]{1,40}(\.[A-Za-z0-9_]{1,40}){0,4}$/;
 const MES = /^\d{4}-(0[1-9]|1[0-2])$/;
 const ehObjeto = (x: unknown): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x);
 const ehSecao = (x: unknown): x is SecaoIa => typeof x === "string" && Object.hasOwn(SECOES, x);
+export const secaoDe = (x: unknown): SecaoIa | null => (ehSecao(x) ? x : null);
 
 /** A entrada vem da IA: conferida campo a campo; o que a ferramenta não espera é ignorado */
 export function lerPedidoIa(ferramenta: string, entrada: unknown): PedidoIa | { erro: string } {
@@ -205,7 +208,7 @@ export function resumoPedidoIa(quem: string, p: PedidoIa): string {
 const queLe = (q: Quem, registros: Registro[]) => registros.filter((r) => posso(q, colecaoDaLinha(r.colecao, r.dados), false));
 
 export function verSecoes(eu: { nome: string }, q: Quem) {
-  return { pessoa: eu.nome, perfil: q.perfil, soLeitura: true, secoes: secoesDe(q).map((s) => ({ secao: s, nome: SECOES[s].nome })) };
+  return { pessoa: eu.nome, perfil: q.perfil, secoes: secoesDe(q).map((s) => ({ secao: s, nome: SECOES[s].nome })) };
 }
 
 const dadosDe = (q: Quem, registros: Registro[]) => {
