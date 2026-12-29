@@ -146,7 +146,7 @@ test("funil: a locação de um imóvel em Administração assume o cadastro dele
         inquilino: pessoa("Lia Teste"),
         aluguel: 2100,
         garantia: "Caução",
-        coluna: "assinatura",
+        coluna: "vistoria_assinatura",
         entrouEm: f.em,
         checklist: Object.fromEntries(ETAPAS_CONTRATO.flatMap((e) => e.itens.map((i) => [i.id, f]))),
         drive: "https://drive.google.com/drive/folders/teste",

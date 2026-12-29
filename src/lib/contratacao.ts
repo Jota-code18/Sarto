@@ -135,9 +135,14 @@ export function separarItens(check: Checklist): Checklist {
   return n;
 }
 
-/** Até aqui tudo precisa estar pronto para virar contrato; o resto vai para o checklist do contrato */
 export const COLUNA_ASSINATURA = "assinatura";
-const ATE_ASSINATURA = new Set(ETAPAS_CONTRATO.slice(0, ETAPAS_CONTRATO.findIndex((e) => e.id === COLUNA_ASSINATURA) + 1).map((e) => e.id));
+const COLUNA_VISTORIA = "vistoria_assinatura";
+/**
+ * Até esta coluna tudo precisa estar pronto para o card sair do funil. Locação nova e intermediação só vão para
+ * Contratos depois da vistoria assinada por todos (decisão do dono em 28/12/2026); garantia e chaves que faltarem
+ * seguem no checklist do contrato. As outras operações mudam um contrato que já está lá, e valem na assinatura.
+ */
+export const colunaDoFim = (op: Operacao = "nova") => (abreContrato(op) ? COLUNA_VISTORIA : COLUNA_ASSINATURA);
 /** Da vistoria agendada ao laudo assinado por todos */
 export const ITENS_DA_VISTORIA = ETAPAS_CONTRATO.filter((e) => e.id === "vistoria" || e.id === "vistoria_assinatura").flatMap((e) => e.itens.map((i) => i.id));
 
@@ -227,7 +232,7 @@ export function faltaNoImovel(c: Partial<Pick<ContratacaoLocacao, "aluguel" | "f
   ];
 }
 
-/** O que falta para virar contrato (ou para aplicar a mudança): as partes, o valor e tudo até a assinatura */
+/** O que falta para virar contrato (ou para aplicar a mudança): as partes, o valor e tudo até a coluna do fim */
 export function faltaParaContrato(c: ContratacaoLocacao, check: Checklist = checklistDaLocacao(c)): string[] {
   const f: string[] = [];
   const op = c.operacao ?? "nova";
@@ -244,7 +249,8 @@ export function faltaParaContrato(c: ContratacaoLocacao, check: Checklist = chec
     // escalonado: o contrato só nasce com todos os valores
     for (const x of faltaNasFaixas(c.ficha?.faixas)) f.push(x.charAt(0).toUpperCase() + x.slice(1));
   }
-  for (const e of etapasDoCard(c).filter((x) => ATE_ASSINATURA.has(x.id)))
+  const ordem = (id: string) => ETAPAS_CONTRATO.findIndex((e) => e.id === id);
+  for (const e of etapasDoCard(c).filter((x) => ordem(x.id) <= ordem(colunaDoFim(op))))
     for (const i of e.itens) if (i.id === ITEM_MINUTA_APROVADA ? !minutaAprovada(check) : !check[i.id]) f.push(i.nome);
   return f;
 }
@@ -328,10 +334,10 @@ export function textoFicha(c: ContratacaoLocacao): string {
   return linhas.join("\n");
 }
 
-/** O botão de virar contrato aparece da coluna de assinatura em diante */
-export function podeFinalizar(colunas: ColunaQuadro[], atual: string | undefined, falta: string[]) {
+/** O botão de finalizar aparece da coluna do fim em diante: a da assinatura ou, no contrato novo de locação, a da vistoria */
+export function podeFinalizar(colunas: ColunaQuadro[], atual: string | undefined, falta: string[], fim = COLUNA_ASSINATURA) {
   const i = colunas.findIndex((c) => c.id === atual);
-  const marco = colunas.findIndex((c) => c.id === COLUNA_ASSINATURA);
+  const marco = colunas.findIndex((c) => c.id === fim);
   const mostra = i >= 0 && (marco >= 0 ? i >= marco : i === colunas.length - 1);
   return { mostra, pode: mostra && falta.length === 0 };
 }

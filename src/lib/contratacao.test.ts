@@ -15,6 +15,7 @@ import {
   parecerAtual,
   pedidoDeDocumentos,
   podeFinalizar,
+  colunaDoFim,
   textoFicha,
 } from "./contratacao";
 import { documentosExigidos } from "./documentos";
@@ -100,11 +101,11 @@ describe("funil de contrato de locação", () => {
     expect(parecerAtual(card())).toBeUndefined();
   });
 
-  it("para virar contrato precisa das partes, do valor e de tudo até a assinatura", () => {
+  it("para virar contrato precisa das partes, do valor e de tudo até a vistoria assinada", () => {
     const vazio = faltaParaContrato(card({ inquilino: pessoa(" "), proprietario: pessoa(""), aluguel: 0 }));
     expect(vazio.slice(0, 3)).toEqual(["Nome do inquilino", "Nome do proprietário", "Valor do aluguel"]);
     expect(vazio).toContain("Contrato assinado por todos");
-    const quase = card({ checklist: ate("assinatura"), drive: "https://d/x", driveEm: f });
+    const quase = card({ checklist: ate("vistoria_assinatura"), drive: "https://d/x", driveEm: f });
     expect(faltaParaContrato(quase)).toEqual(["Documentação aceita pelo jurídico"]);
     // a tela passa o checklist com as certidões cobradas pelo dossiê
     expect(faltaParaContrato(quase, { ...checklistDoCard(quase), certidoes: undefined } as unknown as Checklist)).toContain("Certidões e consultas em dia");
@@ -112,10 +113,29 @@ describe("funil de contrato de locação", () => {
     expect(faltaParaContrato(pronto)).toEqual([]);
   });
 
+  it("contrato novo só sai do funil depois da vistoria assinada por todos; as outras operações, na assinatura", () => {
+    const pronto = { drive: "https://d/x", driveEm: f, pareceres: [{ ...gabi, aceita: true, obs: "" }] };
+    const daVistoria = ETAPAS_CONTRATO.filter((e) => e.id === "vistoria" || e.id === "vistoria_assinatura").flatMap((e) => e.itens.map((i) => i.nome));
+    for (const operacao of [undefined, "nova", "intermediacao"] as const) {
+      expect(colunaDoFim(operacao)).toBe("vistoria_assinatura");
+      // assinado, sem vistoria: falta a vistoria inteira, e só ela
+      expect(faltaParaContrato(card({ ...pronto, operacao, checklist: ate("assinatura") }))).toEqual(daVistoria);
+      // garantia e chaves não prendem o card
+      expect(faltaParaContrato(card({ ...pronto, operacao, checklist: ate("vistoria_assinatura") }))).toEqual([]);
+      const { vist_inquilino: _, ...semInquilino } = ate("vistoria_assinatura");
+      expect(faltaParaContrato(card({ ...pronto, operacao, checklist: semInquilino }))).toEqual(["Vistoria assinada: Inquilino"]);
+    }
+    for (const operacao of ["renovacao", "aditivo", "distrato", "cancelamento"] as const) {
+      expect(colunaDoFim(operacao)).toBe("assinatura");
+      const c = card({ ...pronto, operacao, contratoId: "k1", ficha: { novoFim: "2028-01-01", saidaEm: "2027-01-01" }, checklist: ate("assinatura") });
+      expect(faltaParaContrato(c)).toEqual([]);
+    }
+  });
+
   it("o contrato só vai para assinatura com a minuta aprovada pelo proprietário", () => {
     expect(ETAPAS_CONTRATO.find((e) => e.id === "conferencia")?.itens.map((i) => i.nome)).toContain("Minuta aprovada pelo proprietário");
     expect(AGUARDA_MINUTA).toContain("Minuta aprovada pelo proprietário");
-    const { minuta_aprovada: _, ...semAprovacao } = ate("assinatura");
+    const { minuta_aprovada: _, ...semAprovacao } = ate("vistoria_assinatura");
     const pronto = { pareceres: [{ ...gabi, aceita: true, obs: "" }], drive: "https://d/x", driveEm: f };
     // enviado depois da regra sem a aprovação: falta, e o envio fica travado
     const depois = card({ ...pronto, checklist: { ...semAprovacao, enviado: { por: "Igor", em: "2026-12-20T10:00:00.000Z" } } });
@@ -179,8 +199,13 @@ describe("funil de contrato de locação", () => {
     expect(ids).toEqual(expect.arrayContaining(["imovel:talao_agua", "imovel:talao_energia"]));
   });
 
-  it("ativar aparece da coluna de assinatura em diante, e só com nada faltando", () => {
+  it("ativar aparece da coluna do fim em diante, e só com nada faltando", () => {
     const cols = COLUNAS_PADRAO.contratoLocacao;
+    const fim = colunaDoFim("nova");
+    expect(podeFinalizar(cols, "assinatura", [], fim)).toEqual({ mostra: false, pode: false });
+    expect(podeFinalizar(cols, "vistoria", [], fim)).toEqual({ mostra: false, pode: false });
+    expect(podeFinalizar(cols, "vistoria_assinatura", ["x"], fim)).toEqual({ mostra: true, pode: false });
+    expect(podeFinalizar(cols, "vistoria_assinatura", [], fim)).toEqual({ mostra: true, pode: true });
     expect(podeFinalizar(cols, "conferencia", [])).toEqual({ mostra: false, pode: false });
     expect(podeFinalizar(cols, "assinatura", ["x"])).toEqual({ mostra: true, pode: false });
     expect(podeFinalizar(cols, "assinatura", [])).toEqual({ mostra: true, pode: true });

@@ -23,7 +23,7 @@ import { aluguelNoFim, aluguelVigente, type Condicoes, condicoesDe } from "@/lib
 import { certidoesPorEscolher, montarDossie } from "@/lib/certidoes";
 import {
   atraso,
-  COLUNA_ASSINATURA,
+  colunaDoFim,
   chavesLiberadas,
   checklistDoContrato,
   darParecer,
@@ -163,7 +163,7 @@ export default function FunilContrato() {
   const falta = ed ? faltaParaContrato(ed, check) : [];
   const op = ed?.operacao ?? "nova";
   const alvo = ed?.contratoId ? dados.contratos.find((k) => k.id === ed.contratoId) : undefined;
-  const fim = ed ? podeFinalizar(colunas, colunaDoCard(colunas, ed.coluna), falta) : { mostra: false, pode: false };
+  const fim = ed ? podeFinalizar(colunas, colunaDoCard(colunas, ed.coluna), falta, colunaDoFim(op)) : { mostra: false, pode: false };
   const parecer = ed ? parecerAtual(ed) : undefined;
   const porEscolher = !!ed && abreContrato(op) && faltaEscolher(ed);
   /** O que falta para a documentação ficar completa, e o caminho até lá */
@@ -363,7 +363,7 @@ export default function FunilContrato() {
         ? "Intermediação ativa em Contratos, na aba Intermediações, com os documentos do card."
         : vago
           ? "Contrato ativo. O imóvel saiu de Administração e está em Locação, com o que já tinha. A conta e o Pix do repasse são os que estavam nele: confira em Dados do contrato."
-          : "Contrato ativo em Contratos, na aba Locação, com os documentos do card. O que faltou de vistoria, garantia e chaves está no checklist dele.",
+          : "Contrato ativo em Contratos, na aba Locação, com os documentos do card. O que faltou de garantia e chaves está no checklist dele.",
     );
     setEd(null);
   };
@@ -408,7 +408,7 @@ export default function FunilContrato() {
       <Cabecalho
         area="LOCAÇÃO CONTRATO"
         titulo="Funil de contrato de locação"
-        texto={`Da proposta fechada à entrega das chaves. Análise jurídica e confecção do contrato em ${regras.prazoAnaliseHoras}h cada.`}
+        texto={`Da proposta fechada à entrega das chaves. O contrato vai para Contratos depois da vistoria assinada. Análise jurídica e confecção do contrato em ${regras.prazoAnaliseHoras}h cada.`}
       >
         <Link className="inline-flex min-h-11 items-center underline underline-offset-4" href="/locacao/funil">
           Captação de locação
@@ -588,10 +588,11 @@ export default function FunilContrato() {
                 falta={falta}
                 acao={abreContrato(op) ? "Ativar contrato" : `Aplicar ${NOMES_OPERACAO[op].toLowerCase()}`}
                 para={abreContrato(op) ? "ativar o contrato" : "aplicar ao contrato"}
-                coluna={nomeColuna(COLUNA_ASSINATURA)}
+                coluna={nomeColuna(colunaDoFim(op))}
+                com={abreContrato(op) ? "o contrato e a vistoria assinados por todos" : undefined}
                 pronto={
                   abreContrato(op)
-                    ? "Contrato assinado. Ao ativar, garantia, vistoria e chaves que faltarem vão para o checklist do contrato."
+                    ? "Contrato e vistoria assinados. Ao ativar, o card sai do funil e vai para Contratos. Garantia e chaves que faltarem ficam no checklist do contrato."
                     : op === "renovacao"
                       ? "Termo assinado. Ao aplicar, o contrato ganha o novo prazo e o novo valor, e a taxa de renovação soma à de administração no 1º aluguel do período."
                       : encerraContrato(op)

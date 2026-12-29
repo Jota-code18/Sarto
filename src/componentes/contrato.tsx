@@ -85,7 +85,7 @@ export function Pareceres({ pareceres, origem, onParecer }: { pareceres?: Parece
   );
 }
 
-/** Caixa de finalizar dos funis de contrato: aparece da coluna de assinatura em diante */
+/** Caixa de finalizar dos funis de contrato: aparece da coluna do fim em diante */
 export function FimDoContrato({
   mostra,
   pode: liberado,
@@ -94,6 +94,7 @@ export function FimDoContrato({
   para,
   pronto,
   coluna,
+  com = "o contrato assinado",
   onFinalizar,
 }: {
   mostra: boolean;
@@ -104,12 +105,14 @@ export function FimDoContrato({
   para?: string;
   pronto: ReactNode;
   coluna: string;
+  /** o que precisa estar assinado, na frase "aparece a partir da coluna ..." */
+  com?: string;
   onFinalizar: () => void;
 }) {
   if (!mostra)
     return (
       <p className="text-[13px] text-cinza">
-        {nome} aparece a partir da coluna {coluna || "de assinatura"}, com o contrato assinado.
+        {nome} aparece a partir da coluna {coluna || "de assinatura"}, com {com}.
         {falta.length > 0 && ` Até lá ${falta.length === 1 ? "falta 1 item" : `faltam ${falta.length} itens`}.`}
       </p>
     );

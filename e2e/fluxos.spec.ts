@@ -909,7 +909,7 @@ test.describe("financeiro: contas fixas, centro de custo e categoria", () => {
 });
 
 test.describe("funil de contrato de locação", () => {
-  test("captação no ar abre o contrato, jurídico dá parecer, chaves travadas e contrato ativo na assinatura", async ({ page }, info) => {
+  test("captação no ar abre o contrato, jurídico dá parecer, chaves travadas e contrato ativo só depois da vistoria", async ({ page }, info) => {
     test.skip(info.project.name !== "computador", "uma rodada basta; o celular passa em todas as telas");
     test.setTimeout(90_000);
     const f = { por: "Verônica", em: new Date().toISOString() };
@@ -1025,12 +1025,22 @@ test.describe("funil de contrato de locação", () => {
     await expect(page.getByRole("dialog").getByRole("checkbox", { name: "Documentação aceita pelo jurídico" })).toBeChecked();
     await page.getByRole("dialog").getByRole("button", { name: "Fechar" }).click();
 
-    // contrato assinado: chaves travadas sem a vistoria assinada, mas o contrato já pode ser ativado
+    // contrato assinado: sem a vistoria assinada as chaves ficam travadas e o card não sai do funil
     await page.getByLabel("Usando como").filter({ visible: true }).selectOption({ value: "p:locacao" });
     await page.goto("/locacao/contratacao?c=ctl_9");
     g = page.getByRole("dialog");
     await expect(g.getByRole("checkbox", { name: "Termo de entrega de chaves assinado na entrega" })).toHaveAttribute("aria-readonly", "true");
     await expect(g.getByText(/^Travado: as chaves só saem/)).toBeVisible();
+    await expect(g.getByText(/^Ativar contrato aparece a partir da coluna Vistoria enviada para assinatura, com o contrato e a vistoria assinados por todos/)).toBeVisible();
+    await expect(g.getByRole("button", { name: "Ativar contrato" })).toHaveCount(0);
+    // nem mudando o card de coluna: falta a vistoria
+    await g.getByLabel("Coluna").selectOption({ label: "Vistoria enviada para assinatura" });
+    await g.getByRole("button", { name: "Ativar contrato" }).click();
+    await expect(page.getByText(/^Falta: Vistoria feita e laudo pronto/).last()).toBeVisible();
+    await expect(page.getByRole("button", { name: /Casa assinada/, includeHidden: true })).not.toHaveCount(0);
+    for (const nome of ["Vistoria feita e laudo pronto", ...["Sarto", "Igor", "Verônica", "Inquilino", "Vistoriador", "Proprietário"].map((x) => `Vistoria assinada: ${x}`)])
+      await g.getByRole("checkbox", { name: nome, exact: true }).check();
+    await expect(g.getByText(/^Contrato e vistoria assinados\. Ao ativar, o card sai do funil/)).toBeVisible();
     // intermediação é uma operação do funil: pede os honorários e não um contrato que já existe
     await g.getByRole("tab", { name: "Dados", exact: true }).click();
     await g.getByRole("combobox", { name: /^Tipo de operação/ }).selectOption({ label: "Intermediação" });
@@ -1055,15 +1065,14 @@ test.describe("funil de contrato de locação", () => {
     await g.getByRole("button", { name: "Ativar contrato" }).click();
     await expect(page.getByRole("button", { name: /Casa assinada/ })).toHaveCount(0);
 
-    // no contrato, o que faltou fica no checklist e as chaves seguem travadas até a vistoria
+    // no contrato, a vistoria já vem feita, e o que faltou fica no checklist
     await page.goto("/locacao");
     await page.getByRole("button", { name: "Casa assinada" }).click();
     g = page.getByRole("dialog");
     await g.getByRole("tab", { name: "Checklist e documentos" }).click();
     await expect(g.getByRole("checkbox", { name: "Documentação completa" })).toBeChecked();
     await expect(g.getByRole("checkbox", { name: "Garantia formalizada" })).not.toBeChecked();
-    await expect(g.getByRole("checkbox", { name: "Chaves entregues" })).toHaveAttribute("aria-readonly", "true");
-    await g.getByRole("checkbox", { name: "Vistoria de entrada com laudo" }).check();
+    await expect(g.getByRole("checkbox", { name: "Vistoria de entrada com laudo" })).toBeChecked();
     await expect(g.getByRole("checkbox", { name: "Chaves entregues" })).not.toHaveAttribute("aria-readonly");
     await g.getByRole("tab", { name: "Dados do contrato" }).click();
     await expect(g.getByLabel("Carência (nº dos aluguéis sem cobrança)")).toHaveValue("2");
@@ -1278,23 +1287,23 @@ test.describe("quadros", () => {
 
     // o card vai para qualquer coluna pelo seletor, mesmo com o checklist aberto
     await page.getByRole("button", { name: /Ap\. 703 Ed\. Horizonte/ }).click();
-    await expect(page.getByText(/^Ativar contrato aparece a partir da coluna Contrato enviado para assinatura/)).toBeVisible();
-    await page.getByRole("dialog").getByLabel("Coluna").selectOption({ label: "Contrato enviado para assinatura" });
+    await expect(page.getByText(/^Ativar contrato aparece a partir da coluna Vistoria enviada para assinatura/)).toBeVisible();
+    await page.getByRole("dialog").getByLabel("Coluna").selectOption({ label: "Vistoria enviada para assinatura" });
     await expect(page.getByText("Para ativar o contrato falta:")).toBeVisible();
     await page.getByRole("dialog").getByRole("button", { name: "Ativar contrato" }).click();
     await expect(page.getByText(/^Falta: /).last()).toBeVisible();
     await fechar();
-    const assinatura = coluna("Contrato enviado para assinatura");
-    await expect(assinatura.getByRole("button", { name: /Ap\. 703/ })).toBeVisible();
+    const vistoria = coluna("Vistoria enviada para assinatura");
+    await expect(vistoria.getByRole("button", { name: /Ap\. 703/ })).toBeVisible();
     // e pelo teclado
-    await assinatura.getByRole("button", { name: /Ap\. 703/ }).focus();
+    await vistoria.getByRole("button", { name: /Ap\. 703/ }).focus();
     await page.keyboard.press("Alt+ArrowLeft");
-    await expect(coluna("Contrato em conferência final").getByRole("button", { name: /Ap\. 703/ })).toBeFocused();
+    await expect(coluna("Em processo de vistoria").getByRole("button", { name: /Ap\. 703/ })).toBeFocused();
     if (!isMobile) {
-      await coluna("Contrato em conferência final")
+      await coluna("Em processo de vistoria")
         .getByRole("button", { name: /Ap\. 703/ })
-        .dragTo(coluna("Contrato em confecção jurídica (24h)"));
-      await expect(coluna("Contrato em confecção jurídica (24h)").getByRole("button", { name: /Ap\. 703/ })).toBeVisible();
+        .dragTo(coluna("Contrato enviado para assinatura"));
+      await expect(coluna("Contrato enviado para assinatura").getByRole("button", { name: /Ap\. 703/ })).toBeVisible();
     }
 
     // captação completa na última coluna: registra e abre o card de pós-captação
