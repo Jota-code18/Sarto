@@ -93,7 +93,7 @@ test("funil: inscrição municipal e dados para pagamento ficam no card e seguem
         inquilino: { nome: "Inquilino do Funil", doc: "", tel: "", email: "" },
         aluguel: 2000,
         garantia: "Caução",
-        coluna: "assinatura",
+        coluna: "vistoria_assinatura",
         entrouEm: f.em,
         checklist: Object.fromEntries(ETAPAS_CONTRATO.flatMap((e) => e.itens.map((i) => [i.id, f]))),
         drive: "https://drive.google.com/drive/folders/teste",

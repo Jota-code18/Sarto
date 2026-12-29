@@ -102,7 +102,7 @@ test("funil: as partes, a matrícula e a finalidade seguem para o contrato", asy
         inquilino: pessoa("Lia Teste"),
         aluguel: 2000,
         garantia: "",
-        coluna: "assinatura",
+        coluna: "vistoria_assinatura",
         entrouEm: f.em,
         checklist: Object.fromEntries(ETAPAS_CONTRATO.flatMap((e) => e.itens.map((i) => [i.id, f]))),
         drive: "https://drive.google.com/drive/folders/teste",
